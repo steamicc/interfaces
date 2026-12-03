@@ -121,8 +121,10 @@
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/buttons.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/monitor.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/simulator.css">
+<link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/simulator-wiring.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/led_matrix_modal.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/color_picker.css">
+<link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/mpy-fs-modal.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/steami/assets/css/specific.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/ace_themes.css">
 <link rel="stylesheet" type="text/css" href="/openInterface/interfaces/assets/css/auto-corrector-modals.css">
@@ -708,7 +710,7 @@
 <script src="/openInterface/steami/assets/js/constants/toolbox/scratch.js"></script>
 <script src="/openInterface/steami/assets/js/constants/toolbox/styles.js"></script>
 <script src="/openInterface/interfaces/assets/js/constants/toolbox/toolboxes.js"></script>
-<script src="/openInterface/wb55/assets/js/constants/main/buttons.js"></script>
+<script src="/openInterface/steami/assets/js/constants/main/buttons.js"></script>
 <script src="/openInterface/interfaces/assets/js/constants/main/interface.js"></script>
 <script src="/openInterface/wb55/assets/js/constants/main/interface.js"></script>
 <!-- endbuild -->
@@ -722,6 +724,7 @@
 <script src="/openInterface/interfaces/assets/js/constants/tooltip/image.js"></script>
 <script src="/openInterface/interfaces/assets/js/constants/modals/buttons.js"></script>
 <script src="/openInterface/interfaces/assets/js/constants/modals/options.js"></script>
+<script src="/openInterface/steami/assets/js/constants/modals/specificModals.js"></script>
 <script src="/openInterface/interfaces/assets/js/constants/modals/generalModals.js"></script>
 <script src="/openInterface/interfaces/assets/js/constants/modals/LedMatrixModalManager.js"></script>
 
@@ -744,6 +747,21 @@
 <script src="/openInterface/interfaces/assets/js/simulator/mosaic/groveModules_analog.js"></script>
 <script src="/openInterface/wb55/assets/js/simulator/mosaic/code_friendly.js"></script>
 <script src="/openInterface/steami/assets/js/simulator/mosaic/definitions.js"></script>
+<!-- endbuild -->
+<!-- build:js-wiring-simulator -->
+<script src="/openInterface/interfaces/assets/js/simulator/wiring/WiringSimulator.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/wiring/groveModules.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/wiring/shields.js"></script>
+<script src="/openInterface/steami/assets/js/simulator/wiring/groveShield.js"></script>
+<!-- endbuild -->
+<!-- build:js-robot-simulator -->
+<script src="/openInterface/interfaces/assets/js/simulator/robot/RobotSimulator.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/robot/DistanceSensorSimulator.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/robot/LineFinderSimulator.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/Recorder.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/SimulatorModals.js"></script>
+<script src="/openInterface/interfaces/assets/js/simulator/robot/utils/math.js"></script>
+<script src="/openInterface/l476/assets/js/simulator/robot/robot.js"></script>
 <!-- endbuild -->
 <!-- build:js-auto-corrector -->
 <script src="/openInterface/interfaces/assets/js/external/svg-3.1.1/svg.min.js"></script>
@@ -771,6 +789,7 @@
 <script src="/openInterface/wb55/assets/js/blocks/definitions/specific/actuators.js"></script>
 <script src="/openInterface/steami/assets/js/blocks/definitions/specific/display.js"></script>
 <script src="/openInterface/steami/assets/js/blocks/definitions/specific/sensors.js"></script>
+<script src="/openInterface/steami/assets/js/blocks/definitions/specific/communication.js"></script>
 <script src="/openInterface/interfaces/assets/js/blocks/definitions/common/cameras.js"></script>
 <script src="/openInterface/interfaces/assets/js/blocks/generators/python/init.js"></script>
 <script src="/openInterface/wb55/assets/js/blocks/generators/generator.js"></script>
@@ -792,6 +811,7 @@
 <script src="/openInterface/wb55/assets/js/blocks/generators/specific/actuators.js"></script>
 <script src="/openInterface/steami/assets/js/blocks/generators/specific/display.js"></script>
 <script src="/openInterface/steami/assets/js/blocks/generators/specific/sensors.js"></script>
+<script src="/openInterface/steami/assets/js/blocks/generators/specific/communication.js"></script>
 <script src="/openInterface/interfaces/assets/js/blocks/generators/python/stm32/cameras.js"></script>
 <!-- endbuild -->
 <!-- build:js-main -->
@@ -809,7 +829,11 @@
 <!-- build:js-serial -->
 <script src="/openInterface/interfaces/assets/js/serial/Serial.js"></script>
 <script src="/openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.js"></script>
-<script src="/openInterface/interfaces/assets/js/serial/stm32/InterfaceConnection.js"></script>
+<script src="/openInterface/interfaces/assets/js/serial/micropython/MicropythonFS.js"></script>
+<script src="/openInterface/interfaces/assets/js/serial/micropython/InterfaceConnection.js"></script>
+<script src="/openInterface/microbit/assets/js/daplink/dap.umd.js"></script>
+<script src="/openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.js"></script>
+<script src="/openInterface/steami/assets/js/serial/SteamiInterfaceConnection.js"></script>
 <!-- endbuild -->
 <!-- loader -->
 <script src="/openInterface/interfaces/assets/js/events/load.js"></script>

@@ -41,6 +41,9 @@ const INTERFACE_BOARDS = {
 //simulator
 const SIMULATOR_DEFAULT_BOARD = INTERFACE_BOARDS[BOARD_DEFAULT];
 const SIMULATOR_DEFAULT_ROBOT = 'Alphabot';
+//firmware
+const STEAMI_FIRMWARE_VERSION = "v0.62.2";
+const STEAMI_FIRMWARE_FILE = "steami-micropython-firmware-v0.62.2.bin";
 //serial
 const SERIAL_OPTIONS = {
     chunkSizes: {

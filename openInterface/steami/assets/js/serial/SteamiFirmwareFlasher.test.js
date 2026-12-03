@@ -1,0 +1,541 @@
+// Run: node openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.test.js
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const flasher = require('./SteamiFirmwareFlasher.js');
+const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
+
+function hexRecord(byteCount, address, recordType, bytes) {
+	const all = [byteCount, (address >> 8) & 0xff, address & 0xff, recordType, ...bytes];
+	const sum = all.reduce((a, b) => a + b, 0);
+	const checksum = (-sum) & 0xff;
+	return ':' + [...all, checksum].map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+}
+
+async function testParseIntelHex() {
+	// 1. Synthetic multi-segment Intel HEX with gap filled with 0xFF
+	const lines = [
+		hexRecord(2, 0x0000, 0x04, [0x08, 0x00]), // upper = 0x08000000
+		hexRecord(4, 0x0000, 0x00, [0x11, 0x22, 0x33, 0x44]),
+		hexRecord(2, 0x0006, 0x00, [0xaa, 0xbb]), // 2-byte gap at 0x04..0x05
+		hexRecord(0, 0x0000, 0x01, [])
+	];
+	const bin = flasher.parseIntelHexToBinary(lines.join('\r\n'));
+	assert.deepStrictEqual([...bin], [0x11, 0x22, 0x33, 0x44, 0xff, 0xff, 0xaa, 0xbb]);
+
+	// 2. Corrupt checksum rejected
+	assert.throws(() => {
+		flasher.parseIntelHexToBinary(':0400000011223344FF\n:00000001FF\n');
+	}, /checksum/i);
+
+	// 3. Empty input rejected
+	assert.throws(() => flasher.parseIntelHexToBinary('   '), /Empty/);
+
+	// 4. Real bundled STeaMi MicroPython .bin firmware
+	const binPath = path.resolve(__dirname, '../../firmware/steami-micropython-firmware-v0.62.2.bin');
+	const firmware = new Uint8Array(fs.readFileSync(binPath));
+	assert.strictEqual(firmware.byteLength, 553820);
+	const view = new DataView(firmware.buffer, firmware.byteOffset, firmware.byteLength);
+	const initialSp = view.getUint32(0, true);
+	const resetVector = view.getUint32(4, true);
+	assert.strictEqual(initialSp, 0x2002eff8);
+	assert.strictEqual(resetVector, 0x08000d65);
+}
+
+function testVersionAndBannerHelpers() {
+	assert.strictEqual(flasher.compareVersions('v0.28.9', 'v0.28.10'), -1);
+	assert.strictEqual(flasher.compareVersions('v0.62.2', 'v0.62.2'), 0);
+	assert.strictEqual(flasher.compareVersions('v1.0.0', 'v0.62.2'), 1);
+
+	assert.strictEqual(flasher.decideFirmwareAction({ micropython: false }, 'v0.62.2'), 'absent');
+	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: null }, 'v0.62.2'), 'outdated');
+	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'dev' }, 'v0.62.2'), 'dev');
+	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'v0.29.0' }, 'v0.62.2'), 'outdated');
+	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'v0.62.2' }, 'v0.62.2'), 'up-to-date');
+
+	assert.strictEqual(
+		flasher.isMicroPythonBanner('MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55 with STM32WB55RGV6'),
+		true
+	);
+	assert.strictEqual(
+		flasher.isMicroPythonBanner('MicroPython c0ed7d70da-dirty on 2026-11-27; STEAM32-WB55'),
+		true
+	);
+	assert.strictEqual(flasher.isMicroPythonBanner('Hello from Arduino sketch'), false);
+
+	assert.deepStrictEqual(flasher.parseVersionOutput('__STEAMI_V__ v0.62.2\r\n'), {
+		found: true,
+		version: 'v0.62.2'
+	});
+	assert.deepStrictEqual(flasher.parseVersionOutput('__STEAMI_V__ None\r\n'), {
+		found: true,
+		version: null
+	});
+	assert.deepStrictEqual(flasher.parseVersionOutput('unrelated output'), {
+		found: false,
+		version: null
+	});
+
+	assert.strictEqual(flasher.classifyFlashError({ name: 'NotFoundError', message: 'No device selected.' }), 'noDevice');
+	assert.strictEqual(flasher.classifyFlashError({ name: 'SecurityError', message: 'Access denied.' }), 'accessDenied');
+	assert.strictEqual(flasher.classifyFlashError(new Error('Unable to claim interface.')), 'claimed');
+	assert.strictEqual(flasher.classifyFlashError(Object.assign(new Error('nope'), { code: 'WEBUSB_UNAVAILABLE' })), 'webusbUnavailable');
+}
+
+async function testResyncDaplink() {
+	// 1. Discards 2 orphan responses before DAP_Info (0x00)
+	const replies = [0x83, 0x11, 0x00].map((byte) => new DataView(new Uint8Array([byte, 0x01]).buffer));
+	let closed = false;
+	const transport = {
+		async open() {},
+		async write(buf) {
+			assert.deepStrictEqual([...buf], [0x00, 0x04]);
+		},
+		async read() {
+			return replies.shift();
+		},
+		async close() {
+			closed = true;
+		}
+	};
+	const res = await flasher.resyncDaplink(transport, { timeoutMs: 50 });
+	assert.deepStrictEqual(res, { synced: true, discarded: 2 });
+	assert.strictEqual(closed, true);
+
+	// 2. Times out cleanly on silent DAPLink and still closes transport
+	let silentClosed = false;
+	const silentTransport = {
+		async open() {},
+		async write() {},
+		read() {
+			return new Promise(() => {}); // never resolves
+		},
+		async close() {
+			silentClosed = true;
+		}
+	};
+	const res2 = await flasher.resyncDaplink(silentTransport, { timeoutMs: 20 });
+	assert.deepStrictEqual(res2, { synced: false, discarded: 0 });
+	assert.strictEqual(silentClosed, true);
+}
+
+async function testFlashDevice() {
+	const log = [];
+	const progressValues = [];
+	let deviceClosed = false;
+
+	class FakeWebUSB {
+		constructor(device) {
+			this.device = device;
+		}
+		async open() {
+			log.push('usb.open');
+		}
+		async write() {
+			log.push('usb.write');
+		}
+		async read() {
+			return new DataView(new Uint8Array([0x00, 0x01]).buffer);
+		}
+		async close() {
+			log.push('usb.close');
+		}
+	}
+
+	class FakeDAPLink {
+		constructor() {
+			this.listeners = {};
+		}
+		on(ev, fn) {
+			this.listeners[ev] = fn;
+		}
+		removeListener(ev) {
+			delete this.listeners[ev];
+		}
+		async connect() {
+			log.push('dap.connect');
+		}
+		async flash(buf) {
+			log.push(`dap.flash(${buf.byteLength})`);
+			this.listeners.progress?.(0.25);
+			this.listeners.progress?.(1.0);
+		}
+		async disconnect() {
+			log.push('dap.disconnect');
+		}
+	}
+	FakeDAPLink.EVENT_PROGRESS = 'progress';
+
+	const device = {
+		async close() {
+			deviceClosed = true;
+		}
+	};
+
+	await flasher.flashDevice(device, new Uint8Array([1, 2, 3, 4]), {
+		dapjs: { WebUSB: FakeWebUSB, DAPLink: FakeDAPLink },
+		onProgress: (p) => progressValues.push(p)
+	});
+
+	assert.deepStrictEqual(log, ['usb.open', 'usb.write', 'usb.close', 'dap.connect', 'dap.flash(4)', 'dap.disconnect']);
+	assert.deepStrictEqual(progressValues, [0.25, 1.0]);
+	assert.strictEqual(deviceClosed, true);
+
+	// Failure path still disconnects and closes USB device
+	let errClosed = false;
+	let errDisconnected = false;
+	class FailingDAPLink extends FakeDAPLink {
+		async flash() {
+			throw new Error('Flash error');
+		}
+		async disconnect() {
+			errDisconnected = true;
+		}
+	}
+	FailingDAPLink.EVENT_PROGRESS = 'progress';
+	await assert.rejects(
+		() =>
+			flasher.flashDevice(
+				{
+					async close() {
+						errClosed = true;
+					}
+				},
+				new Uint8Array([1, 2]),
+				{ dapjs: { WebUSB: FakeWebUSB, DAPLink: FailingDAPLink } }
+			),
+		/Flash error/
+	);
+	assert.strictEqual(errDisconnected, true);
+	assert.strictEqual(errClosed, true);
+}
+
+function createFakeDom() {
+	const ids = [
+		'steami-firmware-message',
+		'steami-firmware-no-webusb',
+		'steami-firmware-install-btn',
+		'steami-firmware-install-label',
+		'steami-firmware-download-btn',
+		'steami-firmware-continue-btn',
+		'steami-firmware-cancel-btn'
+	];
+	const elements = {};
+	for (const id of ids) {
+		elements[id] = { id, textContent: '', style: { display: '' }, onclick: null };
+	}
+	return {
+		elements,
+		getElementById(id) {
+			return elements[id] || null;
+		}
+	};
+}
+
+function createMockConnection({ mode = 'up-to-date', version = 'v0.62.2', webUsbAvailable = true } = {}) {
+	const events = [];
+	const dom = createFakeDom();
+	const openedModals = [];
+	const closedModals = [];
+	const consoleMessages = [];
+	const progressUpdates = [];
+	let currentMode = mode;
+
+	const fakeReplFactory = () => {
+		const repl = {
+			END_MPY_CMD: '\r\n',
+			isOpen: false,
+			isRawOpen: false,
+			isLoopClosed: false,
+			isCommand: false,
+			buffer: '',
+			Queue: { reset() {} },
+			progressBar: {
+				displayProgressBar(d) {
+					events.push(`progress.show:${d}`);
+				},
+				updateProgressBar(p) {
+					progressUpdates.push(p);
+				},
+				hideProgressBar() {
+					events.push('progress.hide');
+				}
+			},
+			setRepl(v) {
+				this.isOpen = v;
+			},
+			_printResponseOnConsole(resp) {
+				events.push(`repl.print:${resp}`);
+			},
+			async write(cmd) {
+				events.push(`repl.write:${JSON.stringify(cmd)}`);
+				if (cmd.includes('\x03')) {
+					if (currentMode === 'up-to-date' || currentMode === 'outdated' || currentMode === 'dev') {
+						this.isOpen = true;
+					} else if (currentMode === 'busy') {
+						this._printResponseOnConsole('MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55\r\n');
+					}
+				} else if (cmd.includes('steami.version')) {
+					this.isCommand = true;
+					this._printResponseOnConsole(cmd);
+					this.isOpen = false;
+					this._printResponseOnConsole(`__STEAMI_V__ ${version === null ? 'None' : version}\r\n`);
+					this.isOpen = true;
+				}
+			}
+		};
+		return repl;
+	};
+
+	const conn = {
+		initialized: true,
+		serial: {
+			isConnected: false,
+			isDownloading: false,
+			hasToClose: false,
+			port: null,
+			async close() {
+				events.push('serial.close');
+				this.isConnected = false;
+				this.port = null;
+			},
+			reset() {
+				this.isConnected = false;
+				this.port = null;
+			}
+		},
+		repl: null,
+		varPanel: null,
+		FileSystem: null,
+		async waitInitialization() {},
+		async connectBoard() {
+			events.push('connectBoard');
+			this.serial.isConnected = true;
+			this.serial.port = { fake: true };
+			this.repl = fakeReplFactory();
+		},
+		async uploadPython() {
+			events.push('baseUploadPython');
+		},
+		async openRepl() {
+			events.push('baseOpenRepl');
+		},
+		async doDisconnect() {
+			events.push('baseDoDisconnect');
+			this.serial.isConnected = false;
+			this.serial.port = null;
+			this.repl = null;
+		},
+		reset() {
+			events.push('baseReset');
+			this.serial.reset();
+		}
+	};
+
+	const mockFlasher = {
+		...flasher,
+		isWebUsbAvailable: () => webUsbAvailable,
+		requestSteamiUsbDevice: async () => {
+			events.push('webusb.requestDevice');
+			return { fakeUsb: true };
+		},
+		fetchFirmwareBinary: async (url) => {
+			events.push(`fetchFirmware:${url}`);
+			return new Uint8Array([0xde, 0xad, 0xbe, 0xef]).buffer;
+		},
+		flashDevice: async (dev, buf, { onProgress }) => {
+			events.push(`webusb.flashDevice(${buf.byteLength})`);
+			onProgress?.(0.5);
+			onProgress?.(1.0);
+			// After flashing, the board now runs up-to-date MicroPython!
+			currentMode = 'up-to-date';
+			version = 'v0.62.2';
+		}
+	};
+
+	const downloadedFiles = [];
+	enhanceSteamiConnection(conn, {
+		flasher: mockFlasher,
+		monitor: {
+			setup() {},
+			writeConsole(msg, color) {
+				consoleMessages.push({ msg, color });
+			}
+		},
+		pseudoModal: {
+			openModal(id) {
+				openedModals.push(id);
+			},
+			closeModal(id) {
+				closedModals.push(id);
+			}
+		},
+		vittaInterface: {
+			downloadFirmware(file) {
+				downloadedFiles.push(file);
+			}
+		},
+		document: dom,
+		getFirmwareVersion: () => 'v0.62.2',
+		getFirmwareFile: () => 'steami-micropython-firmware-v0.62.2.bin',
+		getFirmwareUrl: () => '/openInterface/steami/assets/firmware/steami-micropython-firmware-v0.62.2.bin',
+		notifyError: (m) => events.push(`notifyError:${m}`),
+		probeAttemptMs: 30,
+		probeRetryMs: 30,
+		probePostFlashMs: 80,
+		versionTimeoutMs: 100,
+		bootWaitMs: 10,
+		pollIntervalMs: 5,
+		interruptDelayMs: 5
+	});
+
+	return { conn, events, dom, openedModals, closedModals, consoleMessages, progressUpdates, downloadedFiles };
+}
+
+async function testConnectionFlows() {
+	// 1. Happy path: up-to-date MicroPython uploads directly; 2nd upload skips version check
+	{
+		const ctx = createMockConnection({ mode: 'up-to-date', version: 'v0.62.2' });
+		await ctx.conn.uploadPython();
+		assert.deepStrictEqual(ctx.openedModals, []);
+		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 1);
+		assert.strictEqual(ctx.conn.repl.isCommand, false);
+
+		await ctx.conn.uploadPython();
+		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 2);
+		assert.strictEqual(ctx.events.filter((e) => e.includes('steami.version')).length, 1);
+	}
+
+	// 2. Missing firmware -> opens modal -> user clicks Install -> flashes via WebUSB -> reconnects & resumes upload
+	{
+		const ctx = createMockConnection({ mode: 'missing' });
+		await ctx.conn.uploadPython();
+		assert.deepStrictEqual(ctx.openedModals, ['modal-steami-firmware']);
+		assert.strictEqual(ctx.events.includes('baseUploadPython'), false);
+		assert.strictEqual(ctx.dom.elements['steami-firmware-continue-btn'].style.display, 'none');
+		assert.strictEqual(ctx.dom.elements['steami-firmware-install-btn'].style.display, '');
+
+		// User clicks "Install MicroPython"
+		const ok = await ctx.dom.elements['steami-firmware-install-btn'].onclick();
+		assert.strictEqual(ok, true);
+		assert.ok(ctx.events.includes('webusb.requestDevice'));
+		assert.ok(ctx.events.includes('serial.close'));
+		assert.ok(ctx.events.includes('webusb.flashDevice(4)'));
+		assert.deepStrictEqual(ctx.progressUpdates, [50, 100]);
+		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 1);
+	}
+
+	// 3. Busy MicroPython (banner seen without >>>) -> warning only, NEVER opens flash modal
+	{
+		const ctx = createMockConnection({ mode: 'busy' });
+		await ctx.conn.uploadPython();
+		assert.deepStrictEqual(ctx.openedModals, []);
+		assert.strictEqual(ctx.events.includes('baseUploadPython'), false);
+		assert.ok(ctx.consoleMessages.some((m) => m.color === 'warning'));
+	}
+
+	// 4. Outdated firmware -> modal shows "Later" -> clicking "Later" defers update and uploads
+	{
+		const ctx = createMockConnection({ mode: 'outdated', version: 'v0.29.0' });
+		await ctx.conn.uploadPython();
+		assert.deepStrictEqual(ctx.openedModals, ['modal-steami-firmware']);
+		assert.strictEqual(ctx.dom.elements['steami-firmware-continue-btn'].style.display, '');
+		assert.ok(ctx.dom.elements['steami-firmware-message'].textContent.includes('v0.29.0'));
+
+		await ctx.dom.elements['steami-firmware-continue-btn'].onclick();
+		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 1);
+	}
+
+	// 5. Dev firmware -> uploads directly without prompting
+	{
+		const ctx = createMockConnection({ mode: 'dev', version: 'dev' });
+		await ctx.conn.uploadPython();
+		assert.deepStrictEqual(ctx.openedModals, []);
+		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 1);
+	}
+
+	// 6. Browser without WebUSB -> shows manual download fallback button
+	{
+		const ctx = createMockConnection({ mode: 'missing', webUsbAvailable: false });
+		await ctx.conn.uploadPython();
+		assert.deepStrictEqual(ctx.openedModals, ['modal-steami-firmware']);
+		assert.strictEqual(ctx.dom.elements['steami-firmware-install-btn'].style.display, 'none');
+		assert.strictEqual(ctx.dom.elements['steami-firmware-download-btn'].style.display, '');
+		assert.strictEqual(ctx.dom.elements['steami-firmware-no-webusb'].style.display, 'block');
+
+		ctx.dom.elements['steami-firmware-download-btn'].onclick();
+		assert.deepStrictEqual(ctx.downloadedFiles, ['steami-micropython-firmware-v0.62.2.bin']);
+	}
+
+	// 7. Manual install from dropdown without Web Serial connected
+	{
+		const ctx = createMockConnection({ mode: 'missing' });
+		ctx.conn.openInstallFirmwareModal();
+		assert.deepStrictEqual(ctx.openedModals, ['modal-steami-firmware']);
+		assert.strictEqual(ctx.dom.elements['steami-firmware-continue-btn'].style.display, 'none');
+		const ok = await ctx.conn.flashFirmware({ resumeUpload: false });
+		assert.strictEqual(ok, true);
+		assert.ok(ctx.events.includes('webusb.flashDevice(4)'));
+		assert.strictEqual(ctx.events.includes('baseUploadPython'), false);
+		assert.strictEqual(ctx.conn._isFlashingFirmware, false);
+	}
+
+	// 8. Flash error (user cancels WebUSB picker) resets state and does not show danger toast
+	{
+		const ctx = createMockConnection({ mode: 'missing' });
+		const origReq = flasher.requestSteamiUsbDevice;
+		const errConn = createMockConnection({ mode: 'missing' });
+		// Override flashFirmware test with rejecting requestSteamiUsbDevice via a fresh connection
+		const events = [];
+		const dom = createFakeDom();
+		const conn = {
+			initialized: true,
+			serial: { isConnected: false, isDownloading: false, port: null, reset() {} },
+			repl: null,
+			async waitInitialization() {},
+			async connectBoard() {},
+			async uploadPython() {},
+			async openRepl() {},
+			async doDisconnect() {},
+			reset() {}
+		};
+		enhanceSteamiConnection(conn, {
+			flasher: {
+				...flasher,
+				isWebUsbAvailable: () => true,
+				requestSteamiUsbDevice: async () => {
+					const err = new Error('No device selected.');
+					err.name = 'NotFoundError';
+					throw err;
+				}
+			},
+			monitor: { setup() {}, writeConsole(msg, color) { events.push(`console:${color}:${msg}`); } },
+			pseudoModal: { openModal() {}, closeModal() {} },
+			document: dom,
+			notifyError: (m) => events.push(`notify:${m}`)
+		});
+		const ok = await conn.flashFirmware({ resumeUpload: true });
+		assert.strictEqual(ok, false);
+		assert.strictEqual(conn._isFlashingFirmware, false);
+		assert.strictEqual(events.some((e) => e.startsWith('notify:')), false);
+		assert.ok(events.some((e) => e.startsWith('console:warning:')));
+		void origReq;
+		void errConn;
+		void ctx;
+	}
+}
+
+(async () => {
+	await testParseIntelHex();
+	testVersionAndBannerHelpers();
+	await testResyncDaplink();
+	await testFlashDevice();
+	await testConnectionFlows();
+	console.log('SteamiFirmwareFlasher & SteamiInterfaceConnection OK');
+})().catch((err) => {
+	console.error(err);
+	process.exit(1);
+});

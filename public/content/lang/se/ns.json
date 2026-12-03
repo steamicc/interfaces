@@ -1803,7 +1803,8 @@
         "runningCode": "Kör din kod... vänta ett ögonblick.",
         "runningCodeStopButton": "Stoppa",
         "i18n": "Språk",
-        "settingsMenu": "Inställningsmeny"
+        "settingsMenu": "Inställningsmeny",
+        "installFirmware": "Install or reinstall the MicroPython firmware on the STeaMi (WebUSB)"
       },
       "label": {
         "boardWifi": "Kortets Wi-Fi",
@@ -1875,7 +1876,8 @@
         "advanced": "Avancerad",
         "i18n": "Byt språk",
         "compile": "Kompilera",
-        "boardSelect": "Välj kort"
+        "boardSelect": "Välj kort",
+        "installFirmware": "Install MicroPython"
       },
       "menuTitles": {
         "downloadMenu": "Ladda ner",
@@ -8162,6 +8164,41 @@
         "buttonUnderstand": "Jag förstår",
         "accessInterface": "Öppna gränssnittet <i class=\"fa-solid fa-chevron-right ms-1\" aria-hidden=\"true\"></i>",
         "followTutorial": "Följ handledningen <i class=\"fa-solid fa-chevron-right ms-1\" aria-hidden=\"true\"></i>"
+      }
+    },
+    "steamiFirmware": {
+      "title": "STeaMi MicroPython Firmware",
+      "warning": "Warning: installing the firmware erases all files stored on the board. Back them up before continuing.",
+      "duration": "Installation takes less than a minute: do not unplug the board or close this page.",
+      "noWebUsb": "WebUSB is not available in this browser (use Chrome or Edge). You can download the firmware below and drag it onto the STEAMI drive.",
+      "progress": "Installing MicroPython firmware {{version}}...",
+      "messages": {
+        "absent": "MicroPython does not appear to be installed on this STeaMi board. Install MicroPython {{version}} to upload your program?",
+        "outdated": "A newer MicroPython firmware ({{version}}) is available for this STeaMi board.",
+        "outdatedWithVersion": "This STeaMi board runs MicroPython {{currentVersion}}, while {{version}} is recommended.",
+        "manual": "Install or reinstall MicroPython firmware {{version}} on the STeaMi board via USB."
+      },
+      "buttons": {
+        "install": "Install MicroPython",
+        "installVersion": "Install MicroPython {{version}}",
+        "download": "Download firmware",
+        "later": "Later",
+        "cancel": "Cancel"
+      },
+      "console": {
+        "flashing": "Installing MicroPython {{version}} via WebUSB (do not unplug the board)...",
+        "flashSuccess": "MicroPython {{version}} installed successfully! Waiting for the board to restart...",
+        "postFlashNoReply": "MicroPython did not respond after installation: press the Reset button on the STeaMi and try again.",
+        "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again."
+      },
+      "errors": {
+        "noDevice": "No STeaMi board selected.",
+        "accessDenied": "USB access denied by the system (on Linux, check the STeaMi udev rule) or the board is already in use by another tab.",
+        "claimed": "The STeaMi board is already used by another tab or program. Close it and try again.",
+        "disconnected": "The STeaMi board was disconnected during installation. Reconnect it and try again.",
+        "webusbUnavailable": "WebUSB is not available in this browser. Download the firmware manually and copy it to the STEAMI drive.",
+        "fetchFailed": "Could not download the MicroPython firmware file. Check your Internet connection.",
+        "generic": "Failed to install the MicroPython firmware. Press Reset (or unplug and replug the board) and try again."
       }
     }
   },
