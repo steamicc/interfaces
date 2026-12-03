@@ -17,8 +17,7 @@ function ssd1327_mod(module, import_modules) {
     const XPIXELS = 128;
     const YPIXELS = 128;
 
-    const BLACK = "#1a1a1a";
-    const BLUE = "#e3f6ffff";
+    const grayscale = Array.from({length: 16}, (_, level) => level * 17);
 
     module.__name__ = new Sk.builtin.str("ssd1327");
 
@@ -72,8 +71,17 @@ function ssd1327_mod(module, import_modules) {
             Sk.setClassAttribute(self, "offset", new Sk.builtin.int_(128 - height.v));
 
             self.inverted = false;
-            self.ctx = document.querySelector('.canvas-steami-screen').getContext('2d');
-            console.log(self.ctx)
+            self.rotated = false;
+            self.powered = true;
+            self.contrastLevel = 255;
+            self.grayscale = grayscale;
+            self.columns = [0, (width.v >> 1) - 1];
+            self.rows = [0, height.v - 1];
+            self.panelMemory = new Uint8Array((width.v >> 1) * height.v);
+            self.surface = document.createElement("canvas");
+            self.surface.width = width.v;
+            self.surface.height = height.v;
+            self.image = self.surface.getContext("2d").createImageData(width.v, height.v);
 
             $loc.poweron.tp$call([self]);
             $loc.init_display.tp$call([self]);
@@ -90,42 +98,52 @@ function ssd1327_mod(module, import_modules) {
         });
 
         $loc.poweron = new Sk.builtin.func(function (self) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("poweron", arguments.length, 1, 1);
+            self.powered = true;
+            render(self);
         });
 
         $loc.poweroff = new Sk.builtin.func(function (self) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("poweroff", arguments.length, 1, 1);
+            self.powered = false;
+            render(self);
         });
 
         $loc.contrast = new Sk.builtin.func(function (self, contrast) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("contrast", arguments.length, 2, 2);
+            self.contrastLevel = Math.min(255, Math.max(0, contrast.v));
+            render(self);
         });
 
         $loc.rotate = new Sk.builtin.func(function (self, rotate) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("rotate", arguments.length, 2, 2);
-            self.rotated = rotate.v;
-            show(self);
+            self.rotated = Sk.misceval.isTrue(rotate);
+            render(self);
         });
 
         $loc.invert = new Sk.builtin.func(function (self, invert) {
             Sk.builtin.pyCheckArgsLen("invert", arguments.length, 2, 2);
-            self.inverted = invert.v;
-            show(self);
+            self.inverted = Sk.misceval.isTrue(invert);
+            render(self);
         });
 
         $loc.show = new Sk.builtin.func(function (self) {
             Sk.builtin.pyCheckArgsLen("show", arguments.length, 1, 1);
-            show(self);
+            const buffer = Sk.getClassAttribute(self, "buffer");
+            self.panelMemory.set(Sk.getClassAttribute(buffer, "!_data").v);
+            render(self);
         });
 
         $loc.lookup = new Sk.builtin.func(function (self, data) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("lookup", arguments.length, 2, 2);
+            applyLookup(self, Sk.misceval.arrayFromIterable(data).map(value => value.v));
         });
+        $loc.linear_lookup = new Sk.builtin.func(function (self) {
+            self.grayscale = grayscale;
+            render(self);
+        });
+        $loc.power_on = $loc.poweron;
+        $loc.power_off = $loc.poweroff;
 
         $loc.fill = new Sk.builtin.func(function (self, col) {
             Sk.builtin.pyCheckArgsLen("fill", arguments.length, 2, 2);
@@ -171,36 +189,76 @@ function ssd1327_mod(module, import_modules) {
 
     }, "SSD1327", []);
 
-    const show = function (self) {
+    function applyLookup(self, table) {
+        if (table.length !== 15) throw new Sk.builtin.ValueError("lookup table needs 15 values");
+        self.grayscale = [0, ...table.map(value => Math.round(Math.min(28, Math.max(0, value)) * 255 / 28))];
+        render(self);
+    }
 
-        const width = Sk.getClassAttribute(self, "width").v;
-        const height = Sk.getClassAttribute(self, "height").v;
+    function render(self) {
+        if (Simulator.Mosaic.steamiRelease === "V1c") return;
+        const {width, height} = self.surface;
+        const pixels = self.image.data;
+        for (let index = 0; index < width * height; index++) {
+            const source = self.rotated ? width * height - index - 1 : index;
+            const packed = self.panelMemory[source >> 1];
+            const level = source & 1 ? packed & 15 : packed >> 4;
+            const gray = self.powered ? self.grayscale[self.inverted ? 15 - level : level] * self.contrastLevel / 255 : 0;
+            const offset = index * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = gray;
+            pixels[offset + 3] = 255;
+        }
+        const canvas = document.querySelector(".canvas-steami-screen");
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
+        self.surface.getContext("2d").putImageData(self.image, 0, 0);
+        canvas.getContext("2d").drawImage(self.surface, 0, 0);
+    }
 
-        const fb = Sk.getClassAttribute(self, "framebuf");
-        const buf = Sk.getClassAttribute(fb, "buf");
-        const bytearray = Sk.getClassAttribute(buf, "!_data").v;
+    function writeCommand(self, value) {
+        if (self.command) {
+            const {register, remaining, data} = self.command;
+            data.push(value);
+            if (data.length < remaining) return;
+            self.command = null;
+            if (register === 0x15) self.columns = data;
+            if (register === 0x75) self.rows = data;
+            if (register === 0x81) {
+                self.contrastLevel = data[0];
+                render(self);
+            }
+            if (register === 0xB8) applyLookup(self, data);
+            return;
+        }
+        const length = {0x15: 2, 0x75: 2, 0x81: 1, 0xB8: 15}[value];
+        if (length) self.command = {register: value, remaining: length, data: []};
+        if ([0xA4, 0xA7, 0xAE, 0xAF, 0xB9].includes(value)) {
+            if (value === 0xA4 || value === 0xA7) self.inverted = value === 0xA7;
+            if (value === 0xAE || value === 0xAF) self.powered = value === 0xAF;
+            if (value === 0xB9) self.grayscale = grayscale;
+            render(self);
+        }
+    }
 
-        const cx = width / 2;
-        const cy = height / 2;
-        const r2 = cx * cx;
-        for (let y = 0; y < height; y++) {
-            for (let x = 0; x < width; x++) {
-                const dx = (x + 0.5) - cx;
-                const dy = (y + 0.5) - cy;
-                if (dx * dx + dy * dy > r2) {
-                    continue;
-                }
-                const b = bytearray[y * (width >> 1) + (x >> 1)];
-                const gray = (x & 1) === 0 ? (b >> 4) & 0x0F : b & 0x0F;
-                let color = gray > 0 ? BLUE : BLACK;
-                if (self.inverted) {
-                    color = (color === BLUE) ? BLACK : BLUE;
-                }
-                self.ctx.fillStyle = color;
-                self.ctx.fillRect(x, y, 2, 2);
+    function writeData(self, buffer) {
+        const [left, right] = self.columns;
+        const [top, bottom] = self.rows;
+        const rowWidth = right - left + 1;
+        const rowCount = bottom - top + 1;
+        if (rowWidth <= 0 || rowCount <= 0) return;
+        const stride = self.surface.width >> 1;
+        const data = Sk.misceval.arrayFromIterable(buffer);
+        for (const [index, byte] of data.entries()) {
+            const x = left + index % rowWidth;
+            const y = top + Math.floor(index / rowWidth) % rowCount;
+            if (x >= 0 && x < stride && y >= 0 && y < self.surface.height) {
+                self.panelMemory[y * stride + x] = byte.v;
             }
         }
-    };
+        render(self);
+    }
 
     module.SSD1327_SPI = new Sk.misceval.buildClass(module, function ($gbl, $loc) {
 
@@ -230,15 +288,13 @@ function ssd1327_mod(module, import_modules) {
         });
 
         $loc.write_cmd = new Sk.builtin.func(function (self, cmd) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("write_cmd", arguments.length, 2, 2);
-            throw new Sk.builtin.NotImplementedError("<b>[ssd1327_spi].write_cmd()</b> is not yet implemented");
+            writeCommand(self, cmd.v);
         });
 
         $loc.write_data = new Sk.builtin.func(function (self, buf) {
-            // TO DO
             Sk.builtin.pyCheckArgsLen("write_data", arguments.length, 2, 2);
-            throw new Sk.builtin.NotImplementedError("<b>[ssd1327_spi].write_data()</b> is not yet implemented");
+            writeData(self, buf);
         });
 
     }, "SSD1327_SPI", [module.SSD1327]);
