@@ -15,9 +15,38 @@ const TOOLBOXES_BLOCKS_CONTENT = {
 
             // display - steami
             "display_stm32_controlColorLed": this.Set.state(),
+            "display_steami_circle": this.Set.number("X", 0) + this.Set.number("Y", 0) + this.Set.number("RADIUS", 10),
+            "display_steami_rectangle": this.Set.number("X", 0) + this.Set.number("Y", 0) + this.Set.number("WIDTH", 20) + this.Set.number("HEIGHT", 10),
+            "display_steami_title": this.Set.text("TEXT"),
+            "display_steami_value": this.Set.number("VALUE", 0) + this.Set.text("UNIT"),
+            "display_steami_gauge": this.Set.number("VALUE", 0) + this.Set.number("MIN", 0) + this.Set.number("MAX", 100),
+            "display_steami_subtitle": this.Set.text("TEXT"),
+            "display_steami_graph": "<value name='DATA'><block type='lists_create_with'><mutation items='4'></mutation>"
+                + this.Set.number("ADD0", 10) + this.Set.number("ADD1", 20) + this.Set.number("ADD2", 15)
+                + this.Set.number("ADD3", 30) + "</block></value>"
+                + this.Set.number("MIN", 0) + this.Set.number("MAX", 100),
+            "display_steami_menu": "<value name='ITEMS'><block type='lists_create_with'><mutation items='3'></mutation>"
+                + this.Set.text("ADD0", "A") + this.Set.text("ADD1", "B") + this.Set.text("ADD2", "C")
+                + "</block></value>" + this.Set.number("SELECTED", 1),
+            "display_steami_compass": this.Set.number("HEADING", 45),
+            "display_steami_watch": this.Set.number("HOURS", 10) + this.Set.number("MINUTES", 30) + this.Set.number("SECONDS", 15),
+            "display_steami_triangle": this.Set.number("X0", 64) + this.Set.number("Y0", 24)
+                + this.Set.number("X1", 25) + this.Set.number("Y1", 98)
+                + this.Set.number("X2", 103) + this.Set.number("Y2", 98),
+            "display_steami_arc": this.Set.number("X", 64) + this.Set.number("Y", 64)
+                + this.Set.number("RADIUS", 42) + this.Set.number("START", 0)
+                + this.Set.number("SWEEP", 90) + this.Set.number("WIDTH", 2),
+            "display_steami_bar": this.Set.number("VALUE", 0) + this.Set.number("MAX", 100),
+            "sensors_steami_compassCalibrationOk": this.Set.number("SECONDS", 12),
+            "sensors_steami_magnetometerCalibrationOk": this.Set.number("SECONDS", 12),
+            "sensors_steami_isNear": this.Set.number("THRESHOLD", 100),
+            "io_steami_padWrite": this.Set.number("VALUE", 0),
+            "communication_steami_usb_name": this.Set.text("NAME", "DATA") + this.Set.text("EXT", "CSV"),
+            "communication_steami_usb_write": this.Set.text("TEXT"),
+            "io_steami_tone": this.Set.number("FREQ", 440) + this.Set.number("DURATION", 250),
             "display_steami_addOledText": this.Set.number("X") + this.Set.number("Y") + this.Set.text("TEXT"),
             "display_steami_setOledPixel": this.Set.number("X") + this.Set.number("Y") + this.Set.state(),
-            "display_steami_drawOledLine": this.Set.number("XA") + this.Set.number("YA", 32) + this.Set.number("XB", 128) + this.Set.number("YB", 32),
+            "display_steami_drawOledLine": this.Set.number("XA") + this.Set.number("YA", 32) + this.Set.number("XB", 127) + this.Set.number("YB", 32),
             // display - LCD
             "display_lcdSetText": this.Set.text('TEXT'),
             "display_lcdSetColor": this.Set.number("R") + this.Set.number("G", 255) + this.Set.number("B"),

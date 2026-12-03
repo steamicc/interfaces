@@ -44,8 +44,60 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "extensions": [
             "block_init_helpurl"
         ]
-    }
+    },
 
+    {
+        "type": "communication_steami_usb_name",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_USB_NAME_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_NAME_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            },
+            {
+                "type": "input_value",
+                "name": "EXT",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_usb_write",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_USB_WRITE_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_WRITE_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEXT"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_usb_clear",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_USB_CLEAR_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_CLEAR_TOOLTIP}",
+        "style": "communication_blocks",
+        "previousStatement": null,
+        "nextStatement": null
+    },
+
+    {
+        "type": "communication_steami_usb_clearOk",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_USB_CLEAROK_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_CLEAROK_TOOLTIP}",
+        "style": "communication_blocks",
+        "output": "Boolean"
+    }
 ]); // END JSON EXTRACT (Do not delete this comment.)
 
 Blockly.Constants.Communication ??= Object.create(null);

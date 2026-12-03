@@ -1,29 +1,4 @@
-// You can modify functions but don't refactoring strings writing format, it is used if python code has to be changed
-// Spaces and indents are very important in python code/***** INPUT/OUTPUT CATEGORY ****/
 const FUNCTIONS_STEAMI = {
-
-/****** INPUTS/OUTPUTS CATEGORY ******/
-
-DEF_MCP23009E_INIT_BUTTONS: `
-def initSteamiButtons():
-  buttons = [MCP23009_BTN_UP, MCP23009_BTN_DOWN, MCP23009_BTN_LEFT, MCP23009_BTN_RIGHT]
-  print("Configuration des boutons...")
-  for btn_pin in buttons:
-      mcp.setup(btn_pin, MCP23009_DIR_INPUT, pullup=MCP23009_PULLUP)
-  print("Configuration terminée")`,
-
-DEF_MCP23009E_READ_BUTTON: `
-def readSteamiButton(button):
-  if button == "UP_BUTTON":
-    btn_pin = MCP23009_BTN_UP
-  elif button == "DOWN_BUTTON":
-    btn_pin = MCP23009_BTN_DOWN
-  elif button == "LEFT_BUTTON":
-    btn_pin = MCP23009_BTN_LEFT
-  elif button == "RIGHT_BUTTON":
-    btn_pin = MCP23009_BTN_RIGHT
-  return mcp.get_level(btn_pin)`,
-
 DEF_LOG_ERASE: `
 def log_erase():
   flash.clear_flash()
@@ -31,3 +6,27 @@ def log_erase():
   print("Flash erased.")`
 
 };
+function steamiImport(name) {
+    Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));
+}
+
+function steamiInstance(name) {
+    steamiImport(name);
+    const instance = "steami_" + name.toLowerCase();
+    if (name === "Screen") {
+        // Integer keys are emitted first by Object.keys. Allocate the frame
+        // before any microphone read, regardless of workspace traversal order.
+        Blockly.Python.addInit("0", `${instance} = Screen()\n${instance}.begin()`);
+    } else {
+        Blockly.Python.addInit(instance, `${instance} = ${name}()`);
+    }
+    return instance;
+}
+
+function steamiReading(name, call) {
+    return [steamiInstance(name) + "." + call, Blockly.Python.ORDER_ATOMIC];
+}
+
+function steamiValue(block, input, fallback) {
+    return Blockly.Python.valueToCode(block, input, Blockly.Python.ORDER_NONE) || fallback;
+}

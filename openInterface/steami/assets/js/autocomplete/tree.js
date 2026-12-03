@@ -66,55 +66,6 @@ function getSpecificCompleterTrees() {
         { value: "write_data()", meta: "-- <function>", title: "write_data(buf)", snippet: "write_data(${1:})", description: "SSD1327_SPI_WRITE_DATA" }
     ];
 
-    tree.hts221 = [
-        { value: "HTS221", meta: "hts221", description: "HTS221_CLASS", kind: "class" },
-        { value: "HTS221()", title: "HTS221(i2c, address=0x5F)", meta: "constructor", snippet: "HTS221(${1:})", description: "HTS221_CONSTRUCTOR", returns: "HTS221" },
-        { title: "int16(d)", value: "int16", meta: "-- <function>", snippet: "int16(${1:})", description: "HTS221_INT16", returns: "int" },
-        { value: "HTS_I2C_ADDR", description: "HTS221_HTS_I2C_ADDR", returns: "int" },
-        { value: "HTS221_WHO_AM_I", description: "HTS221_HTS221_WHO_AM_I", returns: "int" },
-        { value: "HTS221_AV_CONF", description: "HTS221_HTS221_AV_CONF", returns: "int" },
-        { value: "HTS221_CTRL_REG1", description: "HTS221_HTS221_CTRL_REG1", returns: "int" },
-        { value: "HTS221_CTRL_REG2", description: "HTS221_HTS221_CTRL_REG2", returns: "int" },
-        { value: "HTS221_CTRL_REG3", description: "HTS221_HTS221_CTRL_REG3", returns: "int" },
-        { value: "HTS221_STATUS_REG", description: "HTS221_HTS221_STATUS_REG", returns: "int" },
-        { value: "HTS221_HUMIDITY_OUT_L", description: "HTS221_HTS221_HUMIDITY_OUT_L", returns: "int" },
-        { value: "HTS221_HUMIDITY_OUT_H", description: "HTS221_HTS221_HUMIDITY_OUT_H", returns: "int" },
-        { value: "HTS221_TEMP_OUT_L", description: "HTS221_HTS221_TEMP_OUT_L", returns: "int" },
-        { value: "HTS221_TEMP_OUT_H", description: "HTS221_HTS221_TEMP_OUT_H", returns: "int" },
-        { value: "HTS221_H0_rH_x2", description: "HTS221_HTS221_H0_rH_x2", returns: "int" },
-        { value: "HTS221_H1_rH_x2", description: "HTS221_HTS221_H1_rH_x2", returns: "int" },
-        { value: "HTS221_T0_degC_x8", description: "HTS221_HTS221_T0_degC_x8", returns: "int" },
-        { value: "HTS221_T1_degC_x8", description: "HTS221_HTS221_T1_degC_x8", returns: "int" },
-        { value: "HTS221_T1T0_msb", description: "HTS221_HTS221_T1T0_msb", returns: "int" },
-        { value: "HTS221_H0_T0_OUT_L", description: "HTS221_HTS221_H0_T0_OUT_L", returns: "int" },
-        { value: "HTS221_H0_T0_OUT_H", description: "HTS221_HTS221_H0_T0_OUT_H", returns: "int" },
-        { value: "HTS221_H1_T0_OUT_L", description: "HTS221_HTS221_H1_T0_OUT_L", returns: "int" },
-        { value: "HTS221_H1_T0_OUT_H", description: "HTS221_HTS221_H1_T0_OUT_H", returns: "int" },
-        { value: "HTS221_T0_OUT_L", description: "HTS221_HTS221_T0_OUT_L", returns: "int" },
-        { value: "HTS221_T0_OUT_H", description: "HTS221_HTS221_T0_OUT_H", returns: "int" },
-        { value: "HTS221_T1_OUT_L", description: "HTS221_HTS221_T1_OUT_L", returns: "int" },
-        { value: "HTS221_T1_OUT_H", description: "HTS221_HTS221_T1_OUT_H", returns: "int" },
-        { value: "__name__", meta: "hts221", description: "HTS221_MODULE" }
-    ];
-    typeTree.HTS221 = [
-        { title: "calibrate_temperature()", value: "calibrate_temperature", meta: "-- <function>", snippet: "calibrate_temperature()", description: "HTS221_CALIBRATE_TEMPERATURE" },
-        { title: "calibrate_humidity()", value: "calibrate_humidity", meta: "-- <function>", snippet: "calibrate_humidity()", description: "HTS221_CALIBRATE_HUMIDITY" },
-        { title: "setReg(dat, reg)", value: "setReg", meta: "-- <function>", snippet: "setReg(${1:})", description: "HTS221_SETREG" },
-        { title: "getReg(reg)", value: "getReg", meta: "-- <function>", snippet: "getReg(${1:})", description: "HTS221_GETREG", returns: "int" },
-        { title: "get2Reg(reg)", value: "get2Reg", meta: "-- <function>", snippet: "get2Reg(${1:})", description: "HTS221_GET2REG", returns: "int" },
-        { title: "whoAmI()", value: "whoAmI", meta: "-- <function>", snippet: "whoAmI()", description: "HTS221_WHOAMI", returns: "int" },
-        { title: "status()", value: "status", meta: "-- <function>", snippet: "status()", description: "HTS221_STATUS", returns: "int" },
-        { title: "poweroff()", value: "poweroff", meta: "-- <function>", snippet: "poweroff()", description: "HTS221_POWEROFF" },
-        { title: "poweron()", value: "poweron", meta: "-- <function>", snippet: "poweron()", description: "HTS221_POWERON" },
-        { title: "getODR()", value: "getODR", meta: "-- <function>", snippet: "getODR()", description: "HTS221_GETODR", returns: "int" },
-        { title: "setODR(odr=0)", value: "setODR", meta: "-- <function>", snippet: "setODR(${1:})", description: "HTS221_SETODR" },
-        { title: "getAv()", value: "getAv", meta: "-- <function>", snippet: "getAv()", description: "HTS221_GETAV", returns: "int" },
-        { title: "setAv(av=0)", value: "setAv", meta: "-- <function>", snippet: "setAv(${1:})", description: "HTS221_SETAV" },
-        { title: "temperature()", value: "temperature", meta: "-- <function>", snippet: "temperature()", description: "HTS221_TEMPERATURE", returns: "float" },
-        { title: "humidity()", value: "humidity", meta: "-- <function>", snippet: "humidity()", description: "HTS221_HUMIDITY", returns: "float" },
-        { title: "get()", value: "get", meta: "-- <function>", snippet: "get()", description: "HTS221_GET", returns: "list" },
-    ];
-
     tree.mcp23009e = [
         { value: "MCP23009E", meta: "mcp23009e", description: "MCP23009E_CLASS_MCP23009E", kind: "class" },
         { value: "MCP23009E()", meta: "constructor", title: "MCP23009E(i2c, address, reset_pin, interrupt_pin=None)", snippet: "MCP23009E(${1:})", description: "MCP23009E_CONSTRUCTOR", returns: "MCP23009E" },
@@ -224,6 +175,87 @@ function getSpecificCompleterTrees() {
         { title: "pull(pull=None)", value: "pull", meta: "-- <function>", snippet: "pull(${1:})", description: "MCP23009ACTIVELOWPIN_PULL", returns: "int" },
         { title: "pin_number()", value: "pin_number", meta: "-- <function>", snippet: "pin_number()", description: "MCP23009ACTIVELOWPIN_PIN_NUMBER", returns: "int" },
     ];
+
+    const steamiMethods = {
+        Temperature: { "read()": "float" },
+        Humidity: { "read()": "float", "dew_point()": "float" },
+        Pressure: { "read()": "float", "altitude(sea_level_hpa=1013.25)": "float" },
+        Distance: { "read()": "int", "cm()": "float" },
+        Battery: { "percent()": "int", "voltage()": "float", "current()": "int", "is_charging()": "bool",
+            "capacity()": "int", "full_capacity()": "int", "health()": "int", "temperature()": "float", "minutes_left()": "int" },
+        Accelerometer: { "x()": "float", "y()": "float", "z()": "float", "strength()": "float", "is_shaken(threshold_g=2)": "bool", "is_falling(threshold_g=0.3)": "bool", "orientation()": "str" },
+        Gyroscope: { "x()": "float", "y()": "float", "z()": "float" },
+        Magnetometer: { "x()": "float", "y()": "float", "z()": "float", "strength()": "float", "calibrate(seconds=12, save=False)": "bool" },
+        Compass: { "heading()": "float", "direction()": "str", "calibrate(seconds=12, save=False)": "bool" },
+        Led: { "on(color)": null, "off(color=None)": null, "toggle(color)": null },
+        Pad: { "set_input(pullup=True)": null, "set_output()": null, "read()": "int", "write(value)": null },
+        UsbFile: { "set_name(name, ext='CSV')": "bool", "write_line(text)": "bool", "clear()": "bool" },
+        Proximity: { "read()": "int", "is_near(threshold_mm=100)": "bool" },
+        Light: { "read()": "int" },
+        Color: { "red()": "int", "green()": "int", "blue()": "int" },
+        Gesture: { "read(timeout_ms=0)": "str", "name(gesture)": "str" },
+        Buttons: { "is_pressed(button)": "bool", "was_pressed(button)": "bool", "was_released(button)": "bool", "get_presses(button)": "int", "wait_for_press(timeout_ms=None)": "str" },
+        Microphone: { "read()": "float", "is_loud(threshold_db=70)": "bool", "frequency(min_db=50)": "float" },
+        Screen: {
+            "text(text, at='CENTER')": null, "line(x1, y1, x2, y2)": null, "pixel(x, y)": null,
+            "circle(x, y, radius)": null, "rect(x, y, width, height)": null, "clear()": null,
+            "show()": null, "title(text)": null, "value(val, unit=None)": null,
+            "gauge(val, min_val=0, max_val=100)": null, "bar(val, max_val=100)": null,
+            "subtitle(*lines)": null, "graph(data, min_val=0, max_val=100)": null,
+            "menu(items, selected=0)": null, "compass(heading)": null, "watch(hours, minutes, seconds=0)": null,
+            "face(expression, compact=False)": null, "u(value)": "int",
+            "triangle(x0, y0, x1, y1, x2, y2, fill=False)": null, "arc(cx, cy, r, start_deg, sweep_deg, width=1)": null
+        },
+        Steami: { "release_name()": "str", "has(function)": "bool" }
+    };
+    function steamiCompletion(signature, returns) {
+        const name = signature.slice(0, signature.indexOf("("));
+        const args = signature.slice(name.length + 1, -1);
+        const required = args ? args.split(", ").filter((arg) => !arg.includes("=")) : [];
+        const placeholders = required.map((arg, index) => "${" + (index + 1) + ":" + arg + "}");
+        return {
+            value: name,
+            meta: "-- <function>",
+            title: signature,
+            snippet: name + "(" + placeholders.join(", ") + ")",
+            returns
+        };
+    }
+    tree.steami = [
+        steamiCompletion("tone(frequency, duration_ms=0)", null),
+        steamiCompletion("no_tone()", null),
+        { value: "Steami", meta: "steami", returns: "Steami" }
+    ];
+    for (const [name, methods] of Object.entries(steamiMethods)) {
+        const common = ["Steami", "Led"].includes(name) ? {} : { "begin()": "bool", "is_available()": "bool" };
+        typeTree[name] = Object.entries({ ...common, ...methods })
+            .map(([signature, returns]) => steamiCompletion(signature, returns));
+        if (name === "Gesture") {
+            typeTree.Gesture.push(...["NONE", "LEFT", "RIGHT", "UP", "DOWN", "NEAR", "FAR"]
+                .map((value) => ({ value, meta: "constant", returns: "str" })));
+        }
+        if (name === "Led") {
+            typeTree.Led.push(...["RED", "GREEN", "BLUE"].map((value) => ({ value, meta: "constant", returns: "str" })));
+        }
+        if (name !== "Steami") {
+            const constructor = name === "Pad" ? "Pad(pad)" : name + "()";
+            tree.steami.push(
+                { value: name, meta: "steami", kind: "class" },
+                { ...steamiCompletion(constructor, name), value: name + "()", meta: "constructor" }
+            );
+        }
+    }
+
+    const boardFunctions = [
+        "TEMPERATURE", "HUMIDITY", "PRESSURE", "DISTANCE", "PROXIMITY", "ACCELEROMETER", "GYROSCOPE",
+        "MAGNETOMETER", "COMPASS", "LIGHT", "COLOR", "GESTURE", "BATTERY", "BUTTONS", "PADS",
+        "USB_FILE", "SCREEN", "MICROPHONE"
+    ];
+    tree.steami.push({ value: "Function", meta: "steami", kind: "class" });
+    typeTree.Function = boardFunctions.map((value) => ({ value, meta: "constant", returns: "str" }));
+    for (const suffix of ["P24", "P25", "P28", "P29"]) {
+        tree.steami.push({ value: "PAD_" + suffix, meta: "constant", returns: "int" });
+    }
 
     return { tree, typeTree, decorators };
 };

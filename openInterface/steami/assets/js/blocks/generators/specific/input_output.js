@@ -1,30 +1,62 @@
+/** @fileoverview STeaMi button and buzzer generators. */
+
 Blockly.Python.io_steami_onSwitchButtonState = function (block) {
-    const sw = block.getFieldValue("SWITCH");
-    const switchName = sw.toLowerCase();
-    const branchCode = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
-    const steami_mcp23009e_buttons = ["UP_BUTTON", "DOWN_BUTTON", "LEFT_BUTTON", "RIGHT_BUTTON"];
-    if (steami_mcp23009e_buttons.includes(sw)) {
-        Blockly.Python.addImport('mcp23009e', IMPORT_MCP23009E);
-        Blockly.Python.addImport('mcp23009e_const', IMPORT_MCP23009E_CONST);
-        Blockly.Python.addInit('mcp', 'mcp = MCP23009E(machine.I2C(1), address=MCP23009_I2C_ADDR, reset_pin=machine.Pin("RST_EXPANDER", machine.Pin.OUT))');
-        Blockly.Python.addFunction('init_mcp23009e_buttons', FUNCTIONS_WB55.DEF_MCP23009E_INIT_BUTTONS);
-        Blockly.Python.addPowerOn('init_mcp23009e_buttons', 'initSteamiButtons()');
-        Blockly.Python.addFunction('read_mcp23009e_buttons', FUNCTIONS_WB55.DEF_MCP23009E_READ_BUTTON);
-        switch (block.getFieldValue("STATE")) {
-            case "PRESSED":
-                return `if readSteamiButton('${sw}') == MCP23009_LOGIC_LOW:` + NEWLINE + branchCode;
-            case "RELEASED":
-                return `if readSteamiButton('${sw}') != MCP23009_LOGIC_LOW:` + NEWLINE + branchCode;
-        }
-    } else {
-        Blockly.Python.addImport('pyb', IMPORT_PYB);
-        Blockly.Python.addInit(switchName, switchName + " = pyb.Pin(\'" + sw + "\')");
-        Blockly.Python.addInit(switchName + '_init', switchName + ".init(pyb.Pin.IN, pyb.Pin.PULL_UP, af=-1)");
-        switch (block.getFieldValue("STATE")) {
-            case "PRESSED":
-                return "if not " + switchName + ".value():" + NEWLINE + branchCode;
-            case "RELEASED":
-                return "if " + switchName + ".value():" + NEWLINE + branchCode;
-        }
-    }
+    const button = block.getFieldValue("SWITCH").replace(/_BUTTON$/, "");
+    const released = block.getFieldValue("STATE") === "RELEASED";
+    const condition = steamiInstance("Buttons") + `.is_pressed("${button}")`;
+    const branch = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
+    return `if ${released ? "not " : ""}${condition}:` + NEWLINE + branch;
+};
+
+Blockly.Python.io_steami_buttonPressed = (block) =>
+    steamiReading("Buttons", `is_pressed("${block.getFieldValue("BUTTON")}")`);
+
+Blockly.Python.io_steami_buttonWasPressed = (block) =>
+    steamiReading("Buttons", `was_pressed("${block.getFieldValue("BUTTON")}")`);
+
+Blockly.Python.io_steami_waitForButton = () => steamiReading("Buttons", "wait_for_press()");
+
+Blockly.Python.io_steami_tone = function (block) {
+    steamiImport("tone");
+    const frequency = steamiValue(block, "FREQ", "440");
+    const duration = steamiValue(block, "DURATION", "250");
+    return `tone(int(${frequency}), int(${duration}))` + NEWLINE;
+};
+
+Blockly.Python.io_steami_noTone = function () {
+    steamiImport("no_tone");
+    return "no_tone()" + NEWLINE;
+};
+
+Blockly.Python.io_steami_release = function () {
+    steamiImport("Steami");
+    return ["Steami.release_name()", Blockly.Python.ORDER_ATOMIC];
+};
+
+function steamiPad(block) {
+    const pin = block.getFieldValue("PAD");
+    steamiImport("Pad");
+    steamiImport(pin);
+    const instance = "steami_" + pin.toLowerCase();
+    Blockly.Python.addInit(instance, `${instance} = Pad(${pin})`);
+    return instance;
+}
+
+Blockly.Python.io_steami_padInput = (block) =>
+    steamiPad(block) + ".set_input(" + block.getFieldValue("PULLUP") + ")" + NEWLINE;
+Blockly.Python.io_steami_padOutput = (block) => steamiPad(block) + ".set_output()" + NEWLINE;
+Blockly.Python.io_steami_padRead = (block) => [steamiPad(block) + ".read()", Blockly.Python.ORDER_ATOMIC];
+Blockly.Python.io_steami_padWrite = (block) =>
+    steamiPad(block) + ".write(" + steamiValue(block, "VALUE", "0") + ")" + NEWLINE;
+
+Blockly.Python.io_steami_buttonWasReleased = (block) =>
+    steamiReading("Buttons", `was_released("${block.getFieldValue("BUTTON")}")`);
+
+Blockly.Python.io_steami_buttonPressCount = (block) =>
+    steamiReading("Buttons", `get_presses("${block.getFieldValue("BUTTON")}")`);
+
+Blockly.Python.io_steami_hasFunction = function (block) {
+    steamiImport("Steami");
+    steamiImport("Function");
+    return [`Steami.has(Function.${block.getFieldValue("FUNCTION")})`, Blockly.Python.ORDER_ATOMIC];
 };

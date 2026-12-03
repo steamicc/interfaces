@@ -152,7 +152,30 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "label": "%{BKY_SUBCATEGORY_STEAMI}",
             "blocks": [
                 'display_stm32_controlColorLed',
-                'display_stm32_toggleColorLed'
+                'display_stm32_toggleColorLed',
+                'display_steami_addOledText',
+                'display_steami_setOledPixel',
+                'display_steami_drawOledLine',
+                'display_steami_setOledBackground',
+                'display_steami_clearOledScreen',
+                'display_steami_circle',
+                'display_steami_rectangle',
+                'display_steami_show',
+                'display_steami_title',
+                'display_steami_value',
+                'display_steami_gauge',
+                'display_steami_bar',
+                'display_steami_subtitle',
+                'display_steami_graph',
+                'display_steami_menu',
+                'display_steami_compass',
+                'display_steami_watch',
+                'display_steami_face',
+                'display_steami_triangle',
+                'display_steami_arc',
+                'display_steami_ledOn',
+                'display_steami_ledOff',
+                'display_steami_ledToggle'
             ]
         },
         {
@@ -272,6 +295,15 @@ const TOOLBOX_SCRATCH_CONTENT = {
     ],
     "communication": [
         {
+            "label": "%{BKY_SUBCATEGORY_STEAMI}",
+            "blocks": [
+                'communication_steami_usb_name',
+                'communication_steami_usb_write',
+                'communication_steami_usb_clear',
+                'communication_steami_usb_clearOk'
+            ]
+        },
+        {
             "label": "%{BKY_SUBCATEGORY_SERIAL_CONNECTION}",
             "blocks": [
                 'communication_serialWrite',
@@ -281,10 +313,10 @@ const TOOLBOX_SCRATCH_CONTENT = {
         {
             "label": "%{BKY_SUBCATEGORY_BLUETOOTH_BLE}",
             "blocks": [
-                'communication_ble_STSensorApp_send',
+                // 'communication_ble_STSensorApp_send',
                 'communication_BLE_SendData',
                 'communication_BLE_ReadData',
-                'communication_FizziqBT'
+                // 'communication_FizziqBT'
             ]
         },
         {
@@ -335,7 +367,47 @@ const TOOLBOX_SCRATCH_CONTENT = {
         {
             "label": "%{BKY_SUBCATEGORY_STEAMI}",
             "blocks": [
-                'io_steami_onSwitchButtonState'
+                'io_steami_onSwitchButtonState',
+                'io_steami_buttonPressed',
+                'io_steami_buttonWasPressed',
+                'io_steami_buttonWasReleased',
+                'io_steami_buttonPressCount',
+                'io_steami_hasFunction',
+                'io_steami_waitForButton',
+                'io_steami_tone',
+                'io_steami_noTone',
+                'io_steami_release',
+                'io_steami_padInput',
+                'io_steami_padOutput',
+                'io_steami_padRead',
+                'io_steami_padWrite',
+                'sensors_steami_temperature',
+                'sensors_steami_humidity',
+                'sensors_steami_pressure',
+                'sensors_steami_distance',
+                'sensors_steami_battery',
+                'sensors_steami_batteryCharging',
+                'sensors_steami_acceleration',
+                'sensors_steami_rotation',
+                'sensors_steami_magneticField',
+                'sensors_steami_shaken',
+                'sensors_steami_compassHeading',
+                'sensors_steami_compassDirection',
+                'sensors_steami_compassCalibrate',
+                'sensors_steami_light',
+                'sensors_steami_color',
+                'sensors_steami_gesture',
+                'sensors_steami_microphoneLevel',
+                'sensors_steami_microphoneLoud',
+                'sensors_steami_microphoneFrequency',
+                'sensors_steami_proximity',
+                'sensors_steami_isNear',
+                'sensors_steami_dewPoint',
+                'sensors_steami_orientation',
+                'sensors_steami_falling',
+                'sensors_steami_magnetometerCalibrate',
+                'sensors_steami_compassCalibrationOk',
+                'sensors_steami_magnetometerCalibrationOk'
             ]
         },
         {

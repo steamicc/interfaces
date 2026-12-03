@@ -126,6 +126,9 @@ function getBlocklyMsgScripts(interfaceName, language) {
     for (const other of BORROWED[interfaceName] || []) {
         specific.push({ id: other + "_block_msg", src: `${CDN_PATH}/openInterface/${other}/assets/js/blocks/msg/blocks/js/${language}.js` });
     }
+    if (interfaceName === 'steami' && language !== 'en') {
+        specific.push({ id: "steami_block_msg_fallback", src: `${SPECIFIC_PATH}/blocks/js/en.js` });
+    }
     specific.push({ id: "block_msg", src: `${SPECIFIC_PATH}/blocks/js/${language}.js` });
     return { common, specific };
 }

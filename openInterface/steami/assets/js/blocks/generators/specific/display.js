@@ -1,60 +1,146 @@
-/**
- * @fileoverview Display generators for STeaMi.
- */
+/** @fileoverview STeaMi screen generators. */
 
-// OLED display
+function steamiScreenCoordinates(block, screen, ...inputs) {
+    return inputs.map((input) => `${screen}.u(${steamiValue(block, input, "0")})`).join(", ");
+}
 
 Blockly.Python.display_steami_addOledText = function (block) {
-    const str = Blockly.Python.valueToCode(block, "TEXT", Blockly.Python.ORDER_NONE) || "''";
-    const x = Blockly.Python.valueToCode(block, "X", Blockly.Python.ORDER_NONE) || "0";
-    const y = Blockly.Python.valueToCode(block, "Y", Blockly.Python.ORDER_NONE) || "0";
-    Blockly.Python.addImport('machine', IMPORT_MACHINE);
-    Blockly.Python.addImport('pyb', IMPORT_PYB);
-    Blockly.Python.addImport('ssd1327', IMPORT_SSD1327);
-    Blockly.Python.addInit('steami_display', "display = ssd1327.WS_OLED_128X128_SPI(machine.SPI(1), pyb.Pin('DATA_COMMAND_DISPLAY'), pyb.Pin('RST_DISPLAY'), pyb.Pin('CS_DISPLAY'))");
-    if (Blockly.Constants.Utils.isInputTextBlock(block, "TEXT")) {
-        return "display.framebuf.text(" + str + ", " + x + ", " + y + ", 255)" + NEWLINE + "display.show()" + NEWLINE;
-    } else {
-        return "display.framebuf.text(str(" + str + "), " + x + ", " + y + ", 255)" + NEWLINE + "display.show()" + NEWLINE;
-    }
+    const screen = steamiInstance("Screen");
+    const text = steamiValue(block, "TEXT", "''");
+    const at = steamiScreenCoordinates(block, screen, "X", "Y");
+    return `${screen}.text(str(${text}), at=(${at}))` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 Blockly.Python.display_steami_setOledPixel = function (block) {
-    const state = Blockly.Python.valueToCode(block, "STATE", Blockly.Python.ORDER_NONE) || "0";
-    const x = Blockly.Python.valueToCode(block, "X", Blockly.Python.ORDER_NONE) || "0";
-    const y = Blockly.Python.valueToCode(block, "Y", Blockly.Python.ORDER_NONE) || "0";
-    Blockly.Python.addImport('machine', IMPORT_MACHINE);
-    Blockly.Python.addImport('pyb', IMPORT_PYB);
-    Blockly.Python.addImport('ssd1327', IMPORT_SSD1327);
-    Blockly.Python.addInit('steami_display', "display = ssd1327.WS_OLED_128X128_SPI(machine.SPI(1), pyb.Pin('DATA_COMMAND_DISPLAY'), pyb.Pin('RST_DISPLAY'), pyb.Pin('CS_DISPLAY'))");
-    return "display.pixel(" + x + ", " + y + ", 255*" + state + ")" + NEWLINE + "display.show()" + NEWLINE;
+    const screen = steamiInstance("Screen");
+    const state = steamiValue(block, "STATE", "0");
+    const at = steamiScreenCoordinates(block, screen, "X", "Y");
+    const color = `((255, 255, 255) if (${state}) else (0, 0, 0))`;
+    return `${screen}.pixel(${at}, ${color})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 Blockly.Python.display_steami_drawOledLine = function (block) {
-    const xa = Blockly.Python.valueToCode(block, "XA", Blockly.Python.ORDER_NONE) || "0";
-    const ya = Blockly.Python.valueToCode(block, "YA", Blockly.Python.ORDER_NONE) || "0";
-    const xb = Blockly.Python.valueToCode(block, "XB", Blockly.Python.ORDER_NONE) || "0";
-    const yb = Blockly.Python.valueToCode(block, "YB", Blockly.Python.ORDER_NONE) || "0";
-    Blockly.Python.addImport('machine', IMPORT_MACHINE);
-    Blockly.Python.addImport('pyb', IMPORT_PYB);
-    Blockly.Python.addImport('ssd1327', IMPORT_SSD1327);
-    Blockly.Python.addInit('steami_display', "display = ssd1327.WS_OLED_128X128_SPI(machine.SPI(1), pyb.Pin('DATA_COMMAND_DISPLAY'), pyb.Pin('RST_DISPLAY'), pyb.Pin('CS_DISPLAY'))");
-    return "display.line(" + xa + ", " + ya + ", " + xb + ", " + yb + ", 1)" + NEWLINE + "display.show()" + NEWLINE;
+    const screen = steamiInstance("Screen");
+    const coords = steamiScreenCoordinates(block, screen, "XA", "YA", "XB", "YB");
+    return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 Blockly.Python.display_steami_clearOledScreen = function () {
-    Blockly.Python.addImport('machine', IMPORT_MACHINE);
-    Blockly.Python.addImport('pyb', IMPORT_PYB);
-    Blockly.Python.addImport('ssd1327', IMPORT_SSD1327);
-    Blockly.Python.addInit('steami_display', "display = ssd1327.WS_OLED_128X128_SPI(machine.SPI(1), pyb.Pin('DATA_COMMAND_DISPLAY'), pyb.Pin('RST_DISPLAY'), pyb.Pin('CS_DISPLAY'))");
-    return "display.fill(0)" + NEWLINE + "display.show()" + NEWLINE;
+    const screen = steamiInstance("Screen");
+    return `${screen}.clear()` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 Blockly.Python.display_steami_setOledBackground = function (block) {
-    const color = block.getFieldValue("BACKGROUND");
-    Blockly.Python.addImport('machine', IMPORT_MACHINE);
-    Blockly.Python.addImport('pyb', IMPORT_PYB);
-    Blockly.Python.addImport('ssd1327', IMPORT_SSD1327);
-    Blockly.Python.addInit('steami_display', "display = ssd1327.WS_OLED_128X128_SPI(machine.SPI(1), pyb.Pin('DATA_COMMAND_DISPLAY'), pyb.Pin('RST_DISPLAY'), pyb.Pin('CS_DISPLAY'))");
-    return "display.invert(" + color + ")" + NEWLINE;
+    const screen = steamiInstance("Screen");
+    const color = block.getFieldValue("BACKGROUND") === "1" ? "(255, 255, 255)" : "(0, 0, 0)";
+    return `${screen}.clear(${color})` + NEWLINE + `${screen}.show()` + NEWLINE;
+};
+
+Blockly.Python.display_steami_circle = function (block) {
+    const screen = steamiInstance("Screen");
+    const coords = steamiScreenCoordinates(block, screen, "X", "Y", "RADIUS");
+    return `${screen}.circle(${coords})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_rectangle = function (block) {
+    const screen = steamiInstance("Screen");
+    const coords = steamiScreenCoordinates(block, screen, "X", "Y", "WIDTH", "HEIGHT");
+    return `${screen}.rect(${coords})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_show = () => steamiInstance("Screen") + ".show()" + NEWLINE;
+
+Blockly.Python.display_steami_title = function (block) {
+    const screen = steamiInstance("Screen");
+    const text = steamiValue(block, "TEXT", "''");
+    return `${screen}.title(str(${text}))` + NEWLINE;
+};
+
+Blockly.Python.display_steami_value = function (block) {
+    const screen = steamiInstance("Screen");
+    const value = steamiValue(block, "VALUE", "0");
+    const unit = steamiValue(block, "UNIT", "''");
+    return `${screen}.value(${value}, unit=${unit})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_gauge = function (block) {
+    const screen = steamiInstance("Screen");
+    const value = steamiValue(block, "VALUE", "0");
+    const min = steamiValue(block, "MIN", "0");
+    const max = steamiValue(block, "MAX", "100");
+    return `${screen}.gauge(${value}, ${min}, ${max})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_bar = function (block) {
+    const screen = steamiInstance("Screen");
+    const value = steamiValue(block, "VALUE", "0");
+    const max = steamiValue(block, "MAX", "100");
+    return `${screen}.bar(${value}, ${max})` + NEWLINE;
+};
+
+function steamiLed(block, method) {
+    const led = steamiInstance("Led");
+    const color = block.getFieldValue("COLOR");
+    return `${led}.${method}(${color === "ALL" ? "" : "Led." + color})` + NEWLINE;
+}
+
+Blockly.Python.display_steami_ledOn = (block) => steamiLed(block, "on");
+Blockly.Python.display_steami_ledOff = (block) => steamiLed(block, "off");
+Blockly.Python.display_steami_ledToggle = (block) => steamiLed(block, "toggle");
+
+Blockly.Python.display_steami_subtitle = function (block) {
+    const screen = steamiInstance("Screen");
+    const text = steamiValue(block, "TEXT", "''");
+    return `${screen}.subtitle(*str(${text}).split("\\n"))` + NEWLINE;
+};
+
+Blockly.Python.display_steami_graph = function (block) {
+    const screen = steamiInstance("Screen");
+    const data = steamiValue(block, "DATA", "[10, 20, 15, 30]");
+    const min = steamiValue(block, "MIN", "0");
+    const max = steamiValue(block, "MAX", "100");
+    return `${screen}.graph(${data}, ${min}, ${max})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_menu = function (block) {
+    const screen = steamiInstance("Screen");
+    const items = steamiValue(block, "ITEMS", "['A', 'B', 'C']");
+    const selected = steamiValue(block, "SELECTED", "1");
+    return `${screen}.menu(${items}, int(${selected}) - 1)` + NEWLINE;
+};
+
+Blockly.Python.display_steami_compass = function (block) {
+    const screen = steamiInstance("Screen");
+    return `${screen}.compass(${steamiValue(block, "HEADING", "45")})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_watch = function (block) {
+    const screen = steamiInstance("Screen");
+    const hours = steamiValue(block, "HOURS", "10");
+    const minutes = steamiValue(block, "MINUTES", "30");
+    const seconds = steamiValue(block, "SECONDS", "15");
+    return `${screen}.watch(${hours}, ${minutes}, ${seconds})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_face = function (block) {
+    const screen = steamiInstance("Screen");
+    const expression = block.getFieldValue("EXPRESSION");
+    const compact = block.getFieldValue("SIZE");
+    return `${screen}.face("${expression}", compact=${compact})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_triangle = function (block) {
+    const screen = steamiInstance("Screen");
+    const coords = steamiScreenCoordinates(block, screen, "X0", "Y0", "X1", "Y1", "X2", "Y2");
+    const fill = block.getFieldValue("FILL");
+    return `${screen}.triangle(${coords}, fill=${fill})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_arc = function (block) {
+    const screen = steamiInstance("Screen");
+    const coords = steamiScreenCoordinates(block, screen, "X", "Y", "RADIUS");
+    const start = steamiValue(block, "START", "0");
+    const sweep = steamiValue(block, "SWEEP", "90");
+    const width = steamiValue(block, "WIDTH", "2");
+    return `${screen}.arc(${coords}, ${start}, ${sweep}, width=${screen}.u(${width}))` + NEWLINE;
 };
