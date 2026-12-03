@@ -19443,15 +19443,26 @@ Sk.builtin.file = function (name, mode, buffering) {
              * START VITTASCIENCE ADDS / manage read/write additional files
              */
             if (typeof VittaInterface !== 'undefined') {
-                if (mode.v == "w") {
-                    this.data$ = "";
-                    Sk.vittaFileStorage()[this.name] = "";
-                } else if (mode.v == "a" || mode.v == "r") {
-                    if (Sk.vittaFileStorage()[this.name] !== undefined) {
-                        this.data$ = Sk.vittaFileStorage()[this.name];
-                    } else {
-                        throw new Sk.builtin.IOError("[Errno 2] No such file or directory: '" + name.v + "'");
+                const binary = mode.v.includes("b");
+                const files = Sk.vittaFileStorage();
+                const toBytes = (value) => value instanceof Uint8Array
+                    ? value : new TextEncoder().encode(String(value));
+                const toText = (value) => value instanceof Uint8Array
+                    ? new TextDecoder().decode(value) : String(value);
+                if (mode.v == "w" || mode.v == "wb") {
+                    this.data$ = binary ? new Uint8Array(0) : "";
+                    files[this.name] = this.data$;
+                } else if (mode.v == "a" || mode.v == "ab") {
+                    const existing = Object.hasOwn(files, this.name) ? files[this.name] : null;
+                    this.data$ = existing === null
+                        ? (binary ? new Uint8Array(0) : "")
+                        : (binary ? toBytes(existing) : toText(existing));
+                    files[this.name] = this.data$;
+                } else if (mode.v == "r" || mode.v == "rb") {
+                    if (!Object.hasOwn(files, this.name)) {
+                        throw new Sk.builtin.OSError("[Errno 2] No such file or directory: '" + name.v + "'");
                     }
+                    this.data$ = binary ? toBytes(files[this.name]) : toText(files[this.name]);
                 } else {
                     throw new Sk.builtin.IOError("No file opening mode: '" + mode.v + "'");
                 }
@@ -19479,11 +19490,15 @@ Sk.builtin.file = function (name, mode, buffering) {
             this.data$ = Sk.read(name.v);
         }
 
-        this.lineList = this.data$.split("\n");
-        this.lineList = this.lineList.slice(0, -1);
+        if (typeof this.data$ === "string") {
+            this.lineList = this.data$.split("\n");
+            this.lineList = this.lineList.slice(0, -1);
 
-        for (i in this.lineList) {
-            this.lineList[i] = this.lineList[i] + "\n";
+            for (i in this.lineList) {
+                this.lineList[i] = this.lineList[i] + "\n";
+            }
+        } else {
+            this.lineList = [];
         }
         this.currentLine = 0;
     }
@@ -19574,7 +19589,11 @@ Sk.builtin.file.prototype["read"] = new Sk.builtin.func(function read(self, size
         l_size = Sk.ffi.remapToJs(size);
     }
 
-    ret = new Sk.builtin.str(self.data$.substr(self.pos$, l_size));
+    if (self.data$ instanceof Uint8Array) {
+        ret = new Sk.builtin.bytes(self.data$.slice(self.pos$, self.pos$ + l_size));
+    } else {
+        ret = new Sk.builtin.str(self.data$.substr(self.pos$, l_size));
+    }
     if(size === undefined){
         self.pos$ = len;
     }else{
@@ -19688,8 +19707,30 @@ Sk.builtin.file.prototype["write"] = new Sk.builtin.func(function write(self, st
              */
             if (typeof VittaInterface !== 'undefined') {
                 if (self.name !== '/dev/stdout' && self.name !== '/dev/stdin' & self.name !== '/dev/stderr') {
-                    self.data$ += Sk.ffi.remapToJs(str);
-                    Sk.vittaFileStorage()[self.name] += Sk.ffi.remapToJs(str);
+                    if (mode === "wb" || mode === "ab") {
+                        let chunk;
+                        if (str instanceof Sk.builtin.bytes) {
+                            chunk = str.v;
+                        } else if (typeof str._toUint8Array === "function") {
+                            chunk = str._toUint8Array();
+                        } else if (str.v instanceof Uint8Array) {
+                            chunk = str.v;
+                        } else {
+                            chunk = Uint8Array.from(Sk.misceval.arrayFromIterable(str), item => Sk.ffi.remapToJs(item) & 0xff);
+                        }
+                        const current = self.data$ instanceof Uint8Array ? self.data$ : new TextEncoder().encode(String(self.data$));
+                        const merged = new Uint8Array(current.length + chunk.length);
+                        merged.set(current, 0);
+                        merged.set(chunk, current.length);
+                        self.data$ = merged;
+                        Sk.vittaFileStorage()[self.name] = merged;
+                        return new Sk.builtin.int_(chunk.length);
+                    } else {
+                        const text = Sk.ffi.remapToJs(str);
+                        self.data$ += text;
+                        Sk.vittaFileStorage()[self.name] += text;
+                        return new Sk.builtin.int_(text.length);
+                    }
                 } else {
                     if (self.fileno === 1) {
                         Sk.output(Sk.ffi.remapToJs(str));
