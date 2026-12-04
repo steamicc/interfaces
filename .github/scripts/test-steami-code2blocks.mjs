@@ -240,6 +240,73 @@ Steami.last_error()
     regenMustInclude: ['Steami.last_error()'],
     regenMustMatch: ['import[^\\n]*\\bSteami\\b'],
   },
+  {
+    // tone(freq) is continuous in the lib (duration_ms=0), not a 250 ms beep.
+    name: 'tone-continuous-default',
+    code: `from steami import tone
+
+tone(880)
+`,
+    expectTypes: ['io_steami_tone'],
+    regenMustMatch: ['tone\\(int\\(880\\)(, int\\(0\\))?\\)'],
+  },
+  {
+    // Methods whose block has no input for the argument must stay raw.
+    name: 'sensor-args-kept-raw',
+    code: `from steami import Pressure, Accelerometer, Gesture, Microphone
+
+p = Pressure()
+a = Accelerometer()
+g = Gesture()
+m = Microphone()
+print(p.altitude(1020))
+print(a.is_shaken(3))
+print(g.read(500))
+print(m.is_loud(80))
+print(m.frequency(60))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['altitude(1020)', 'is_shaken(3)', 'read(500)', 'is_loud(80)', 'frequency(60)'],
+  },
+  {
+    // calibrate(seconds) as a statement must keep the duration.
+    name: 'calibrate-seconds-statement',
+    code: `from steami import Compass
+
+c = Compass()
+c.calibrate(10)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['calibrate(10'],
+  },
+  {
+    // wait_for_press(timeout) cannot be represented: keep it raw.
+    name: 'wait-for-press-timeout-raw',
+    code: `from steami import Buttons
+
+b = Buttons()
+b.wait_for_press(5000)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['wait_for_press(5000)'],
+  },
+  {
+    // arc default width is 1 in the lib; an explicit color cannot be represented.
+    name: 'arc-width-and-color',
+    code: `from steami import Screen
+
+s = Screen()
+s.arc(120, 120, 50, 0, 90)
+s.arc(120, 120, 50, 0, 90, s.RED, 3)
+`,
+    expectTypes: ['display_steami_arc'],
+    allowGeneric: true,
+    regenMustMatch: ['width=\\w+\\.u\\(1\\)'],
+    regenMustInclude: ['s.RED'],
+  },
 ];
 
 const tab = await openTab();

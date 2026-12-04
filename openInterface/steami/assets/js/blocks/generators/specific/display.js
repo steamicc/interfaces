@@ -141,6 +141,6 @@ Blockly.Python.display_steami_arc = function (block) {
     const coords = steamiScreenCoordinates(block, screen, "X", "Y", "RADIUS");
     const start = steamiValue(block, "START", "0");
     const sweep = steamiValue(block, "SWEEP", "90");
-    const width = steamiValue(block, "WIDTH", "2");
+    const width = steamiValue(block, "WIDTH", "1");
     return `${screen}.arc(${coords}, ${start}, ${sweep}, width=${screen}.u(${width}))` + NEWLINE;
 };
