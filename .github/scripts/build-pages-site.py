@@ -8,11 +8,11 @@ the files the STeaMi entry points need are kept; the rest of the repository
 Pages limit. Every local asset referenced by the entry points is verified to
 exist in the output before the site is considered buildable.
 
-Known console noise, inherent to the open repository: the shared loader also
-requests private production-only scripts (VittaStorage, ProjectManager,
-loadingPrivate, ...) under ${CDN_PATH}/interfaces/assets/..., which are not
-part of the open source. They 404 in any dev deployment; the interface
-initializes and runs without them.
+The shared loader and the entry points also request private production-only
+scripts (VittaStorage, ProjectManager, loadingPrivate, ...) under
+${CDN_PATH}/interfaces/assets/..., which are not part of the open source.
+They are stubbed below so the open interface runs standalone; account and
+project-management features remain unavailable.
 """
 
 import argparse
@@ -53,6 +53,28 @@ KEEP_FRAGMENTS = (
 )
 
 ENTRY_POINTS = ("index.html", "steami/index.html", "openInterface/steami/prodBody.html")
+
+# The entry points and the shared loader also request files that only exist on
+# Vittascience's production CDN (closed source). Without them the page logs
+# 404s, `loadingPrivate` stays undefined (which aborts the end of loadInterface)
+# and `backModals` stays undefined (so pseudoModal is never created and modal-
+# dependent blocks fail to index). Publish the open tree under the production
+# /interfaces/ alias, then stub the genuinely closed files with minimal no-ops
+# so the open interface runs standalone. A real file always wins over a stub.
+INTERFACES_ALIAS = "interfaces"
+CLOSED_SOURCE_STUBS = {
+    "interfaces/assets/js/main/ExerciseStatement.js": "",
+    "interfaces/assets/js/main/ProjectManager.js": "",
+    "interfaces/assets/js/main/ProjectManagerVisitor.js": "",
+    "interfaces/assets/js/main/ProjectManagerUser.js": "",
+    "interfaces/assets/js/main/User.js": "",
+    "interfaces/assets/js/constants/buttons/buttons.js": "",
+    "interfaces/assets/js/events/project_panel.js": "",
+    "interfaces/assets/js/utils/VittaStorage.js": "",
+    "interfaces/assets/js/constants/modals/privateModals.js": "var backModals = {};\n",
+    "interfaces/assets/js/events/loadingPrivate.js": "async function loadingPrivate() {}\n",
+}
+STUB_HEADER = "// Development stub: this file is closed-source in production.\n"
 
 
 class EntryPoint(HTMLParser):
@@ -109,6 +131,13 @@ def main():
     # Serve the interface at the domain root; /steami/ stays available too.
     # All entry-point references are absolute, so the copy works unchanged.
     shutil.copytree(ROOT / "steami", output, dirs_exist_ok=True)
+    # Production CDN layout: the shared tree is also served under /interfaces/.
+    shutil.copytree(output / "openInterface" / "interfaces", output / INTERFACES_ALIAS)
+    for rel, body in CLOSED_SOURCE_STUBS.items():
+        stub = output / rel
+        if not stub.exists():
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text(STUB_HEADER + body, encoding="utf-8")
     (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
 
     verify_entry_points(output)
