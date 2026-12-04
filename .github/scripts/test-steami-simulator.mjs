@@ -260,6 +260,45 @@ async function testDistance(revision, result) {
   }
 }
 
+async function testScreenImport(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // The lib documents `from steami_screen import Screen`: the simulated
+    // package must re-export it, not only the color constants.
+    await startProgram(browser, revision, [
+      'from steami_screen import Screen',
+      '',
+      's = Screen()',
+      's.begin()',
+      's.clear(1)',
+      's.show()',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('steami_screen.Screen draws without ImportError', async () => {
+      const text = await consoleText();
+      if (/Traceback|ImportError|cannot import name/i.test(text)) {
+        throw new Error('steami_screen import failed: ' + text.slice(0, 200));
+      }
+      return evaluate(`
+        (() => {
+          const screen = document.querySelector(".canvas-steami-screen");
+          if (!screen) return false;
+          const pixels = screen.getContext("2d").getImageData(0, 0, screen.width, screen.height).data;
+          return pixels.some((value, i) => i % 4 !== 3 && value > 0);
+        })()
+      `);
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-steami-screen-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -429,6 +468,11 @@ if (options.wiki) {
       result.error = error.message;
     }
     result.status = result.error ? 'erreur' : 'verifie';
+    const screenResult = {scenario: 'Import steami_screen.Screen', revision, captures: []};
+    console.log(revision + ' · ' + screenResult.scenario);
+    results.push(screenResult);
+    await testScreenImport(revision, screenResult);
+    screenResult.status = screenResult.error ? 'erreur' : 'verifie';
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
