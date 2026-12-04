@@ -131,6 +131,7 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/lis2mdl/device.py': Simulator.PATH_LIB + 'steami/lis2mdl/device.py',
     'src/lib/vl53l1x.js': Simulator.PATH_LIB + 'steami/vl53l1x.js',
     'src/lib/mcp23009e/__init__.js': Simulator.PATH_LIB + 'steami/mcp23009e/__init__.js',
+    'src/lib/mcp23009e/pin.py': Simulator.PATH_LIB + 'steami/mcp23009e/pin.py',
     'src/lib/mcp23009e/const/__init__.js': Simulator.PATH_LIB + 'steami/mcp23009e/const/__init__.js',
     'src/lib/apds9960/__init__.js': Simulator.PATH_LIB + 'steami/apds9960/__init__.js',
     'src/lib/apds9960/const/__init__.js': Simulator.PATH_LIB + 'steami/apds9960/const/__init__.js',

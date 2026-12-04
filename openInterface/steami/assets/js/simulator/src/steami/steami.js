@@ -13,12 +13,12 @@ const $builtinmodule = function () {
         BME280: "BME280", WSEN_HIDS: "WSEN-HIDS", WSEN_PADS: "WSEN-PADS",
         APDS9960: "APDS-9960", VL53L1X: "VL53L1X", ISM330DL: "ISM330DL",
         LIS2MDL: "LIS2MDL", BQ27441: "BQ27441", MCP23009E: "MCP23009E",
-        SSD1327: "SSD1327", GC9A01: "GC9A01", IMP34DT05: "IMP34DT05"
+        SSD1327: "SSD1327", GC9A01: "GC9A01", IMP34DT05: "IMP34DT05", DAPLINK: "DAPLink"
     };
-    const commonI2cChips = ["VL53L1X", "ISM330DL", "LIS2MDL", "BQ27441", "MCP23009E"];
+    const commonI2cChips = ["VL53L1X", "ISM330DL", "LIS2MDL", "BQ27441", "MCP23009E", chips.DAPLINK];
     const i2cAddresses = {
         BME280: 0x76, "WSEN-HIDS": 0x5f, "WSEN-PADS": 0x5d, "APDS-9960": 0x39,
-        VL53L1X: 0x29, ISM330DL: 0x6b, LIS2MDL: 0x1e, BQ27441: 0x55, MCP23009E: 0x20
+        VL53L1X: 0x29, ISM330DL: 0x6b, LIS2MDL: 0x1e, BQ27441: 0x55, MCP23009E: 0x20, [chips.DAPLINK]: 0x3b
     };
     const i2cChips = () => commonI2cChips.concat(release() === "V1c"
         ? [chips.BME280] : [chips.WSEN_HIDS, chips.WSEN_PADS, chips.APDS9960]);
@@ -47,7 +47,8 @@ const $builtinmodule = function () {
         "red", "green", "blue", "rgb", "is_pressed", "was_pressed", "was_released", "get_presses",
         "wait_for_press", "level_ready", "frequency", "is_loud", "peak", "dbfs", "readinto",
         "clear", "show", "text", "pixel", "line", "circle", "rect", "title", "subtitle",
-        "value", "gauge", "bar", "graph", "menu", "face", "watch", "compass", "arc", "triangle"
+        "value", "gauge", "bar", "graph", "menu", "face", "watch", "compass", "arc", "triangle",
+        "set_input", "set_output", "write", "set_name", "write_line"
     ]);
     function startHandle(self, route) {
         const chip = route();
@@ -462,7 +463,7 @@ const $builtinmodule = function () {
         return status.OK;
     }
     define(module, "_i2c_addresses", [], () => py(
-        [0x3b, ...i2cChips().map(chip => i2cAddresses[chip])].sort((a, b) => a - b)));
+        i2cChips().map(chip => i2cAddresses[chip]).sort((a, b) => a - b)));
     function boardConfigCall(name, args = []) {
         return Sk.misceval.chain(Sk.importModule("steami_config", false, true), config =>
             Sk.misceval.callsimOrSuspendArray(config.$d[name], args));
@@ -566,6 +567,7 @@ const $builtinmodule = function () {
         return none;
     }
     classFor("Pad", (members) => {
+        defineHandle(members, chips.MCP23009E);
         define(members, "__init__", ["self", "pad"], (self, pad) => {
             const index = js(pad);
             if (!Number.isInteger(index) || !pads[index]) throw new Sk.builtin.ValueError("unknown STeaMi pad");
@@ -628,6 +630,7 @@ const $builtinmodule = function () {
         return py(true);
     }
     classFor("UsbFile", (members) => {
+        defineHandle(members, chips.DAPLINK);
         define(members, "set_name", ["self", "name", "ext"], (_, name, ext) => renameUsbFile(name, ext), [py("CSV")]);
         define(members, "write_line", ["self", "text"], (_, text) => {
             appendUsbLine(text);

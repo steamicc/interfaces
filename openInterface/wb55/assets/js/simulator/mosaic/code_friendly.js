@@ -13,8 +13,10 @@ Simulator.CodeFriendly.replace_pinModules = function (code) {
 	//pitch
 	code = code.replace(/def pitch( |)\(/g, 'def pitch_UNUSED(');
 	//pin modules
-	code = code.replace(/(.*)UART\((.*)/gi, '#$1UART($2');
-	code = code.replace(/(.*)uart_(.*)/gi, '#$1uart_$2');
+	if (INTERFACE_NAME !== "steami") {
+		code = code.replace(/(.*)UART\((.*)/gi, '#$1UART($2');
+		code = code.replace(/(.*)uart_(.*)/gi, '#$1uart_$2');
+	}
 	code = code.replace(/.*tim_[0-9].channel.*/, '');
 	return code;
 };

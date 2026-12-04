@@ -19,7 +19,7 @@ class LIS2MDL:
         self._temperature = Temperature()
         self.set_temp_offset(0)
         self.calibrate_reset()
-        self._mode = "continuous"
+        self.set_continuous(odr_hz)
         self._declination_deg = 0.0
         self._heading_offset_deg = 0.0
         self.set_heading_filter(0)
@@ -53,6 +53,13 @@ class LIS2MDL:
 
     def power_on(self, mode="continuous"):
         self._mode = mode if mode == "single" else "continuous"
+
+    def set_odr(self, hz):
+        self._odr_hz = hz if hz in (10, 20, 50, 100) else 10
+
+    def set_continuous(self, hz=10):
+        self.set_odr(hz)
+        self.power_on()
 
     def get_mode(self):
         return self._mode

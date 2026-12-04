@@ -49,6 +49,57 @@ function ssd1327_mod(module, import_modules) {
 
     const framebuf = import_modules.framebuf;
 
+    function frameBytes(buffer) {
+        return Sk.getClassAttribute(buffer, "!_data").v;
+    }
+
+    function fillBuffer(buffer, color) {
+        const gray = Sk.misceval.asIndexOrThrow(color) & 15;
+        frameBytes(buffer).fill(new Sk.builtin.int_(gray * 17));
+    }
+
+    function installRectangleMethods(fb, buffer, width, height) {
+        const stride = Math.ceil(width / 2);
+        const coordinate = value => Sk.misceval.callsimArray(Sk.builtin.int_, [value]).v;
+
+        function drawRect(x, y, w, h, color, filled) {
+            const left = coordinate(x);
+            const top = coordinate(y);
+            const right = left + coordinate(w);
+            const bottom = top + coordinate(h);
+            const startX = Math.max(0, left);
+            const endX = Math.min(width, right);
+            const startY = Math.max(0, top);
+            const endY = Math.min(height, bottom);
+            if (startX >= endX || startY >= endY) return;
+
+            const gray = Sk.misceval.asIndexOrThrow(color) & 15;
+            const data = frameBytes(buffer);
+            for (let row = startY; row < endY; row++) {
+                const solidRow = filled || row === top || row === bottom - 1;
+                for (let col = startX; col < endX; col++) {
+                    if (!solidRow && col !== left && col !== right - 1) continue;
+                    const index = row * stride + (col >> 1);
+                    const shift = col & 1 ? 0 : 4;
+                    const value = (data[index].v & ~(15 << shift)) | (gray << shift);
+                    data[index] = new Sk.builtin.int_(value);
+                }
+            }
+        }
+
+        const rect = function (x, y, w, h, c, f) {
+            drawRect(x, y, w, h, c, Sk.misceval.isTrue(f));
+        };
+        rect.co_varnames = ["x", "y", "w", "h", "c", "f"];
+        rect.$defaults = [Sk.builtin.bool.false$];
+        const fillRect = function (x, y, w, h, c) {
+            drawRect(x, y, w, h, c, true);
+        };
+        fillRect.co_varnames = ["x", "y", "w", "h", "c"];
+        Sk.setClassAttribute(fb, "rect", new Sk.builtin.func(rect));
+        Sk.setClassAttribute(fb, "fill_rect", new Sk.builtin.func(fillRect));
+    }
+
     module.SSD1327 = new Sk.misceval.buildClass(module, function ($gbl, $loc) {
 
         SSD1327__init__ = function (self, width, height) {
@@ -63,6 +114,7 @@ function ssd1327_mod(module, import_modules) {
             const buffer = Sk.misceval.callsim(Sk.builtins.bytearray, bufList);
             Sk.setClassAttribute(self, "buffer", buffer);
             const fb = Sk.misceval.callsim(framebuf.FrameBuffer, buffer, width, height, framebuf.GS4_HMSB);
+            installRectangleMethods(fb, buffer, width.v, height.v);
             Sk.setClassAttribute(self, "framebuf", fb);
 
             const col_addr = [(Math.floor((128 - width.v) / 4), Math.floor(63 - ((128 - width.v) / 4)))]
@@ -147,8 +199,7 @@ function ssd1327_mod(module, import_modules) {
 
         $loc.fill = new Sk.builtin.func(function (self, col) {
             Sk.builtin.pyCheckArgsLen("fill", arguments.length, 2, 2);
-            const fb = Sk.getClassAttribute(self, "framebuf");
-            Sk.callClassFunction(fb, "fill", [col]);
+            fillBuffer(Sk.getClassAttribute(self, "buffer"), col);
         });
 
         $loc.pixel = new Sk.builtin.func(function (self, x, y, col) {
