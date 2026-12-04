@@ -1,0 +1,298 @@
+// Run via: .github/scripts/with-steami-browser.sh . node .github/scripts/test-steami-code2blocks.mjs
+import {readFile} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
+const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
+page.searchParams.set('mode', 'mixed');
+page.searchParams.delete('simu');
+
+async function until(description, predicate, timeout = 20000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await predicate();
+    if (value) return value;
+    await delay(120);
+  } while (Date.now() < end);
+  throw new Error(description + ' timed out');
+}
+
+async function openTab() {
+  await until('Chrome DevTools ready', async () => {
+    try {
+      const r = await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)});
+      return r.ok;
+    } catch {
+      return false;
+    }
+  });
+  const url = new URL('/json/new', devtools);
+  url.search = 'about:blank';
+  const response = await fetch(url, {method: 'PUT', signal: AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
+  const tab = await response.json();
+  const socket = new WebSocket(tab.webSocketDebuggerUrl);
+  const pending = new Map();
+  let lastId = 0;
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    const handler = pending.get(message.id);
+    if (handler) handler(message);
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Chrome websocket timed out')), 5000);
+    socket.addEventListener('open', () => {clearTimeout(timer); resolve();}, {once: true});
+    socket.addEventListener('error', () => {clearTimeout(timer); reject(new Error('Chrome websocket failed'));}, {once: true});
+  });
+  function request(method, params = {}) {
+    const id = ++lastId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {pending.delete(id); reject(new Error(method + ' timed out'));}, 20000);
+      pending.set(id, message => {
+        clearTimeout(timer);
+        pending.delete(id);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result);
+      });
+      socket.send(JSON.stringify({id, method, params}));
+    });
+  }
+  async function evaluate(expression) {
+    const result = await request('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    }
+    return result.result.value;
+  }
+  async function close() {
+    socket.close();
+    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)}).catch(() => {});
+  }
+  return {request, evaluate, close};
+}
+
+const CASES = [
+  {
+    name: 'sensors-custom-names',
+    code: `from steami import Temperature, Humidity, Pressure, Distance, Proximity
+from steami import Battery, Accelerometer, Gyroscope, Magnetometer, Compass
+from steami import Light, Color, Gesture, Microphone
+import time
+
+t = Temperature()
+h = Humidity()
+p = Pressure()
+d = Distance()
+pr = Proximity()
+bat = Battery()
+acc = Accelerometer()
+gyr = Gyroscope()
+mag = Magnetometer()
+cmp = Compass()
+lgt = Light()
+col = Color()
+ges = Gesture()
+mic = Microphone()
+
+while True:
+    v1 = t.read()
+    v2 = h.read()
+    v3 = h.dew_point()
+    v4 = p.read()
+    v5 = p.altitude()
+    v6 = d.read()
+    v7 = d.cm()
+    v8 = d.cm() / 100
+    v9 = pr.read()
+    v10 = pr.is_near(80)
+    v11 = bat.percent()
+    v12 = bat.voltage()
+    v13 = bat.is_charging()
+    v14 = acc.x()
+    v15 = acc.is_shaken()
+    v16 = acc.orientation()
+    v17 = acc.is_falling()
+    v18 = gyr.z()
+    v19 = mag.strength()
+    v20 = cmp.heading()
+    v21 = cmp.direction()
+    v22 = lgt.read()
+    v23 = col.red()
+    v24 = ges.read()
+    v25 = mic.read()
+    v26 = mic.is_loud()
+    v27 = mic.frequency()
+    time.sleep_ms(500)
+`,
+    expectTypes: [
+      'sensors_steami_temperature', 'sensors_steami_humidity', 'sensors_steami_dewPoint',
+      'sensors_steami_pressure', 'sensors_steami_distance', 'sensors_steami_proximity',
+      'sensors_steami_isNear', 'sensors_steami_battery', 'sensors_steami_batteryCharging',
+      'sensors_steami_acceleration', 'sensors_steami_shaken', 'sensors_steami_orientation',
+      'sensors_steami_falling', 'sensors_steami_rotation', 'sensors_steami_magneticField',
+      'sensors_steami_compassHeading', 'sensors_steami_compassDirection', 'sensors_steami_light',
+      'sensors_steami_color', 'sensors_steami_gesture', 'sensors_steami_microphoneLevel',
+      'sensors_steami_microphoneLoud', 'sensors_steami_microphoneFrequency', 'io_pause',
+    ],
+  },
+  {
+    name: 'io-buttons-buzzer-pads-board',
+    code: `from steami import Buttons, Pad, PAD_P24, PAD_P28, Steami, Function, tone, no_tone
+from time import sleep
+
+b = Buttons()
+p_in = Pad(PAD_P24)
+p_out = Pad(PAD_P28)
+p_in.set_input(True)
+p_out.set_output()
+rel = Steami.release_name()
+has_t = Steami.has(Function.TEMPERATURE)
+btn = b.wait_for_press()
+
+while True:
+    if b.is_pressed("A"):
+        tone(880, 150)
+        p_out.write(1)
+    if b.was_pressed("B"):
+        no_tone()
+    if b.was_released("MENU"):
+        n = b.get_presses("UP")
+        x = p_in.read()
+    sleep(1)
+`,
+    expectTypes: [
+      'io_steami_padInput', 'io_steami_padOutput', 'io_steami_release', 'io_steami_hasFunction',
+      'io_steami_waitForButton', 'io_steami_buttonPressed', 'io_steami_tone', 'io_steami_padWrite',
+      'io_steami_buttonWasPressed', 'io_steami_noTone', 'io_steami_buttonWasReleased',
+      'io_steami_buttonPressCount', 'io_steami_padRead', 'io_pause',
+    ],
+  },
+  {
+    name: 'display-screen-led-usbfile',
+    code: `from steami import Screen, Led, UsbFile, Temperature
+
+s = Screen()
+s.begin()
+led = Led()
+f = UsbFile()
+temp = Temperature()
+
+f.set_name("TEMP", "CSV")
+f.clear()
+f.write_line("celsius")
+led.on(Led.RED)
+led.toggle(Led.BLUE)
+led.off()
+
+while True:
+    s.clear()
+    s.title("Meteo")
+    s.value(temp.read(), unit="C")
+    s.subtitle("STeaMi")
+    s.gauge(50, 0, 100)
+    s.bar(75, 100)
+    s.compass(90)
+    s.watch(10, 30, 0)
+    s.face("happy", compact=True)
+    s.circle(64, 64, 20)
+    s.rect(10, 10, 30, 20)
+    s.triangle(10, 10, 20, 30, 40, 10, fill=True)
+    s.arc(64, 64, 30, 0, 180, width=3)
+    s.show()
+`,
+    expectTypes: [
+      'communication_steami_usb_name', 'communication_steami_usb_clear', 'communication_steami_usb_write',
+      'display_steami_ledOn', 'display_steami_ledToggle', 'display_steami_ledOff',
+      'display_steami_clearOledScreen', 'display_steami_title', 'display_steami_value',
+      'display_steami_subtitle', 'display_steami_gauge', 'display_steami_bar',
+      'display_steami_compass', 'display_steami_watch', 'display_steami_face',
+      'display_steami_circle', 'display_steami_rectangle', 'display_steami_triangle',
+      'display_steami_arc', 'display_steami_show',
+    ],
+  },
+  {
+    name: 'calibration-statement-and-expr',
+    code: `from steami import Compass, Magnetometer
+
+c = Compass()
+m = Magnetometer()
+c.calibrate(save=True)
+ok = m.calibrate(10, save=False)
+`,
+    expectTypes: [
+      'sensors_steami_compassCalibrate',
+      'sensors_steami_magnetometerCalibrationOk',
+    ],
+  },
+];
+
+const tab = await openTab();
+try {
+  await tab.request('Page.enable');
+  await tab.request('Page.navigate', {url: page.toString()});
+  await until('Vittascience workspace & Python2Blocks loaded', () => tab.evaluate(`
+    Boolean(window.Blockly && Blockly.getMainWorkspace && Blockly.getMainWorkspace() && window.Python2Blocks)
+  `));
+  await tab.evaluate(`window.Python2Blocks.initParser()`);
+
+  let failed = 0;
+  for (const tc of CASES) {
+    const res = await tab.evaluate(`(async () => {
+      const code = ${JSON.stringify(tc.code)};
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      p2b.code = code;
+      p2b.injectBlocks();
+      const blocks = ws.getAllBlocks(false).map(b => b.type);
+      const generic = ws.getAllBlocks(false)
+        .filter(b => /^(call_expression|untranslatable_)/.test(b.type))
+        .map(b => b.type + ':' + (b.getFieldValue('NAME') || b.getFieldValue('CODE') || ''));
+      const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
+      const classes = p2b._classes;
+      const xmlText = CodeManager.getSharedInstance()._workspaceToXml();
+      return {blocks, generic, regen, classes, xmlLength: xmlText.length};
+    })()`);
+
+    const missing = tc.expectTypes.filter(t => !res.blocks.includes(t));
+    const ok = res.generic.length === 0 && missing.length === 0;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
+    if (!ok) {
+      failed += 1;
+      if (res.generic.length) console.log('  generic:', res.generic);
+      if (missing.length) console.log('  missing:', missing);
+      console.log('  classes:', res.classes);
+      console.log('  regen:\n' + res.regen);
+    }
+  }
+
+  // Diagnostic pass on real micropython-steami-lib examples if present
+  const sampleFiles = [
+    '/home/nedjar/sandbox/steamicc/micropython-steami-lib/lib/steami/examples/temperature.py',
+    '/home/nedjar/sandbox/steamicc/micropython-steami-lib/lib/steami/examples/distance.py',
+    '/home/nedjar/sandbox/steamicc/micropython-steami-lib/lib/steami/examples/led.py',
+  ];
+  console.log('\n--- Diagnostic on real examples (raw, before external preprocessor) ---');
+  for (const file of sampleFiles) {
+    let raw;
+    try {
+      raw = await readFile(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const res = await tab.evaluate(`(() => {
+      const code = ${JSON.stringify(raw)};
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      p2b.code = code;
+      p2b.injectBlocks();
+      const blocks = ws.getAllBlocks(false).map(b => b.type);
+      const generic = blocks.filter(t => /^(call_expression|untranslatable_)/.test(t));
+      return {blocks, generic};
+    })()`);
+    console.log(`${file.split('/').pop()}: ${res.blocks.length} blocks, generic=${res.generic.length} (${res.generic.join(', ')})`);
+  }
+
+  if (failed > 0) process.exitCode = 1;
+} finally {
+  await tab.close();
+}

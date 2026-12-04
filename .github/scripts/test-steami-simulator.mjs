@@ -1,0 +1,474 @@
+// Run from Node 22+ against local Vittascience and Chrome DevTools.
+import {mkdir, readdir, readFile, writeFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {parseArgs} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const {values: options, positionals} = parseArgs({
+  allowPositionals: true,
+  options: {
+    wiki: {type: 'string'},
+    filter: {type: 'string'},
+    'retry-startup': {type: 'string'},
+    revision: {type: 'string'},
+    'observe-ms': {type: 'string', default: '3500'},
+    jobs: {type: 'string', default: '1'},
+  },
+});
+if (options['retry-startup'] && !options.wiki) throw new Error('--retry-startup nécessite --wiki');
+const reportDir = positionals[0] ?? 'steami-e2e-report';
+if (options['retry-startup'] && resolve(options['retry-startup']) === resolve(reportDir, 'resultats.json')) {
+  throw new Error('Choisir un nouveau dossier de rapport pour conserver le premier passage');
+}
+const releases = ['V1a', 'V1b', 'V1c'];
+const revisions = options.revision ? [options.revision] : releases;
+if (revisions.some(revision => !releases.includes(revision))) throw new Error('Révision inconnue');
+const observeMs = Number(options['observe-ms']);
+if (!Number.isInteger(observeMs) || observeMs <= 0) throw new Error('--observe-ms doit être un entier positif');
+const jobs = Number(options.jobs);
+if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8) throw new Error('--jobs doit être compris entre 1 et 8');
+const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
+const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
+for (const url of [page, devtools]) {
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('The simulator tests require local HTTP services');
+  }
+}
+page.searchParams.set('mode', 'code');
+page.searchParams.delete('simu');
+await mkdir(reportDir, {recursive: true});
+
+async function until(description, predicate, timeout = 12000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await predicate();
+    if (value) return value;
+    await delay(120);
+  } while (Date.now() < end);
+  throw new Error(description + ' timed out');
+}
+
+async function newBrowserTab() {
+  const url = new URL('/json/new', devtools);
+  url.search = 'about:blank';
+  const response = await fetch(url, {method: 'PUT', signal: AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
+  const tab = await response.json();
+  const socket = new WebSocket(tab.webSocketDebuggerUrl);
+  const pending = new Map();
+  let lastId = 0;
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    const handler = pending.get(message.id);
+    if (handler) handler(message);
+  });
+  async function close() {
+    socket.close();
+    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)});
+  }
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Chrome websocket timed out')), 5000);
+      socket.addEventListener('open', () => {clearTimeout(timer); resolve();}, {once: true});
+      socket.addEventListener('error', () => {
+        clearTimeout(timer);
+        reject(new Error('Chrome websocket failed'));
+      }, {once: true});
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  function request(method, params = {}) {
+    const id = ++lastId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(method + ' timed out'));
+      }, 12000);
+      pending.set(id, message => {
+        clearTimeout(timer);
+        pending.delete(id);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result);
+      });
+      socket.send(JSON.stringify({id, method, params}));
+    });
+  }
+  async function evaluate(expression) {
+    const result = await request('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    }
+    return result.result.value;
+  }
+  return {request, evaluate, close};
+}
+
+const program = `from steami import Buttons, Distance, Screen
+
+screen = Screen()
+screen.begin()
+distance = Distance()
+buttons = Buttons()
+
+def show_distance():
+    mm = distance.read()
+    screen.clear()
+    screen.title("Distance")
+    screen.value(mm, unit="mm")
+    screen.show()
+    print("Distance mesurée :", mm, "mm")
+
+show_distance()
+while True:
+    if buttons.wait_for_press() == "A":
+        show_distance()
+`;
+
+async function saveScreenshot(browser, filename) {
+  const screenshot = await browser.request('Page.captureScreenshot', {format: 'png'});
+  await writeFile(join(reportDir, filename), Buffer.from(screenshot.data, 'base64'));
+}
+
+async function startProgram(browser, revision, code) {
+  const {request, evaluate} = browser;
+  await request('Emulation.setDeviceMetricsOverride', {
+    width: 1440, height: 960, deviceScaleFactor: 1, mobile: false,
+  });
+  if (jobs > 1) {
+    // Chrome hides the previous tab when another worker opens a tab.
+    // Keep each scenario running as it would in its own foreground window.
+    await request('Page.addScriptToEvaluateOnNewDocument', {
+      source: 'document.addEventListener("visibilitychange", event => event.stopImmediatePropagation(), true);',
+    });
+  }
+  await request('Page.navigate', {url: page.href});
+  await until('STeaMi editor', () => evaluate(`
+    typeof ace !== "undefined" && typeof CodeManager !== "undefined" &&
+    !!document.querySelector("#content_code.ace_editor") &&
+    !!document.querySelector("#run_simulator") && !!document.querySelector("#code_mode")
+  `), 40000);
+  await evaluate('document.querySelector("#code_mode").click()');
+  await until('Python mode selected', () => evaluate(
+    'CodeManager.getSharedInstance().isCodeSelected() || CodeManager.getSharedInstance().isCodeOnlySelected()',
+  ));
+  async function setCode(text) {
+    await evaluate(`ace.edit("content_code").setValue(${JSON.stringify(text)}, -1)`);
+    await until('program saved in the editor', () => evaluate(
+      `CodeManager.getSharedInstance().getCode().trim() === ${JSON.stringify(text.trim())}`,
+    ));
+  }
+  const toggle = () => evaluate('document.querySelector("#run_simulator").click()');
+  // Opening the simulator runs the current program automatically. Use a no-op
+  // program for the wiki so the example only runs on the chosen revision.
+  await setCode(options.wiki ? 'pass' : code);
+  await toggle();
+  await until('simulator is open', () => evaluate(`
+    Simulator.isOpen && typeof document.querySelector("#steami-simulator-release")?.onchange === "function"
+  `));
+  await evaluate(`
+    (() => {
+      const select = document.querySelector("#steami-simulator-release");
+      select.value = ${JSON.stringify(revision)};
+      select.dispatchEvent(new Event("change", {bubbles: true}));
+    })()
+  `);
+  if (options.wiki) {
+    await until('simulator initialization finished', () => evaluate('!!Simulator.extract_mod'));
+    await evaluate('window.steamiE2EInitialModule = Simulator.extract_mod');
+    await toggle();
+    await until('simulator is closed', () => evaluate('!Simulator.isOpen'));
+    await setCode(code);
+    await toggle();
+    await until('example is open on the requested revision', () => evaluate(`
+      Simulator.isOpen && Simulator.Mosaic.steamiRelease === ${JSON.stringify(revision)}
+    `));
+  } else {
+    await evaluate('document.querySelector("#simulator_replay").click()');
+  }
+}
+
+async function testDistance(revision, result) {
+  const browser = await newBrowserTab();
+  const {request, evaluate} = browser;
+  try {
+    await startProgram(browser, revision, program);
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('initial distance of 500 mm', async () => /Distance mesurée\s*:\s*500 mm/.test(await consoleText()), 30000);
+
+    const image = () => evaluate(`
+      (() => {
+        const screen = document.querySelector(".canvas-steami-screen");
+        const pixels = screen.getContext("2d").getImageData(0, 0, screen.width, screen.height).data;
+        if (getComputedStyle(screen).borderRadius !== "50%") throw new Error("The screen is not round");
+        if (screen.width !== ${revision === 'V1c' ? 240 : 128}) throw new Error("Unexpected screen resolution");
+        if (!pixels.some((value, i) => i % 4 !== 3 && value > 0)) throw new Error("The screen is blank");
+        return screen.toDataURL();
+      })()
+    `);
+    const initialImage = await image();
+    const before = revision + '-distance-initiale.png';
+    await saveScreenshot(browser, before);
+    result.captures.push(before);
+
+    await until('distance slider', () => evaluate(`
+      (() => {
+        const handle = document.querySelector("#vl53l1x_slider .ui-slider-handle");
+        if (!handle) return false;
+        handle.focus();
+        return true;
+      })()
+    `));
+    for (const [key, keyCode, expected] of [['Home', 36, 150], ['End', 35, 2500]]) {
+      for (const type of ['keyDown', 'keyUp']) {
+        await request('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: keyCode});
+      }
+      await until(`distance control reaches ${expected} mm`, () => evaluate(
+        `document.querySelector("#vl53l1x_value").textContent.includes("${expected}")`,
+      ));
+    }
+    if (await image() !== initialImage || /Distance mesurée\s*:\s*2500 mm/.test(await consoleText())) {
+      throw new Error('The reading changed before pressing A');
+    }
+
+    const position = await until('board button A', () => evaluate(`
+      (() => {
+        const board = document.querySelector("#board-viewer");
+        const button = board?.contentDocument?.querySelector('[data-button="a"]');
+        if (!button) return null;
+        const outer = board.getBoundingClientRect();
+        const inner = button.getBoundingClientRect();
+        return {x: outer.left + inner.left + inner.width / 2, y: outer.top + inner.top + inner.height / 2};
+      })()
+    `));
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await request('Input.dispatchMouseEvent', {type, ...position, button: 'left', clickCount: 1});
+    }
+    await until('new reading after pressing A', async () => /Distance mesurée\s*:\s*2500 mm/.test(await consoleText()));
+    if (await image() === initialImage) throw new Error('The screen did not show the new reading');
+    const after = revision + '-distance-apres-A.png';
+    await saveScreenshot(browser, after);
+    result.captures.push(after);
+  } catch (error) {
+    const failure = revision + '-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function wikiInventory(root) {
+  const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
+  const pages = [];
+  for (const name of (await readdir(join(root, 'docs'), {recursive: true})).sort()) {
+    if (!/\.mdx?$/.test(name) || name.startsWith('software/arduino/')) continue;
+    const chemin = 'docs/' + name;
+    pages.push({chemin, texte: await readFile(join(root, chemin), 'utf8')});
+  }
+  const filters = (options.filter || '').split(',').map(filter => filter.trim());
+  return (await listerBlocs(pages, root)).filter(block =>
+    filters.some(filter => block.page.includes(filter) || block.source?.includes(filter)) &&
+    (block.erreur || block.source || block.bouton || /(?:^|\s)run(?:\s|$)/.test(block.meta))
+  );
+}
+
+function classifyWikiError(example, revision, message) {
+  if (/SyntaxError/.test(message) && /^\s*async def\s/m.test(example.code)) return 'asyncio_non_pris_en_charge';
+  const source = example.source ?? '';
+  const intentionalExit = /^SystemExit:/.test(message);
+  if (revision !== 'V1c') {
+    if (/GC9A01 is only available on STeaMi V1c/.test(message)) return 'ecran_absent';
+    if (/BME280NotFound:/.test(message) || (intentionalExit && source.includes('/bme280/'))) {
+      return 'capteur_absent';
+    }
+  } else if (
+    /WSENPADSDeviceNotFound:|WSEN-HIDS not found/.test(message) ||
+    (/ENODEV/.test(message) && source.includes('/apds9960/')) ||
+    (intentionalExit && /\/(?:wsen[-_]hids\/|steami\/examples\/light\.py$)/.test(source))
+  ) {
+    return 'capteur_absent';
+  }
+  return 'erreur';
+}
+
+async function testWikiExample(example, result, filename) {
+  const browser = await newBrowserTab();
+  try {
+    await startProgram(browser, result.revision, example.code);
+    const startDeadline = Date.now() + 12000;
+    let deadline;
+    let snapshot;
+    do {
+      snapshot = await browser.evaluate(`
+        (() => {
+          const error = document.querySelector("#error-message");
+          const console = document.querySelector("#console").innerText;
+          const screen = document.querySelector(".canvas-steami-screen");
+          const frame = screen?.getContext("2d").getImageData(0, 0, screen.width, screen.height).data;
+          return {
+            started: !!Simulator.mainExecutionStarted,
+            finished: !!Simulator.extract_mod && Simulator.extract_mod !== window.steamiE2EInitialModule,
+            error: error?.getClientRects().length ? error.innerText.trim() : "",
+            console,
+            display: !!frame?.some((value, i) => i % 4 !== 3 && value > 0),
+          };
+        })()
+      `);
+      if (snapshot.error || snapshot.finished) break;
+      if (snapshot.started && deadline === undefined) deadline = Date.now() + observeMs;
+      await delay(120);
+    } while (Date.now() < (deadline ?? startDeadline));
+
+    result.console = snapshot.console;
+    result.display = snapshot.display;
+    if (snapshot.error) {
+      result.status = classifyWikiError(example, result.revision, snapshot.error);
+      result.error = snapshot.error;
+    } else if (snapshot.finished) {
+      result.status = 'termine';
+    } else if (!snapshot.started) {
+      result.status = 'demarrage_non_observe';
+    } else {
+      const printed = snapshot.console.split('\n').filter(line => {
+        const text = line.trim();
+        return text && !/^((?:Lancement|Arrêt) de la simulation|Simulation (?:started|stopped)|Bienvenue sur l.interface|Welcome to)/i.test(text);
+      });
+      result.status = snapshot.display || printed.length ? 'sortie_observee' : 'a_verifier';
+    }
+  } catch (error) {
+    result.status = 'erreur';
+    result.error = error.message;
+  } finally {
+    try {
+      await saveScreenshot(browser, filename);
+      result.captures.push(filename);
+    } catch (error) {
+      result.captureError = error.message;
+    } finally {
+      await browser.close();
+    }
+  }
+}
+
+await until('Chrome DevTools', async () => {
+  try {
+    return (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)})).ok;
+  } catch {
+    return false;
+  }
+});
+
+function exampleKey(revision, page, line, source) {
+  return JSON.stringify([revision, page, line, source]);
+}
+
+const results = [];
+if (options.wiki) {
+  const examples = await wikiInventory(resolve(options.wiki));
+  if (!examples.length) throw new Error('Aucun exemple du wiki ne correspond au filtre');
+  let queue = revisions.flatMap(revision => examples.map((example, index) => ({
+    example, index, revision,
+  })));
+  if (options['retry-startup']) {
+    const previous = JSON.parse(await readFile(options['retry-startup'], 'utf8'));
+    const pending = new Set(previous.filter(row =>
+      row.status === 'demarrage_non_observe' && revisions.includes(row.revision)
+    ).map(row => exampleKey(row.revision, row.page, row.line, row.source)));
+    queue = queue.filter(({example, revision}) =>
+      pending.delete(exampleKey(revision, example.page, example.ligne, example.source))
+    );
+    if (pending.size) throw new Error(`${pending.size} cas à rejouer sont absents de l’inventaire courant`);
+    if (!queue.length) throw new Error('Aucun démarrage à rejouer');
+  }
+  const completed = new Array(queue.length);
+  let next = 0;
+  let checkpoint = Promise.resolve();
+  async function runQueue() {
+    while (next < queue.length) {
+      const row = next++;
+      const {example, index, revision} = queue[row];
+      const result = {
+        scenario: example.source?.split('/').at(-1) ?? 'Extrait du wiki',
+        page: example.page, line: example.ligne, source: example.source, revision, captures: [],
+      };
+      console.log(`${revision} · ${index + 1}/${examples.length} · ${result.scenario}`);
+      if (example.erreur) {
+        result.status = 'erreur_inventaire';
+        result.error = example.erreur;
+      } else if (example.fichiers?.length) {
+        result.status = 'fichiers_requis';
+        result.files = example.fichiers;
+      } else {
+        try {
+          await testWikiExample(example, result, `${revision}-${index + 1}.png`);
+        } catch (error) {
+          result.status = 'erreur';
+          result.error = error.message;
+        }
+      }
+      completed[row] = result;
+      checkpoint = checkpoint.then(() => writeFile(
+        join(reportDir, 'resultats.json'), JSON.stringify(completed.filter(Boolean), null, 2) + '\n',
+      ));
+      await checkpoint;
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(jobs, queue.length)}, runQueue));
+  results.push(...completed);
+} else {
+  for (const revision of revisions) {
+    const result = {scenario: 'Distance sur l’écran après un appui sur A', revision, captures: []};
+    console.log(revision + ' · ' + result.scenario);
+    results.push(result);
+    try {
+      await testDistance(revision, result);
+    } catch (error) {
+      result.error = error.message;
+    }
+    result.status = result.error ? 'erreur' : 'verifie';
+  }
+}
+await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
+
+const escape = text => String(text).replace(/[&<>"]/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
+})[char]);
+const labels = {
+  verifie: 'Assertions vérifiées',
+  termine: 'Programme terminé',
+  sortie_observee: 'Sortie observée',
+  a_verifier: 'Aucune sortie observée',
+  demarrage_non_observe: 'Démarrage non observé',
+  asyncio_non_pris_en_charge: 'Syntaxe asynchrone indisponible',
+  capteur_absent: 'Capteur absent sur cette révision',
+  ecran_absent: 'Pilote incompatible avec l’écran de cette révision',
+  fichiers_requis: 'Fichiers annexes requis',
+  erreur_inventaire: 'Erreur dans l’inventaire du wiki',
+  erreur: 'Erreur',
+};
+const counts = Object.entries(Object.groupBy(results, result => result.status));
+const summary = counts.map(([status, rows]) => `<li>${escape(labels[status])} · ${rows.length}</li>`).join('');
+const sections = results.map(result => `<details${options.wiki ? '' : ' open'}>
+<summary>${escape(result.revision)} · ${escape(labels[result.status])} · ${escape(result.scenario)}</summary>
+${result.page ? `<p>${escape(result.page)}${result.line ? ':' + result.line : ''}</p>` : ''}
+${result.error ? `<pre>${escape(result.error)}</pre>` : ''}
+${result.files?.length ? `<p>${escape(result.files.join(', '))}</p>` : ''}
+${result.console ? `<pre>${escape(result.console)}</pre>` : ''}
+${result.captureError ? `<p>Capture indisponible · ${escape(result.captureError)}</p>` : ''}
+${result.captures.map(file => `<a href="${escape(file)}"><img loading="lazy" src="${escape(file)}" alt="${escape(file)}"></a>`).join('\n')}
+</details>`).join('\n');
+await writeFile(join(reportDir, 'index.html'), `<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests du simulateur STeaMi</title>
+<style>body{font:16px system-ui;margin:2rem;color:#172125}details{margin-block:1rem}pre{white-space:pre-wrap}img{width:min(100%,640px);border:1px solid #ccd5da;margin:0 1rem 1rem 0}</style>
+<h1>Tests du simulateur STeaMi</h1>
+<p>${options.wiki ? 'Une sortie observée confirme une activité dans l’interface. Les mesures et interactions précises demandent des assertions dédiées.' : 'Le scénario lit 500 mm, vérifie les bornes du curseur de 150 à 2500 mm puis appuie sur A pour actualiser l’écran.'}</p>
+<ul>${summary}</ul>
+${sections}
+</html>`);
+if (results.some(result => ['erreur', 'erreur_inventaire', 'demarrage_non_observe'].includes(result.status) || result.captureError)) {
+  process.exitCode = 1;
+}
