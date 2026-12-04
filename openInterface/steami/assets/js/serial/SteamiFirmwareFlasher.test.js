@@ -543,11 +543,66 @@ async function testConnectionFlows() {
 	}
 }
 
+async function testUsbDeviceSelection() {
+	const VID = flasher.STEAMI_USB_VENDOR_ID;
+	const PID = flasher.STEAMI_USB_PRODUCT_ID;
+	// micro:bit's DAPLink shares the STeaMi VID/PID (0x0d28:0x0204); only the
+	// USB product string tells them apart ("STeaMi" vs "BBC micro:bit CMSIS-DAP").
+	const microbit = { vendorId: VID, productId: PID, productName: 'BBC micro:bit CMSIS-DAP' };
+	const steami = { vendorId: VID, productId: PID, productName: 'STeaMi' };
+	const makeUsb = (authorized, picked) => {
+		const calls = [];
+		return {
+			calls,
+			async getDevices() { return authorized; },
+			async requestDevice() { calls.push('picker'); return picked; }
+		};
+	};
+
+	// A lone authorized micro:bit must NOT be auto-selected: fall back to the picker.
+	const usbMicrobit = makeUsb([microbit], steami);
+	const pickedAfterMicrobit = await flasher.requestSteamiUsbDevice(usbMicrobit);
+	assert.deepStrictEqual(usbMicrobit.calls, ['picker']);
+	assert.strictEqual(pickedAfterMicrobit, steami);
+
+	// A lone authorized STeaMi is auto-selected without the picker.
+	const usbSteami = makeUsb([steami], null);
+	assert.strictEqual(await flasher.requestSteamiUsbDevice(usbSteami), steami);
+	assert.deepStrictEqual(usbSteami.calls, []);
+
+	// An unnamed authorized device cannot be identified: use the picker.
+	const usbUnnamed = makeUsb([{ vendorId: VID, productId: PID }], steami);
+	await flasher.requestSteamiUsbDevice(usbUnnamed);
+	assert.deepStrictEqual(usbUnnamed.calls, ['picker']);
+
+	// If the user picks a micro:bit in the picker, refuse it with a clear error.
+	const usbPickedMicrobit = makeUsb([], microbit);
+	await assert.rejects(
+		() => flasher.requestSteamiUsbDevice(usbPickedMicrobit),
+		(err) => err.code === 'NOT_STEAMI_DEVICE'
+	);
+	assert.strictEqual(flasher.classifyFlashError({ code: 'NOT_STEAMI_DEVICE' }), 'notSteami');
+
+	// Defense in depth: flashDevice itself refuses a named non-STeaMi device
+	// before any DAP traffic, even if a caller bypassed the selection helper.
+	let dapTouched = false;
+	const fakeDapjs = {
+		WebUSB: class { constructor() { dapTouched = true; } },
+		DAPLink: class { async connect() { dapTouched = true; } }
+	};
+	await assert.rejects(
+		() => flasher.flashDevice(microbit, new Uint8Array([1, 2, 3, 4]), { dapjs: fakeDapjs }),
+		(err) => err.code === 'NOT_STEAMI_DEVICE'
+	);
+	assert.strictEqual(dapTouched, false);
+}
+
 (async () => {
 	await testParseIntelHex();
 	testVersionAndBannerHelpers();
 	await testResyncDaplink();
 	await testFlashDevice();
+	await testUsbDeviceSelection();
 	await testConnectionFlows();
 	console.log('SteamiFirmwareFlasher & SteamiInterfaceConnection OK');
 })().catch((err) => {
