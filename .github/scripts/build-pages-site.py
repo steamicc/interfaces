@@ -7,6 +7,12 @@ the files the STeaMi entry points need are kept; the rest of the repository
 (other interfaces, website content) is left out to stay well under the 1 GB
 Pages limit. Every local asset referenced by the entry points is verified to
 exist in the output before the site is considered buildable.
+
+Known console noise, inherent to the open repository: the shared loader also
+requests private production-only scripts (VittaStorage, ProjectManager,
+loadingPrivate, ...) under ${CDN_PATH}/interfaces/assets/..., which are not
+part of the open source. They 404 in any dev deployment; the interface
+initializes and runs without them.
 """
 
 import argparse
@@ -46,18 +52,7 @@ KEEP_FRAGMENTS = (
     "openInterface/esp32/assets/js/simulator/experience/textures",
 )
 
-ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html")
-
-ROOT_INDEX = """<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=/steami/">
-<title>STeaMi</title>
-</head>
-<body><p><a href="/steami/">Interface STeaMi</a></p></body>
-</html>
-"""
+ENTRY_POINTS = ("index.html", "steami/index.html", "openInterface/steami/prodBody.html")
 
 
 class EntryPoint(HTMLParser):
@@ -111,7 +106,9 @@ def main():
     for rel in KEEP_DIRS + KEEP_FRAGMENTS:
         copy_fragment(rel, output)
     shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
-    (output / "index.html").write_text(ROOT_INDEX, encoding="utf-8")
+    # Serve the interface at the domain root; /steami/ stays available too.
+    # All entry-point references are absolute, so the copy works unchanged.
+    shutil.copytree(ROOT / "steami", output, dirs_exist_ok=True)
     (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
 
     verify_entry_points(output)
