@@ -10,6 +10,8 @@ on:
       - "public/content/lang/**"
       - ".github/scripts/check-steami.py"
       - ".github/scripts/extract-steami-blocks.sh"
+      - ".github/scripts/py2vitta.py"
+      - ".github/scripts/test-steami-code2blocks.mjs"
       - ".github/scripts/test-steami-simulator.mjs"
       - ".github/scripts/with-steami-browser.sh"
       - ".github/workflows/check-steami.yml"
@@ -21,7 +23,7 @@ permissions:
 jobs:
   steami:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +76,27 @@ jobs:
           name: vittascience-steami-blocks
           path: ${{ runner.temp }}/vittascience-steami-blocks.json
 
+      - name: Test Python-to-blocks translation of synthetic programs and library examples
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/test-steami-code2blocks.mjs validator
+
+      - name: Convert library examples into Vittascience projects with py2vitta
+        working-directory: interfaces
+        run: |
+          python3 -B .github/scripts/py2vitta.py --strict \
+            --out-dir "$RUNNER_TEMP/py2vitta-projects" \
+            ../validator/lib/steami/examples/temperature.py \
+            ../validator/lib/steami/examples/distance.py \
+            ../validator/lib/steami/examples/led.py
+
+      - name: Upload the converted Vittascience projects
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: py2vitta-projects
+          path: ${{ runner.temp }}/py2vitta-projects
+          if-no-files-found: ignore
 
       - name: Test the simulator through the interface
         run: |

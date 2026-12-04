@@ -1,4 +1,5 @@
 // Run via: .github/scripts/with-steami-browser.sh . node .github/scripts/test-steami-code2blocks.mjs
+// Optional argument: path to a micropython-steami-lib checkout for the raw-example diagnostic.
 import {readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -266,11 +267,10 @@ try {
   }
 
   // Diagnostic pass on real micropython-steami-lib examples if present
-  const sampleFiles = [
-    '/home/nedjar/sandbox/steamicc/micropython-steami-lib/lib/steami/examples/temperature.py',
-    '/home/nedjar/sandbox/steamicc/micropython-steami-lib/lib/steami/examples/distance.py',
-    '/home/nedjar/sandbox/steamicc/micropython-steami-lib/lib/steami/examples/led.py',
-  ];
+  const libRoot = process.argv[2];
+  const sampleFiles = libRoot
+    ? ['temperature.py', 'distance.py', 'led.py'].map(name => `${libRoot}/lib/steami/examples/${name}`)
+    : [];
   console.log('\n--- Diagnostic on real examples (raw, before external preprocessor) ---');
   for (const file of sampleFiles) {
     let raw;
