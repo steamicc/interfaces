@@ -401,6 +401,12 @@ class SteamiNormalizer(ast.NodeTransformer):
                             continue
                         has_math_import = True
                     if name == "time":
+                        # Only sleep/sleep_ms/sleep_us are rewritten to utime;
+                        # keep `import time` when other time.* calls remain
+                        # (ticks_ms, ticks_diff, time, ...), else NameError.
+                        if "time" in loaded_names:
+                            kept.append(alias)
+                            continue
                         self.uses_utime = True
                         continue
                     if name == "utime":

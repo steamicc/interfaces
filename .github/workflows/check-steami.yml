@@ -11,6 +11,7 @@ on:
       - ".github/scripts/check-steami.py"
       - ".github/scripts/extract-steami-blocks.sh"
       - ".github/scripts/py2vitta.py"
+      - ".github/scripts/test_py2vitta_normalize.py"
       - ".github/scripts/test-steami-code2blocks.mjs"
       - ".github/scripts/test-steami-simulator.mjs"
       - ".github/scripts/with-steami-browser.sh"
@@ -80,6 +81,10 @@ jobs:
         run: |
           bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
             node interfaces/.github/scripts/test-steami-code2blocks.mjs validator
+
+      - name: Test the py2vitta normalizer
+        working-directory: interfaces
+        run: python3 .github/scripts/test_py2vitta_normalize.py
 
       - name: Convert library examples into Vittascience projects with py2vitta
         working-directory: interfaces
