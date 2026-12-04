@@ -749,13 +749,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     ]
                 },
                 {
-                    "label": "%{BKY_SUBCATEGORY_RTC}",
-                    "blocks": [
-                        'communication_stm32_RTC_setTime',
-                        'communication_stm32_RTC_readTime'
-                    ]
-                },
-                {
                     "label": "%{BKY_SUBCATEGORY_NFC}",
                     "blocks": [
                         'communication_M24SR64_nfc_readTag',
