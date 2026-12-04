@@ -204,14 +204,18 @@ function cleanupSteamiBoilerplate(p2b) {
 	for (const block of ws.getAllBlocks(false)) {
 		if (block.type !== 'untranslatable_block' || toRemove.includes(block)) continue;
 		const code = (block.getFieldValue('CODE') || '').trim();
-		if (code === 'import steami' && state.consumedSteamiModule && remainingClasses.size === 0) {
+		if (code === 'import steami' && state.consumedSteamiModule && remainingClasses.size === 0
+			&& !otherRawReferences('steami')) {
 			toRemove.push(block);
 			continue;
 		}
 		const fsMatch = code.match(fromSteamiRe);
 		if (fsMatch && state.consumedSteamiModule) {
 			const names = fsMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
-			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n))) {
+			// Keep the import when a name is still referenced by raw/generic
+			// blocks (e.g. a static Steami.last_error() call), not only when an
+			// init assignment remains.
+			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherRawReferences(n))) {
 				toRemove.push(block);
 				continue;
 			}
@@ -270,7 +274,12 @@ function numNode(n) {
 }
 
 function strNode(s) {
-	return { type: 'string', text: `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`, children: [] };
+	const escaped = String(s)
+		.replace(/\\/g, '\\\\')
+		.replace(/'/g, "\\'")
+		.replace(/\r/g, '\\r')
+		.replace(/\n/g, '\\n');
+	return { type: 'string', text: `'${escaped}'`, children: [] };
 }
 
 function boolNode(value) {
@@ -439,7 +448,12 @@ function unwrapSubtitleText(args) {
 	}
 	const literals = args.map(stringLiteralValue);
 	if (literals.every((v) => v !== null)) {
-		return strNode(literals.join('\\n'));
+		// Keep REAL newlines in the string node: beautifyString only strips
+		// quotes, so the TEXT field carries actual newlines, which the
+		// generator emits with multiline_quote_ and splits back into lines.
+		// (An escaped \n here would be double-escaped by quote_ and displayed
+		// literally on screen.)
+		return { type: 'string', text: `'${literals.join('\n').replace(/\\/g, '\\\\')}'`, children: [] };
 	}
 	return unwrapStr(first);
 }
@@ -500,6 +514,11 @@ for (const method of ZERO_ARG_METHODS) {
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
 		const info = steamiClassInfo(identifier);
 		if (!info) return null;
+		// These blocks have no input for method arguments: an explicit argument
+		// (altitude(sea_level), is_shaken(threshold), read(timeout)...) must stay
+		// raw rather than be silently dropped.
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
 		const cls = info.shortName;
 		if (cls === 'Pad' && method === 'read' && info.pad) {
 			markInstanceUsed(identifier);
@@ -561,13 +580,13 @@ wrapPrototype('calibrate', function (type, identifier, values, mutations, statem
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const save = boolLiteralValue(kwargs.save || positional[1], 'False');
 	const isCompass = info.shortName === 'Compass';
-	if (isStatementContext(parent) && positional.length === 0 && !kwargs.seconds) {
+	if (isStatementContext(parent)) {
+		// The statement block has no SECONDS input: keep an explicit duration
+		// raw rather than silently dropping it.
+		if (positional.length > 0 || kwargs.seconds) return null;
 		return makeBlock(isCompass ? 'sensors_steami_compassCalibrate' : 'sensors_steami_magnetometerCalibrate', { SAVE: save });
 	}
 	const seconds = positional[0] || kwargs.seconds || numNode(12);
-	if (isStatementContext(parent)) {
-		return makeBlock(isCompass ? 'sensors_steami_compassCalibrate' : 'sensors_steami_magnetometerCalibrate', { SAVE: save });
-	}
 	return makeBlock(
 		isCompass ? 'sensors_steami_compassCalibrationOk' : 'sensors_steami_magnetometerCalibrationOk',
 		{ SAVE: save },
@@ -593,9 +612,12 @@ for (const [method, blockType] of [
 	});
 }
 
-wrapPrototype('wait_for_press', function (type, identifier) {
+wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'Buttons') return null;
+	// The block has no timeout input: keep an explicit timeout raw.
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
 	markInstanceUsed(identifier);
 	return makeBlock('io_steami_waitForButton');
 });
@@ -606,7 +628,8 @@ wrapPrototype('tone', function (type, identifier, values, mutations, statementsN
 	markSteamiUsed();
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const freq = unwrapInt(positional[0] || kwargs.frequency || kwargs.freq || numNode(440));
-	const duration = unwrapInt(positional[1] || kwargs.duration_ms || kwargs.duration || numNode(250));
+	// lib default duration_ms=0: continuous until no_tone().
+	const duration = unwrapInt(positional[1] || kwargs.duration_ms || kwargs.duration || numNode(0));
 	return makeBlock('io_steami_tone', {}, { FREQ: freq, DURATION: duration });
 });
 
@@ -946,8 +969,12 @@ wrapPrototype('arc', function (type, identifier, values, mutations, statementsNo
 	if (info?.shortName !== 'Screen') return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
 	if (positional.length < 5) return null;
+	// arc(cx, cy, r, start, sweep, color=WHITE, width=1): the block has no color
+	// input, so an explicit color must stay raw. positional[5] is the color,
+	// positional[6] the width (lib default 1).
+	if (positional.length > 5 || kwargs.color) return null;
 	markInstanceUsed(identifier);
-	const width = kwargs.width || positional[5] || numNode(2);
+	const width = kwargs.width || positional[6] || numNode(1);
 	return makeBlock('display_steami_arc', {}, {
 		X: unwrapScreenU(positional[0], identifier),
 		Y: unwrapScreenU(positional[1], identifier),

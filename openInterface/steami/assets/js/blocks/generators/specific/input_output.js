@@ -19,7 +19,7 @@ Blockly.Python.io_steami_waitForButton = () => steamiReading("Buttons", "wait_fo
 Blockly.Python.io_steami_tone = function (block) {
     steamiImport("tone");
     const frequency = steamiValue(block, "FREQ", "440");
-    const duration = steamiValue(block, "DURATION", "250");
+    const duration = steamiValue(block, "DURATION", "0");
     return `tone(int(${frequency}), int(${duration}))` + NEWLINE;
 };
 

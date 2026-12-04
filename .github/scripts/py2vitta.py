@@ -314,9 +314,11 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.uses_math = False
         self.uses_repeat_text = False
         self.description = ""
+        self._module_names: set[str] = set()
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
+        self._module_names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
 
         # Extract module docstring as project description.
         if (
@@ -401,6 +403,12 @@ class SteamiNormalizer(ast.NodeTransformer):
                             continue
                         has_math_import = True
                     if name == "time":
+                        # Only sleep/sleep_ms/sleep_us are rewritten to utime;
+                        # keep `import time` when other time.* calls remain
+                        # (ticks_ms, ticks_diff, time, ...), else NameError.
+                        if "time" in loaded_names:
+                            kept.append(alias)
+                            continue
                         self.uses_utime = True
                         continue
                     if name == "utime":
@@ -806,6 +814,17 @@ class SteamiNormalizer(ast.NodeTransformer):
                     new_body.extend(v)
                 else:
                     new_body.append(v)
+            # visit() may delete (None) or expand (list) statements: filter and
+            # flatten orelse exactly like body, else ast.unparse crashes.
+            new_orelse: list[ast.stmt] = []
+            for s in node.orelse:
+                v = self.visit(s)
+                if v is None:
+                    continue
+                if isinstance(v, list):
+                    new_orelse.extend(v)
+                else:
+                    new_orelse.append(v)
             return ast.For(
                 target=ast.Name(id=idx_tgt.id, ctx=ast.Store()),
                 iter=ast.Call(
@@ -820,12 +839,18 @@ class SteamiNormalizer(ast.NodeTransformer):
                     keywords=[],
                 ),
                 body=new_body,
-                orelse=[self.visit(s) for s in node.orelse],
+                orelse=new_orelse,
             )
 
-        # Replace throwaway `_` target in `for _ in range(N):` with a valid Blockly variable.
+        # Replace throwaway `_` target in `for _ in range(N):` with a valid
+        # Blockly variable that collides with no name used in the module.
         if isinstance(node.target, ast.Name) and node.target.id == "_":
-            node.target = ast.Name(id="i", ctx=ast.Store())
+            candidates = ["i", "j", "k", "index"] + [
+                f"{v}{n}" for n in range(2, 100) for v in ("i", "j", "k")
+            ]
+            fresh = next(c for c in candidates if c not in self._module_names)
+            self._module_names.add(fresh)
+            node.target = ast.Name(id=fresh, ctx=ast.Store())
 
         return self.generic_visit(node)
 

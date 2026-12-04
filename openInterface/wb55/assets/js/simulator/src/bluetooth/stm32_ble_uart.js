@@ -1,10 +1,14 @@
 // STM32 stm32_ble_uart module
 
 var $builtinmodule = function () {
-
+    // Sk.importModule with canSuspend returns a Suspension, not a module:
+    // chain it (as os.js does) so the fallback works when the program has not
+    // imported bluetooth itself.
+    return Sk.misceval.chain(
+        (Sk.globals && Sk.globals.bluetooth) || Sk.importModule("bluetooth", false, true),
+        (bluetoothMod) => {
 	var stm32_ble_uart = {};
 
-    const bluetoothMod = (Sk.globals && Sk.globals.bluetooth) || Sk.importModule("bluetooth", false, true);
     const bluetooth = bluetoothMod.$d;
 
 	stm32_ble_uart.__name__ = new Sk.builtin.str("stm32_ble_uart");
@@ -217,5 +221,7 @@ var $builtinmodule = function () {
 	});
 
 	return stm32_ble_uart;
+        }
+    );
 };
 

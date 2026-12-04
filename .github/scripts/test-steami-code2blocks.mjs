@@ -225,6 +225,101 @@ ok = m.calibrate(10, save=False)
       'sensors_steami_magnetometerCalibrationOk',
     ],
   },
+  {
+    // A static Steami call that stays raw must keep its import, even when every
+    // imported class init was translated (remainingClasses is then empty).
+    name: 'import-kept-for-raw-static-call',
+    code: `from steami import Steami, Temperature
+
+t = Temperature()
+print(t.read())
+Steami.last_error()
+`,
+    expectTypes: ['sensors_steami_temperature'],
+    allowGeneric: true,
+    regenMustInclude: ['Steami.last_error()'],
+    regenMustMatch: ['import[^\\n]*\\bSteami\\b'],
+  },
+  {
+    // tone(freq) is continuous in the lib (duration_ms=0), not a 250 ms beep.
+    name: 'tone-continuous-default',
+    code: `from steami import tone
+
+tone(880)
+`,
+    expectTypes: ['io_steami_tone'],
+    regenMustMatch: ['tone\\(int\\(880\\)(, int\\(0\\))?\\)'],
+  },
+  {
+    // Methods whose block has no input for the argument must stay raw.
+    name: 'sensor-args-kept-raw',
+    code: `from steami import Pressure, Accelerometer, Gesture, Microphone
+
+p = Pressure()
+a = Accelerometer()
+g = Gesture()
+m = Microphone()
+print(p.altitude(1020))
+print(a.is_shaken(3))
+print(g.read(500))
+print(m.is_loud(80))
+print(m.frequency(60))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['altitude(1020)', 'is_shaken(3)', 'read(500)', 'is_loud(80)', 'frequency(60)'],
+  },
+  {
+    // calibrate(seconds) as a statement must keep the duration.
+    name: 'calibrate-seconds-statement',
+    code: `from steami import Compass
+
+c = Compass()
+c.calibrate(10)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['calibrate(10'],
+  },
+  {
+    // wait_for_press(timeout) cannot be represented: keep it raw.
+    name: 'wait-for-press-timeout-raw',
+    code: `from steami import Buttons
+
+b = Buttons()
+b.wait_for_press(5000)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['wait_for_press(5000)'],
+  },
+  {
+    // arc default width is 1 in the lib; an explicit color cannot be represented.
+    name: 'arc-width-and-color',
+    code: `from steami import Screen
+
+s = Screen()
+s.arc(120, 120, 50, 0, 90)
+s.arc(120, 120, 50, 0, 90, s.RED, 3)
+`,
+    expectTypes: ['display_steami_arc'],
+    allowGeneric: true,
+    regenMustMatch: ['width=\\w+\\.u\\(1\\)'],
+    regenMustInclude: ['s.RED'],
+  },
+  {
+    // Multi-line subtitle: the regenerated string literal must contain an
+    // escaped newline (\n) so the generator's .split("\n") yields two lines,
+    // not a literal backslash-n displayed on screen.
+    name: 'subtitle-multiline',
+    code: `from steami import Screen
+
+s = Screen()
+s.subtitle("ligne1", "ligne2")
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ['str(\'\'\'ligne1\nligne2\'\'\').split("\\n")'],
+  },
 ];
 
 const tab = await openTab();
@@ -255,12 +350,17 @@ try {
     })()`);
 
     const missing = tc.expectTypes.filter(t => !res.blocks.includes(t));
-    const ok = res.generic.length === 0 && missing.length === 0;
+    const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
+    const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
+    const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
+      && regenMissing.length === 0 && regenUnmatched.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
       failed += 1;
       if (res.generic.length) console.log('  generic:', res.generic);
       if (missing.length) console.log('  missing:', missing);
+      if (regenMissing.length) console.log('  regen missing:', regenMissing);
+      if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
     }
