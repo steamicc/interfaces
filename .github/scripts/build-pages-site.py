@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Build the pruned STeaMi dev site published on GitHub Pages.
+
+The interface is served at the root of a custom domain (vittascience.steami.cc),
+so the absolute /openInterface/... and /public/... paths work unchanged. Only
+the files the STeaMi entry points need are kept; the rest of the repository
+(other interfaces, website content) is left out to stay well under the 1 GB
+Pages limit. Every local asset referenced by the entry points is verified to
+exist in the output before the site is considered buildable.
+"""
+
+import argparse
+import shutil
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Directories kept whole: the STeaMi interface, the shared code it loads, and
+# the website assets referenced by the entry points (styles, scripts, UI
+# translations, images, fonts, tooltip product photos).
+KEEP_DIRS = (
+    "steami",
+    "openInterface/steami",
+    "openInterface/interfaces",
+    "openInterface/wb55",
+    "public/css",
+    "public/js",
+    "public/content/lang",
+    "public/content/img",
+    "public/content/fonts",
+    "public/content/products",
+)
+
+# Fragments of other interfaces referenced by the STeaMi entry points or the
+# shared simulator: DAP.js (microbit), the robot base class and its media
+# (l476), the experience background texture (esp32), environment config.
+KEEP_FRAGMENTS = (
+    "openInterface/env.js",
+    "openInterface/microbit/assets/js/daplink",
+    "openInterface/l476/assets/js/simulator/robot",
+    "openInterface/l476/assets/js/simulator/experience/models",
+    "openInterface/l476/assets/media/simulator/robot",
+    "openInterface/esp32/assets/js/simulator/experience/textures",
+)
+
+ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html")
+
+ROOT_INDEX = """<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url=/steami/">
+<title>STeaMi</title>
+</head>
+<body><p><a href="/steami/">Interface STeaMi</a></p></body>
+</html>
+"""
+
+
+class EntryPoint(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.assets = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        url = attrs.get("src") if tag == "script" else attrs.get("href")
+        if url:
+            self.assets.append(url)
+
+
+def copy_fragment(rel, output):
+    src = ROOT / rel
+    dst = output / rel
+    if not src.exists():
+        raise SystemExit(f"Missing source fragment: {rel}")
+    if src.is_dir():
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+    else:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def verify_entry_points(output):
+    missing = []
+    for rel in ENTRY_POINTS:
+        entry = EntryPoint()
+        entry.feed((output / rel).read_text(encoding="utf-8"))
+        for url in entry.assets:
+            asset = urlsplit(url)
+            if asset.netloc or not asset.path.startswith(("/openInterface/", "/public/")):
+                continue
+            if not (output / asset.path.lstrip("/")).is_file():
+                missing.append(f"{rel}: {asset.path}")
+    if missing:
+        raise SystemExit("Missing assets in the pruned site:\n  " + "\n  ".join(missing))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ROOT / "_site")
+    parser.add_argument("--cname", default="vittascience.steami.cc")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if output.exists():
+        raise SystemExit(f"Output already exists: {output}")
+
+    for rel in KEEP_DIRS + KEEP_FRAGMENTS:
+        copy_fragment(rel, output)
+    shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
+    (output / "index.html").write_text(ROOT_INDEX, encoding="utf-8")
+    (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
+
+    verify_entry_points(output)
+    size = sum(p.stat().st_size for p in output.rglob("*") if p.is_file())
+    files = sum(1 for p in output.rglob("*") if p.is_file())
+    print(f"Built {output}: {files} files, {size / 1e6:.0f} MB, CNAME {args.cname}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
