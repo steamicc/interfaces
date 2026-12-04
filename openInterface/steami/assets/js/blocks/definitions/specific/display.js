@@ -229,7 +229,7 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             {
                 "type": "input_value",
                 "name": "VALUE",
-                "check": "Number"
+                "check": ["Number", "String"]
             },
             {
                 "type": "input_value",

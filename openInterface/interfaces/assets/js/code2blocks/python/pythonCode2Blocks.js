@@ -1776,7 +1776,13 @@ export default class Python2Blocks {
 	 */
 	determineAugmentedAssignmentBlockType(node) {
 		const [left, operator, right] = node.children;
-		if (left?.type === 'identifier' && operator?.text === '+=' && right) {
+		if (
+			left?.type === 'identifier' &&
+			operator?.text === '+=' &&
+			right &&
+			right.type !== 'list' &&
+			right.type !== 'string'
+		) {
 			const varID = this.getVariableID(left.text) || this.declareBlocklyVariable(left.text, null);
 			return {
 				type: 'variables_increment',
@@ -2634,16 +2640,18 @@ export default class Python2Blocks {
 
 			let xml = this.serializeNode(node, parent, grandParent);
 			// value block in place of a statement (ex: incomplete code being typed): kept as code
-			if (xml && typeof node?.text === 'string' && this.blockConnections(xml.getAttribute('type')).output) {
+			const isStatementMutation = xml?.querySelector?.(':scope > mutation')?.getAttribute('statement') === 'true';
+			if (xml && typeof node?.text === 'string' && !isStatementMutation && this.blockConnections(xml.getAttribute('type')).output) {
 				xml = this.rawStatementXml(node);
 			}
 			// standalone block (no previous nor output connection, ex: network_get_pi_name): placed at the top level
-			if (xml && this.xml && !this.blockConnections(xml.getAttribute('type')).previous && !this.blockConnections(xml.getAttribute('type')).output) {
+			if (xml && this.xml && !isStatementMutation && !this.blockConnections(xml.getAttribute('type')).previous && !this.blockConnections(xml.getAttribute('type')).output) {
 				this.xml.append(xml);
 				return;
 			}
 			// block without next connection followed by a statement: kept as code to chain the statement
-			if (xml && previousBlock && parent.type === 'block' && parentNode && !this.blockConnections(previousBlock.getAttribute('type')).next) {
+			const prevIsStatementMutation = previousBlock?.querySelector?.(':scope > mutation')?.getAttribute('statement') === 'true';
+			if (xml && previousBlock && parent.type === 'block' && parentNode && !prevIsStatementMutation && !this.blockConnections(previousBlock.getAttribute('type')).next) {
 				const raw = this.rawStatementXml(parentNode);
 				previousBlock.replaceWith(raw);
 				previousBlock = raw;

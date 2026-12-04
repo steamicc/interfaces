@@ -192,7 +192,11 @@ utils.prototypeBlocks['list'] = function (type, fields, values, mutations, state
 // identifier, varID, child.text, statementsNode
 utils.prototypeBlocks['list_built_in'] = function (type, list, statementsNode, parent) {
 	let standAlone = false;
-	if (parent.type === 'block' || parent.type === 'statement') {
+	if (
+		parent.type === 'block' ||
+		parent.type === 'statement' ||
+		(parent.type === 'expression_statement' && parent.children?.[0]?.type === 'call')
+	) {
 		standAlone = true;
 	}
 
