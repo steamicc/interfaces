@@ -1,0 +1,1547 @@
+#!/usr/bin/env python3
+"""Convert MicroPython STeaMi scripts into Vittascience block project files (.py).
+
+Pipeline (100% deterministic):
+  1. AST normalization (pure Python): strips diagnostic boilerplate, converts
+     f-strings / str.format / multi-arg print / math.isnan / constant tuple
+     tables / time.sleep into idioms supported by Blockly and STeaMi code2Blocks.
+  2. Headless Vittascience conversion: feeds the normalized code into the local
+     Vittascience STeaMi interface (Python2Blocks + Blockly), extracts the
+     Blockly XML and the synchronized Blockly-generated Python code.
+  3. Project packaging & round-trip verification: writes a native Vittascience
+     project `.py` (docstring header with `Interface: steami` and `Blocks: <xml>`
+     + synchronized code) and verifies that Vittascience opens it in block mode
+     with `codeWasManuallyModified === false`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import copy
+import glob
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+INTERFACES_ROOT = Path(__file__).resolve().parents[2]
+
+STEAMI_CLASSES = {
+    "Temperature",
+    "Humidity",
+    "Pressure",
+    "Distance",
+    "Proximity",
+    "Battery",
+    "Accelerometer",
+    "Gyroscope",
+    "Magnetometer",
+    "Compass",
+    "Light",
+    "Color",
+    "Gesture",
+    "Buttons",
+    "Microphone",
+    "Screen",
+    "Led",
+    "UsbFile",
+    "Pad",
+}
+
+STEAMI_SCREEN_COLORS = {
+    "BLACK",
+    "WHITE",
+    "RED",
+    "GREEN",
+    "BLUE",
+    "YELLOW",
+    "CYAN",
+    "MAGENTA",
+    "ORANGE",
+    "GRAY",
+    "LIGHT",
+    "DARK",
+    "GRID_DARK",
+}
+
+SCREEN_DRAW_METHODS = {
+    "title",
+    "subtitle",
+    "value",
+    "bar",
+    "gauge",
+    "graph",
+    "menu",
+    "compass",
+    "watch",
+    "face",
+    "text",
+    "circle",
+    "rect",
+    "line",
+    "triangle",
+    "arc",
+}
+
+FORMAT_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+
+
+def _is_str_const(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _format_expr(expr: ast.AST, spec: str) -> ast.AST:
+    """Convert a formatted value (e.g. `{x:.1f}` or `{x}`) into Blockly-friendly Python."""
+    m = re.match(r"^\.?(\d+)?f$", spec.strip())
+    if m:
+        digits = int(m.group(1)) if m.group(1) is not None else 0
+        if digits == 0:
+            rounded: ast.AST = ast.Call(
+                func=ast.Name(id="round", ctx=ast.Load()),
+                args=[expr],
+                keywords=[],
+            )
+        else:
+            rounded = ast.Call(
+                func=ast.Name(id="round", ctx=ast.Load()),
+                args=[expr, ast.Constant(value=digits)],
+                keywords=[],
+            )
+        return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[rounded], keywords=[])
+    if _is_str_const(expr):
+        return expr
+    return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[expr], keywords=[])
+
+
+def _concat_parts(parts: list[ast.AST]) -> ast.AST:
+    filtered = [p for p in parts if not (_is_str_const(p) and p.value == "")]
+    if not filtered:
+        return ast.Constant(value="")
+    merged: list[ast.AST] = []
+    for part in filtered:
+        if merged and _is_str_const(merged[-1]) and _is_str_const(part):
+            merged[-1] = ast.Constant(value=merged[-1].value + part.value)
+        else:
+            merged.append(part)
+    result = merged[0]
+    for part in merged[1:]:
+        result = ast.BinOp(left=result, op=ast.Add(), right=part)
+    return result
+
+
+def _is_diagnostic_branch(stmts: list[ast.stmt], steami_vars: set[str]) -> bool:
+    """True if a branch only prints status/chip/error info or exits/passes."""
+    for stmt in stmts:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            fn = stmt.value.func
+            if isinstance(fn, ast.Name) and fn.id == "print":
+                continue
+        if isinstance(stmt, ast.Raise):
+            continue
+        return False
+    return True
+
+
+def _is_steami_begin_or_avail_test(test: ast.AST, steami_vars: set[str]) -> tuple[bool, bool]:
+    """Return (is_guard, negated) for `sensor.begin()` / `sensor.is_available()` tests."""
+    negated = False
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        negated = True
+        test = test.operand
+    if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
+        if test.func.attr in ("begin", "is_available") and isinstance(test.func.value, ast.Name):
+            if test.func.value.id in steami_vars:
+                return True, negated
+    return False, False
+
+
+def _is_diagnostic_print(stmt: ast.stmt, steami_vars: set[str]) -> bool:
+    """True for `print(..., sensor.chip())` / `print(..., sensor.error())` diagnostic lines."""
+    if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)):
+        return False
+    fn = stmt.value.func
+    if not (isinstance(fn, ast.Name) and fn.id == "print"):
+        return False
+    for sub in ast.walk(stmt.value):
+        if (
+            isinstance(sub, ast.Call)
+            and isinstance(sub.func, ast.Attribute)
+            and sub.func.attr in ("chip", "error")
+            and isinstance(sub.func.value, ast.Name)
+            and sub.func.value.id in steami_vars
+        ):
+            return True
+    return False
+
+
+def _is_str_call(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "str"
+        and len(node.args) == 1
+        and not node.keywords
+    )
+
+
+def _is_str_expr(node: ast.AST) -> bool:
+    if _is_str_const(node) or _is_str_call(node):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _is_str_expr(node.left) or _is_str_expr(node.right)
+    return False
+
+
+def _ensure_str_operand(node: ast.expr) -> ast.expr:
+    if _is_str_const(node) or _is_str_call(node):
+        return node
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and _is_str_expr(node):
+        return node
+    return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[node], keywords=[])
+
+
+def _is_num_const(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        return _is_num_const(node.operand)
+    return False
+
+
+def _is_const_expr(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return node.value.id in ("Led", "Function", "Steami")
+    if isinstance(node, ast.Name) and node.id.startswith("PAD_"):
+        return True
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return all(_is_const_expr(elt) for elt in node.elts)
+    return False
+
+
+def _deduplicate_case_insensitive_vars(tree: ast.Module) -> None:
+    """Rename variables whose names differ only by case (Blockly variables are case-insensitive)."""
+    imported: set[str] = set()
+    defined_funcs: set[str] = set()
+    assigned: list[str] = []
+    seen_assigned: set[str] = set()
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                imported.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined_funcs.add(node.name)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for a in (
+                    list(node.args.posonlyargs)
+                    + list(node.args.args)
+                    + list(node.args.kwonlyargs)
+                ):
+                    if a.arg not in seen_assigned:
+                        seen_assigned.add(a.arg)
+                        assigned.append(a.arg)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            if node.id not in seen_assigned:
+                seen_assigned.add(node.id)
+                assigned.append(node.id)
+
+    by_lower: dict[str, list[str]] = {}
+    for name in assigned:
+        if name in imported or name in defined_funcs:
+            continue
+        by_lower.setdefault(name.lower(), []).append(name)
+
+    used_lower = {n.lower() for n in seen_assigned | imported | defined_funcs}
+    rename_map: dict[str, str] = {}
+    for _low, names in by_lower.items():
+        if len(names) <= 1:
+            continue
+        # Keep the lowercase/mixed-case variable intact; rename ALL_UPPER constants first.
+        sorted_names = sorted(names, key=lambda n: (n.isupper(), names.index(n)))
+        for dup in sorted_names[1:]:
+            base = f"{dup}_CONST" if dup.isupper() else f"{dup}_2"
+            cand = base
+            idx = 2
+            while cand.lower() in used_lower:
+                cand = f"{base}_{idx}"
+                idx += 1
+            rename_map[dup] = cand
+            used_lower.add(cand.lower())
+
+    if not rename_map:
+        return
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in rename_map:
+            node.id = rename_map[node.id]
+        elif isinstance(node, ast.arg) and node.arg in rename_map:
+            node.arg = rename_map[node.arg]
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            node.names = [rename_map.get(n, n) for n in node.names]
+
+
+class _SubstituteNames(ast.NodeTransformer):
+    def __init__(self, mapping: dict[str, ast.AST]) -> None:
+        self.mapping = mapping
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if isinstance(node.ctx, ast.Load) and node.id in self.mapping:
+            return copy.deepcopy(self.mapping[node.id])
+        return node
+
+
+class SteamiNormalizer(ast.NodeTransformer):
+    """Deterministic Python AST normalizer for STeaMi Vittascience blocks."""
+
+    def __init__(self, *, keep_diagnostics: bool = False) -> None:
+        self.keep_diagnostics = keep_diagnostics
+        self.steami_vars: set[str] = set()
+        self.screen_vars: set[str] = set()
+        self.buttons_vars: set[str] = set()
+        self.const_sequences: dict[str, list[ast.AST]] = {}
+        self.consumed_consts: set[str] = set()
+        self.uses_utime = False
+        self.uses_math = False
+        self.uses_repeat_text = False
+        self.description = ""
+
+    def normalize(self, source: str) -> str:
+        tree = ast.parse(source)
+
+        # Extract module docstring as project description.
+        if (
+            tree.body
+            and isinstance(tree.body[0], ast.Expr)
+            and _is_str_const(tree.body[0].value)
+        ):
+            doc = tree.body[0].value.value.strip()
+            self.description = doc.splitlines()[0].strip() if doc else ""
+            tree.body = tree.body[1:]
+
+        # First pass: collect STeaMi instance variables and small constant tuple tables.
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+                if isinstance(target, ast.Name):
+                    if isinstance(stmt.value, ast.Call):
+                        cls_name = self._call_class_name(stmt.value.func)
+                        if cls_name in STEAMI_CLASSES:
+                            self.steami_vars.add(target.id)
+                            if cls_name == "Screen":
+                                self.screen_vars.add(target.id)
+                            elif cls_name == "Buttons":
+                                self.buttons_vars.add(target.id)
+                    elif (
+                        isinstance(stmt.value, (ast.Tuple, ast.List))
+                        and len(stmt.value.elts) <= 16
+                        and all(_is_const_expr(e) for e in stmt.value.elts)
+                    ):
+                        self.const_sequences[target.id] = list(stmt.value.elts)
+
+        # Unwrap top-level `if __name__ == "__main__":` and `try: ... except KeyboardInterrupt:`
+        tree.body = self._unwrap_top_level_wrappers(tree.body)
+
+        # Transform statements and expressions recursively.
+        tree = self.visit(tree)
+        assert isinstance(tree, ast.Module)
+
+        # Drop module-level constant tables that were completely unrolled, plus unused
+        # color variables (e.g. `GAUGE_COLOR = BLUE if Steami.is_v1c() else ...`) after `color=` removal.
+        if not self.keep_diagnostics:
+            color_assign_names: set[str] = set()
+            for stmt in tree.body:
+                if (
+                    isinstance(stmt, ast.Assign)
+                    and len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], ast.Name)
+                    and "COLOR" in stmt.targets[0].id.upper()
+                ):
+                    color_assign_names.add(stmt.targets[0].id)
+            if color_assign_names:
+                refs = self._collect_loaded_names(tree, exclude_consts=color_assign_names)
+                self.consumed_consts |= {n for n in color_assign_names if n not in refs}
+        if self.consumed_consts:
+            remaining_refs = self._collect_loaded_names(tree, exclude_consts=self.consumed_consts)
+            new_body: list[ast.stmt] = []
+            for stmt in tree.body:
+                if (
+                    isinstance(stmt, ast.Assign)
+                    and len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], ast.Name)
+                    and stmt.targets[0].id in self.consumed_consts
+                    and stmt.targets[0].id not in remaining_refs
+                ):
+                    continue
+                new_body.append(stmt)
+            tree.body = new_body
+
+        # Drop `import math` if math is no longer referenced (e.g. after rewriting math.isnan),
+        # or add it if FloorDiv rewrite introduced math.floor().
+        loaded_names = self._collect_loaded_names(tree)
+        cleaned_body: list[ast.stmt] = []
+        has_utime_import = False
+        has_math_import = False
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Import):
+                kept = []
+                for alias in stmt.names:
+                    name = alias.asname or alias.name
+                    if name == "math":
+                        if "math" not in loaded_names and not self.uses_math:
+                            continue
+                        has_math_import = True
+                    if name == "time":
+                        self.uses_utime = True
+                        continue
+                    if name == "utime":
+                        has_utime_import = True
+                    kept.append(alias)
+                if kept:
+                    stmt.names = kept
+                    cleaned_body.append(stmt)
+                continue
+            if isinstance(stmt, ast.ImportFrom) and stmt.module in ("time", "utime"):
+                if all(a.name in ("sleep", "sleep_ms", "sleep_us") for a in stmt.names):
+                    self.uses_utime = True
+                    continue
+            if isinstance(stmt, ast.ImportFrom) and stmt.module == "steami_screen":
+                kept_aliases = [
+                    a
+                    for a in stmt.names
+                    if not (a.name in STEAMI_SCREEN_COLORS and (a.asname or a.name) not in loaded_names)
+                ]
+                if not kept_aliases:
+                    continue
+                for alias in kept_aliases:
+                    cleaned_body.append(
+                        ast.ImportFrom(module=stmt.module, names=[alias], level=stmt.level)
+                    )
+                continue
+            if isinstance(stmt, ast.ImportFrom) and stmt.module == "steami" and len(stmt.names) > 1:
+                for alias in stmt.names:
+                    cleaned_body.append(
+                        ast.ImportFrom(module=stmt.module, names=[alias], level=stmt.level)
+                    )
+                continue
+            cleaned_body.append(stmt)
+        if self.uses_math and not has_math_import:
+            cleaned_body.insert(0, ast.Import(names=[ast.alias(name="math", asname=None)]))
+        if self.uses_utime and not has_utime_import:
+            cleaned_body.insert(0, ast.Import(names=[ast.alias(name="utime", asname=None)]))
+        if self.uses_repeat_text:
+            helper_ast = ast.parse(
+                "def repeat_text(ch, count):\n"
+                "    out = ''\n"
+                "    for i in range(count):\n"
+                "        out = out + ch\n"
+                "    return out\n"
+            ).body[0]
+            insert_at = 0
+            while insert_at < len(cleaned_body) and isinstance(
+                cleaned_body[insert_at], (ast.Import, ast.ImportFrom)
+            ):
+                insert_at += 1
+            cleaned_body.insert(insert_at, helper_ast)
+        tree.body = cleaned_body
+
+        _deduplicate_case_insensitive_vars(tree)
+        ast.fix_missing_locations(tree)
+        return ast.unparse(tree) + "\n"
+
+    def _call_class_name(self, func: ast.AST) -> str | None:
+        if isinstance(func, ast.Name):
+            return func.id
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            if func.value.id in ("steami", "steami_screen"):
+                return func.attr
+        return None
+
+    def _collect_loaded_names(
+        self, tree: ast.Module, *, exclude_consts: set[str] | None = None
+    ) -> set[str]:
+        names: set[str] = set()
+        for stmt in tree.body:
+            if (
+                exclude_consts
+                and isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)
+                and stmt.targets[0].id in exclude_consts
+            ):
+                continue
+            for node in ast.walk(stmt):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    names.add(node.id)
+        return names
+
+    def _unwrap_top_level_wrappers(self, stmts: list[ast.stmt]) -> list[ast.stmt]:
+        out: list[ast.stmt] = []
+        for stmt in stmts:
+            if (
+                isinstance(stmt, ast.If)
+                and isinstance(stmt.test, ast.Compare)
+                and isinstance(stmt.test.left, ast.Name)
+                and stmt.test.left.id == "__name__"
+                and len(stmt.test.comparators) == 1
+                and _is_str_const(stmt.test.comparators[0])
+                and stmt.test.comparators[0].value == "__main__"
+            ):
+                out.extend(self._unwrap_top_level_wrappers(stmt.body))
+                continue
+            if (
+                isinstance(stmt, ast.Try)
+                and len(stmt.handlers) == 1
+                and isinstance(stmt.handlers[0].type, ast.Name)
+                and stmt.handlers[0].type.id == "KeyboardInterrupt"
+                and all(isinstance(h, ast.Pass) for h in stmt.handlers[0].body)
+            ):
+                out.extend(self._unwrap_top_level_wrappers(stmt.body))
+                continue
+            out.append(stmt)
+        return out
+
+    def visit_Try(self, node: ast.Try) -> ast.AST | list[ast.stmt]:
+        if (
+            len(node.handlers) == 1
+            and isinstance(node.handlers[0].type, ast.Name)
+            and node.handlers[0].type.id == "KeyboardInterrupt"
+            and all(isinstance(h, ast.Pass) for h in node.handlers[0].body)
+        ):
+            unwrapped: list[ast.stmt] = []
+            for s in node.body:
+                v = self.visit(s)
+                if v is None:
+                    continue
+                if isinstance(v, list):
+                    unwrapped.extend(v)
+                else:
+                    unwrapped.append(v)
+            return unwrapped
+        return self.generic_visit(node)
+
+    def visit_Assign(self, node: ast.Assign) -> ast.AST | list[ast.stmt]:
+        # `cx, cy = screen.center` -> `cx = 64; cy = 64`
+        if (
+            len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Tuple)
+            and len(node.targets[0].elts) == 2
+            and isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id in self.screen_vars
+            and node.value.attr == "center"
+        ):
+            t0, t1 = node.targets[0].elts
+            return [
+                ast.Assign(targets=[t0], value=ast.Constant(value=64)),
+                ast.Assign(targets=[t1], value=ast.Constant(value=64)),
+            ]
+        # `has_x = sensor.begin()` -> `has_x = True` (Blockly blocks auto-init STeaMi sensors)
+        if (
+            not self.keep_diagnostics
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and isinstance(node.value.func.value, ast.Name)
+            and node.value.func.value.id in self.steami_vars
+            and node.value.func.attr == "begin"
+            and not node.value.args
+            and not node.value.keywords
+        ):
+            return ast.Assign(targets=node.targets, value=ast.Constant(value=True))
+        # `a, b = v1, v2` (tuple literal unpacking) -> separate assignments
+        if (
+            len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Tuple)
+            and isinstance(node.value, (ast.Tuple, ast.List))
+            and len(node.targets[0].elts) == len(node.value.elts)
+        ):
+            out: list[ast.stmt] = []
+            for tgt, val in zip(node.targets[0].elts, node.value.elts):
+                out.append(ast.Assign(targets=[tgt], value=self.visit(val)))
+            return out
+        return self.generic_visit(node)
+
+    def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
+        # Drop diagnostic `Steami.print_info()` call
+        if (
+            not self.keep_diagnostics
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and isinstance(node.value.func.value, ast.Name)
+            and node.value.func.value.id == "Steami"
+            and node.value.func.attr == "print_info"
+        ):
+            return None
+        # Standalone `buttons.get_presses('A')` used to clear presses has no statement block:
+        # bind it to a variable so Blockly emits a clean variables_set + buttonPressCount.
+        if (
+            isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and isinstance(node.value.func.value, ast.Name)
+            and node.value.func.value.id in self.buttons_vars
+            and node.value.func.attr in ("get_presses", "was_pressed", "was_released", "is_pressed")
+        ):
+            return ast.Assign(
+                targets=[ast.Name(id="_", ctx=ast.Store())],
+                value=self.visit(node.value),
+            )
+        return self.generic_visit(node)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.AST:
+        node = self.generic_visit(node)
+        assert isinstance(node, ast.Compare)
+        # `x is None` -> `x == None`, `x is not None` -> `x != None`
+        new_ops = []
+        for op, comp in zip(node.ops, node.comparators):
+            if isinstance(op, ast.Is) and isinstance(comp, ast.Constant) and comp.value is None:
+                new_ops.append(ast.Eq())
+            elif (
+                isinstance(op, ast.IsNot) and isinstance(comp, ast.Constant) and comp.value is None
+            ):
+                new_ops.append(ast.NotEq())
+            else:
+                new_ops.append(op)
+        node.ops = new_ops
+        return node
+
+    def visit_Tuple(self, node: ast.Tuple) -> ast.AST:
+        # Convert general tuples (used as lists/iterables) to lists for Blockly compatibility.
+        if isinstance(node.ctx, ast.Load):
+            return ast.List(elts=[self.visit(e) for e in node.elts], ctx=ast.Load())
+        return self.generic_visit(node)
+
+    def visit_If(self, node: ast.If) -> ast.AST | list[ast.stmt] | None:
+        if not self.keep_diagnostics:
+            is_guard, negated = _is_steami_begin_or_avail_test(node.test, self.steami_vars)
+            if is_guard:
+                ok_branch = node.orelse if negated else node.body
+                fail_branch = node.body if negated else node.orelse
+                if _is_diagnostic_branch(fail_branch, self.steami_vars):
+                    kept: list[ast.stmt] = []
+                    for stmt in ok_branch:
+                        if _is_diagnostic_print(stmt, self.steami_vars):
+                            continue
+                        visited = self.visit(stmt)
+                        if visited is None:
+                            continue
+                        if isinstance(visited, list):
+                            kept.extend(visited)
+                        else:
+                            kept.append(visited)
+                    return kept if kept else None
+        return self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> ast.AST:
+        node = self.generic_visit(node)
+        assert isinstance(node, ast.AugAssign)
+        # `x += [...]` -> `x.extend([...])` (variables_increment only accepts Number)
+        if isinstance(node.op, ast.Add) and isinstance(node.value, ast.List):
+            return ast.Expr(
+                value=ast.Call(
+                    func=ast.Attribute(
+                        value=copy.deepcopy(node.target)
+                        if not isinstance(node.target, ast.Name)
+                        else ast.Name(id=node.target.id, ctx=ast.Load()),
+                        attr="extend",
+                        ctx=ast.Load(),
+                    ),
+                    args=[node.value],
+                    keywords=[],
+                )
+            )
+        # `s += "abc"` -> `s = str(s) + "abc"` (native text_join_simple)
+        if (
+            isinstance(node.op, ast.Add)
+            and isinstance(node.target, ast.Name)
+            and _is_str_expr(node.value)
+        ):
+            return ast.Assign(
+                targets=[ast.Name(id=node.target.id, ctx=ast.Store())],
+                value=ast.BinOp(
+                    left=_ensure_str_operand(ast.Name(id=node.target.id, ctx=ast.Load())),
+                    op=ast.Add(),
+                    right=_ensure_str_operand(node.value),
+                ),
+            )
+        return node
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        node = self.generic_visit(node)
+        assert isinstance(node, ast.BinOp)
+        # String concatenation with a variable (`label + ":"`) -> `str(label) + ":"`
+        # so code2Blocks emits text_join_simple instead of math_arithmetic(ADD).
+        if isinstance(node.op, ast.Add) and (_is_str_expr(node.left) or _is_str_expr(node.right)):
+            node.left = _ensure_str_operand(node.left)
+            node.right = _ensure_str_operand(node.right)
+            return node
+        # Floor division `a // b` -> `math.floor(a / b)` (native Blockly math_round ROUNDDOWN)
+        if isinstance(node.op, ast.FloorDiv):
+            self.uses_math = True
+            return ast.Call(
+                func=ast.Attribute(
+                    value=ast.Name(id="math", ctx=ast.Load()), attr="floor", ctx=ast.Load()
+                ),
+                args=[ast.BinOp(left=node.left, op=ast.Div(), right=node.right)],
+                keywords=[],
+            )
+        # String repetition `"#" * n` or `n * "#"` -> `repeat_text("#", n)`
+        if isinstance(node.op, ast.Mult):
+            if _is_str_const(node.left):
+                self.uses_repeat_text = True
+                return ast.Call(
+                    func=ast.Name(id="repeat_text", ctx=ast.Load()),
+                    args=[node.left, node.right],
+                    keywords=[],
+                )
+            if _is_str_const(node.right):
+                self.uses_repeat_text = True
+                return ast.Call(
+                    func=ast.Name(id="repeat_text", ctx=ast.Load()),
+                    args=[node.right, node.left],
+                    keywords=[],
+                )
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        # `Gesture.NONE`, `Gesture.UP`, ... -> string literal `"NONE"`, `"UP"`, ...
+        if (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "Gesture"
+            and node.attr in ("NONE", "UP", "DOWN", "LEFT", "RIGHT", "NEAR", "FAR")
+        ):
+            return ast.Constant(value=node.attr)
+        # Screen geometry properties -> 128-px normalized values (blocks apply screen.u() automatically)
+        if isinstance(node.value, ast.Name) and node.value.id in self.screen_vars:
+            if node.attr == "radius":
+                return ast.Constant(value=64)
+            if node.attr in ("width", "height"):
+                return ast.Constant(value=128)
+            if node.attr == "k":
+                return ast.Constant(value=1)
+        return self.generic_visit(node)
+
+    def visit_For(self, node: ast.For) -> ast.AST | list[ast.stmt] | None:
+        # Drop diagnostic `for s in (temperature, humidity, ...): s.begin()` init loops
+        if (
+            not self.keep_diagnostics
+            and isinstance(node.target, ast.Name)
+            and isinstance(node.iter, (ast.Tuple, ast.List))
+            and node.iter.elts
+            and all(isinstance(e, ast.Name) and e.id in self.steami_vars for e in node.iter.elts)
+            and len(node.body) == 1
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Call)
+            and isinstance(node.body[0].value.func, ast.Attribute)
+            and isinstance(node.body[0].value.func.value, ast.Name)
+            and node.body[0].value.func.value.id == node.target.id
+            and node.body[0].value.func.attr == "begin"
+            and not node.orelse
+        ):
+            return None
+        # Unroll small constant tuple-unpacking loops (e.g. `for name, colors in STEPS:`)
+        if isinstance(node.iter, ast.Name) and node.iter.id in self.const_sequences:
+            seq = self.const_sequences[node.iter.id]
+            if isinstance(node.target, ast.Tuple) and all(
+                isinstance(t, ast.Name) for t in node.target.elts
+            ):
+                unrolled = self._try_unroll(node.target.elts, seq, node.body)
+                if unrolled is not None:
+                    self.consumed_consts.add(node.iter.id)
+                    return unrolled
+
+        # Unroll small inline constant tuple loops (e.g. `for c in (Led.RED, Led.GREEN):`)
+        if (
+            isinstance(node.target, ast.Name)
+            and isinstance(node.iter, (ast.Tuple, ast.List))
+            and len(node.iter.elts) <= 8
+            and all(_is_const_expr(e) for e in node.iter.elts)
+            and any(
+                isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id == "Led"
+                for e in node.iter.elts
+            )
+        ):
+            unrolled = self._try_unroll([node.target], list(node.iter.elts), node.body)
+            if unrolled is not None:
+                return unrolled
+
+        # Rewrite `for idx, item in enumerate(seq):` -> `for idx in range(len(seq)): item = seq[idx]`
+        if (
+            isinstance(node.target, ast.Tuple)
+            and len(node.target.elts) == 2
+            and all(isinstance(t, ast.Name) for t in node.target.elts)
+            and isinstance(node.iter, ast.Call)
+            and isinstance(node.iter.func, ast.Name)
+            and node.iter.func.id == "enumerate"
+            and len(node.iter.args) == 1
+            and not node.iter.keywords
+        ):
+            idx_tgt, item_tgt = node.target.elts
+            assert isinstance(idx_tgt, ast.Name) and isinstance(item_tgt, ast.Name)
+            seq_expr = self.visit(node.iter.args[0])
+            assign_item = ast.Assign(
+                targets=[ast.Name(id=item_tgt.id, ctx=ast.Store())],
+                value=ast.Subscript(
+                    value=copy.deepcopy(seq_expr),
+                    slice=ast.Name(id=idx_tgt.id, ctx=ast.Load()),
+                    ctx=ast.Load(),
+                ),
+            )
+            new_body: list[ast.stmt] = [assign_item]
+            for s in node.body:
+                v = self.visit(s)
+                if v is None:
+                    continue
+                if isinstance(v, list):
+                    new_body.extend(v)
+                else:
+                    new_body.append(v)
+            return ast.For(
+                target=ast.Name(id=idx_tgt.id, ctx=ast.Store()),
+                iter=ast.Call(
+                    func=ast.Name(id="range", ctx=ast.Load()),
+                    args=[
+                        ast.Call(
+                            func=ast.Name(id="len", ctx=ast.Load()),
+                            args=[seq_expr],
+                            keywords=[],
+                        )
+                    ],
+                    keywords=[],
+                ),
+                body=new_body,
+                orelse=[self.visit(s) for s in node.orelse],
+            )
+
+        # Replace throwaway `_` target in `for _ in range(N):` with a valid Blockly variable.
+        if isinstance(node.target, ast.Name) and node.target.id == "_":
+            node.target = ast.Name(id="i", ctx=ast.Store())
+
+        return self.generic_visit(node)
+
+    def _try_unroll(
+        self,
+        targets: list[ast.expr],
+        elements: list[ast.AST],
+        body: list[ast.stmt],
+    ) -> list[ast.stmt] | None:
+        result: list[ast.stmt] = []
+        for elem in elements:
+            mapping: dict[str, ast.AST] = {}
+            if len(targets) == 1:
+                assert isinstance(targets[0], ast.Name)
+                mapping[targets[0].id] = elem
+            else:
+                if not isinstance(elem, (ast.Tuple, ast.List)) or len(elem.elts) != len(targets):
+                    return None
+                for t, val in zip(targets, elem.elts):
+                    assert isinstance(t, ast.Name)
+                    mapping[t.id] = val
+            sub = _SubstituteNames(mapping)
+            for stmt in body:
+                cloned = sub.visit(copy.deepcopy(stmt))
+                visited = self.visit(cloned)
+                if visited is None:
+                    continue
+                if isinstance(visited, list):
+                    result.extend(visited)
+                else:
+                    result.append(visited)
+        return result
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.AST:
+        # `not math.isnan(x)` -> `x == x`
+        if isinstance(node.op, ast.Not) and self._is_math_isnan(node.operand):
+            assert isinstance(node.operand, ast.Call)
+            arg = self.visit(node.operand.args[0])
+            return ast.Compare(left=arg, ops=[ast.Eq()], comparators=[copy.deepcopy(arg)])
+        return self.generic_visit(node)
+
+    def _is_math_isnan(self, node: ast.AST) -> bool:
+        return (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "math"
+            and node.func.attr == "isnan"
+            and len(node.args) == 1
+        )
+
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.AST:
+        parts: list[ast.AST] = []
+        for val in node.values:
+            if isinstance(val, ast.Constant):
+                parts.append(ast.Constant(value=str(val.value)))
+            elif isinstance(val, ast.FormattedValue):
+                spec = ""
+                if isinstance(val.format_spec, ast.JoinedStr):
+                    spec = "".join(
+                        v.value
+                        for v in val.format_spec.values
+                        if isinstance(v, ast.Constant) and isinstance(v.value, str)
+                    )
+                parts.append(_format_expr(self.visit(val.value), spec))
+        return _concat_parts(parts)
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        # Preserve tuple literals inside `screen.text(..., at=(x, y))` and `screen.clear((r, g, b))`
+        # before generic_visit converts other tuples to lists, and drop color kwargs on Screen blocks.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.screen_vars
+        ):
+            method = node.func.attr
+            # `screen.u(expr)` -> `expr` (blocks emit screen.u() themselves)
+            if method == "u" and len(node.args) == 1 and not node.keywords:
+                return self.visit(node.args[0])
+            if method in SCREEN_DRAW_METHODS:
+                new_kw = []
+                for kw in node.keywords:
+                    if kw.arg == "color":
+                        continue
+                    if method == "text" and kw.arg == "at" and isinstance(kw.value, ast.Tuple):
+                        kw.value = ast.Tuple(
+                            elts=[self.visit(e) for e in kw.value.elts], ctx=ast.Load()
+                        )
+                        new_kw.append(kw)
+                    else:
+                        kw.value = self.visit(kw.value)
+                        new_kw.append(kw)
+                new_args = []
+                for idx, a in enumerate(node.args):
+                    if method == "text" and idx == 1 and isinstance(a, ast.Tuple):
+                        new_args.append(
+                            ast.Tuple(elts=[self.visit(e) for e in a.elts], ctx=ast.Load())
+                        )
+                    else:
+                        new_args.append(self.visit(a))
+                node.args = new_args
+                node.keywords = new_kw
+                return node
+            if method == "clear" and len(node.args) == 1 and isinstance(node.args[0], ast.Tuple):
+                node.args[0] = ast.Tuple(
+                    elts=[self.visit(e) for e in node.args[0].elts], ctx=ast.Load()
+                )
+                return node
+
+        # Keep `min(max(val, lo), hi)` intact and normalize `max(lo, min(hi, val))` -> `min(max(val, lo), hi)`
+        # so code2Blocks maps clamp patterns to native `math_constrain`.
+        if isinstance(node.func, ast.Name) and not node.keywords and len(node.args) == 2:
+            if (
+                node.func.id == "min"
+                and isinstance(node.args[0], ast.Call)
+                and isinstance(node.args[0].func, ast.Name)
+                and node.args[0].func.id == "max"
+                and len(node.args[0].args) == 2
+                and not node.args[0].keywords
+            ):
+                inner_a = self.visit(node.args[0].args[0])
+                inner_b = self.visit(node.args[0].args[1])
+                outer_hi = self.visit(node.args[1])
+                return ast.Call(
+                    func=ast.Name(id="min", ctx=ast.Load()),
+                    args=[
+                        ast.Call(
+                            func=ast.Name(id="max", ctx=ast.Load()),
+                            args=[inner_a, inner_b],
+                            keywords=[],
+                        ),
+                        outer_hi,
+                    ],
+                    keywords=[],
+                )
+            if node.func.id == "max":
+                for min_idx in (0, 1):
+                    other_idx = 1 - min_idx
+                    cand = node.args[min_idx]
+                    if (
+                        isinstance(cand, ast.Call)
+                        and isinstance(cand.func, ast.Name)
+                        and cand.func.id == "min"
+                        and len(cand.args) == 2
+                        and not cand.keywords
+                    ):
+                        lo = self.visit(node.args[other_idx])
+                        m0, m1 = self.visit(cand.args[0]), self.visit(cand.args[1])
+                        if _is_num_const(m0) and not _is_num_const(m1):
+                            val, hi = m1, m0
+                        else:
+                            val, hi = m0, m1
+                        return ast.Call(
+                            func=ast.Name(id="min", ctx=ast.Load()),
+                            args=[
+                                ast.Call(
+                                    func=ast.Name(id="max", ctx=ast.Load()),
+                                    args=[val, lo],
+                                    keywords=[],
+                                ),
+                                hi,
+                            ],
+                            keywords=[],
+                        )
+
+        node = self.generic_visit(node)
+        assert isinstance(node, ast.Call)
+
+        # Multi-argument `max(a, b, ...)` / `min(a, b, ...)` -> `max([a, b, ...])` / `min([a, b, ...])`
+        # so code2Blocks `math_on_list` receives a valid Array input instead of crashing on reload.
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id in ("max", "min")
+            and len(node.args) >= 2
+            and not node.keywords
+            and not any(isinstance(a, ast.Starred) for a in node.args)
+        ):
+            node.args = [ast.List(elts=node.args, ctx=ast.Load())]
+            return node
+
+        # `Gesture.name(direction)` -> `direction` (already a gesture name string)
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "Gesture"
+            and node.func.attr == "name"
+            and len(node.args) == 1
+        ):
+            return node.args[0]
+
+        # `math.isnan(x)` -> `x != x`
+        if self._is_math_isnan(node):
+            arg = node.args[0]
+            return ast.Compare(left=arg, ops=[ast.NotEq()], comparators=[copy.deepcopy(arg)])
+
+        # `sleep(x)` / `time.sleep(x)` -> `utime.sleep(x)` (same for sleep_ms, sleep_us)
+        if isinstance(node.func, ast.Name) and node.func.id in ("sleep", "sleep_ms", "sleep_us"):
+            self.uses_utime = True
+            node.func = ast.Attribute(
+                value=ast.Name(id="utime", ctx=ast.Load()), attr=node.func.id, ctx=ast.Load()
+            )
+            return node
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "time"
+            and node.func.attr in ("sleep", "sleep_ms", "sleep_us")
+        ):
+            self.uses_utime = True
+            node.func.value = ast.Name(id="utime", ctx=ast.Load())
+            return node
+
+        # `"...".format(...)` -> concatenation + round()
+        if (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr == "format"
+            and _is_str_const(node.func.value)
+            and not node.keywords
+        ):
+            rewritten = self._rewrite_str_format(node.func.value.value, node.args)
+            if rewritten is not None:
+                return rewritten
+
+        # Multi-argument `print(a, b, c)` -> `print(str(a) + " " + str(b) + " " + str(c))`
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "print"
+            and len(node.args) > 1
+            and not node.keywords
+        ):
+            parts: list[ast.AST] = []
+            for idx, arg in enumerate(node.args):
+                if idx > 0:
+                    parts.append(ast.Constant(value=" "))
+                if _is_str_const(arg):
+                    parts.append(arg)
+                else:
+                    parts.append(
+                        ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[arg], keywords=[])
+                    )
+            node.args = [_concat_parts(parts)]
+            return node
+
+        return node
+
+    def _rewrite_str_format(self, template: str, args: list[ast.expr]) -> ast.AST | None:
+        parts: list[ast.AST] = []
+        pos = 0
+        auto_index = 0
+        for match in FORMAT_PLACEHOLDER_RE.finditer(template):
+            if match.start() > pos:
+                parts.append(ast.Constant(value=template[pos : match.start()]))
+            inside = match.group(1)
+            if ":" in inside:
+                field, spec = inside.split(":", 1)
+            else:
+                field, spec = inside, ""
+            if field == "":
+                idx = auto_index
+                auto_index += 1
+            elif field.isdigit():
+                idx = int(field)
+            else:
+                return None
+            if idx >= len(args):
+                return None
+            parts.append(_format_expr(args[idx], spec))
+            pos = match.end()
+        if pos < len(template):
+            parts.append(ast.Constant(value=template[pos:]))
+        return _concat_parts(parts)
+
+
+def find_chrome() -> str:
+    env_bin = os.environ.get("CHROME_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    home = Path.home()
+    patterns = [
+        str(home / ".cache/ms-playwright/chromium-*/chrome-linux*/chrome"),
+        str(home / ".cache/puppeteer/chrome/*/chrome-linux*/chrome"),
+    ]
+    for pattern in patterns:
+        matches = sorted(glob.glob(pattern), reverse=True)
+        for m in matches:
+            if Path(m).is_file():
+                return m
+    raise RuntimeError(
+        "No Chrome/Chromium binary found. Install chromium/google-chrome or set CHROME_BIN."
+    )
+
+
+def find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+NODE_CDP_RUNNER = r'''
+import {readFile, writeFile} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const jobs = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const pageUrl = new URL(process.env.STEAMI_URL);
+const devtoolsUrl = new URL(process.env.CHROME_DEVTOOLS_URL);
+pageUrl.searchParams.set('mode', 'mixed');
+pageUrl.searchParams.delete('simu');
+
+async function until(desc, pred, timeout = 25000) {
+  const end = Date.now() + timeout;
+  do {
+    try {
+      const val = await pred();
+      if (val) return val;
+    } catch {}
+    await delay(120);
+  } while (Date.now() < end);
+  throw new Error(desc + ' timed out');
+}
+
+await until('Chrome DevTools ready', async () => {
+  const r = await fetch(new URL('/json/version', devtoolsUrl), {signal: AbortSignal.timeout(1000)});
+  return r.ok;
+});
+
+const tabUrl = new URL('/json/new', devtoolsUrl);
+tabUrl.search = 'about:blank';
+const tab = await (await fetch(tabUrl, {method: 'PUT', signal: AbortSignal.timeout(5000)})).json();
+const socket = new WebSocket(tab.webSocketDebuggerUrl);
+const pending = new Map();
+let nextId = 0;
+socket.addEventListener('message', ev => {
+  const msg = JSON.parse(ev.data);
+  pending.get(msg.id)?.(msg);
+});
+await new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new Error('WebSocket timeout')), 5000);
+  socket.addEventListener('open', () => {clearTimeout(t); resolve();}, {once: true});
+  socket.addEventListener('error', () => {clearTimeout(t); reject(new Error('WebSocket error'));}, {once: true});
+});
+
+function req(method, params = {}) {
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {pending.delete(id); reject(new Error(method + ' timeout'));}, 25000);
+    pending.set(id, msg => {
+      clearTimeout(t);
+      pending.delete(id);
+      if (msg.error) reject(new Error(msg.error.message));
+      else resolve(msg.result);
+    });
+    socket.send(JSON.stringify({id, method, params}));
+  });
+}
+
+async function evalJs(expression) {
+  const res = await req('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  if (res.exceptionDetails) {
+    throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text);
+  }
+  return res.result.value;
+}
+
+try {
+  await req('Page.enable');
+  await req('Page.navigate', {url: pageUrl.toString()});
+  await until('Vittascience STeaMi ready', () => evalJs(`
+    Boolean(window.Blockly && Blockly.getMainWorkspace && Blockly.getMainWorkspace() && window.Python2Blocks && typeof CodeManager !== 'undefined')
+  `));
+  await evalJs('window.Python2Blocks.initParser()');
+
+  const results = [];
+  for (const job of jobs) {
+    const conv = await evalJs(`(() => {
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      const cm = CodeManager.getSharedInstance();
+      ws.clear();
+      p2b.storedDisabledBlocks = [];
+      p2b.code = ${JSON.stringify(job.normalizedCode)};
+      const injectErrors = [];
+      const origErr = console.error;
+      console.error = (...args) => {
+        injectErrors.push(args.map(a => (a && a.stack) ? a.stack : String(a)).join(' '));
+        origErr.apply(console, args);
+      };
+      try {
+        p2b.injectBlocks();
+      } finally {
+        console.error = origErr;
+      }
+      // Lay out top-level blocks into clean non-overlapping columns using real bounding boxes.
+      const topBlocks = ws.getTopBlocks(true);
+      if (topBlocks.length > 1) {
+        const primary = [];
+        const secondary = [];
+        for (const b of topBlocks) {
+          if (b.type === 'on_start' || b.type === 'forever') {
+            primary.push(b);
+          } else {
+            secondary.push(b);
+          }
+        }
+        primary.sort((a, b) => (a.type === 'on_start' ? -1 : b.type === 'on_start' ? 1 : 0));
+        let yLeft = 20;
+        let maxLeftWidth = 0;
+        for (const b of primary) {
+          const hw = b.getHeightWidth();
+          const pos = b.getRelativeToSurfaceXY();
+          b.moveBy(20 - pos.x, yLeft - pos.y);
+          maxLeftWidth = Math.max(maxLeftWidth, hw.width);
+          yLeft += hw.height + 40;
+        }
+        const xRight = primary.length ? Math.round(20 + maxLeftWidth + 60) : 20;
+        let yRight = 20;
+        for (const b of secondary) {
+          const hw = b.getHeightWidth();
+          const pos = b.getRelativeToSurfaceXY();
+          b.moveBy(xRight - pos.x, yRight - pos.y);
+          yRight += hw.height + 40;
+        }
+      }
+      const allBlocks = ws.getAllBlocks(false);
+      const generic = allBlocks
+        .filter(b => /^(call_expression|untranslatable_)/.test(b.type))
+        .map(b => b.type + ': ' + (b.getFieldValue('NAME') || b.getFieldValue('CODE') || ''));
+      const xml = cm._workspaceToXml();
+      let regenCode = '';
+      let regenError = injectErrors.length && allBlocks.length === 0 ? injectErrors.join(' | ') : null;
+      try {
+        // Reload from serialized XML so generated code matches the exact order Vittascience produces on open.
+        ws.clear();
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
+        regenCode = Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        regenError = String(e);
+        regenCode = ${JSON.stringify(job.normalizedCode)};
+      }
+      return {
+        blockCount: allBlocks.length,
+        blockTypes: [...new Set(allBlocks.map(b => b.type))],
+        generic,
+        xml,
+        regenCode,
+        regenError,
+      };
+    })()`);
+
+    const projectFile = [
+      '"""',
+      'Interface: steami',
+      `Nom du projet: ${job.name}`,
+      `Description: ${job.description}`,
+      `Toolbox: ${job.toolbox}`,
+      `Mode: ${job.mode}`,
+      '',
+      `Blocks: ${conv.xml}`,
+      '',
+      'Projet généré par Vittascience.',
+      'Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau',
+      "sur l'interface http://vittascience.com/steami",
+      '',
+      '"""',
+      '',
+      conv.regenCode.trimEnd(),
+      '',
+    ].join('\n');
+
+    // Verify round-trip reload via Vittascience's own project header parser!
+    const verify = await evalJs(`(() => {
+      const content = ${JSON.stringify(projectFile)};
+      const headerRegExp = /"{3}([\\s\\S]*?)"{3}/;
+      const header = content.match(headerRegExp)[1].trim();
+      const blocksMatch = header.match(/Blocks:\\s*([\\s\\S]*?<\\/xml>)/);
+      const xml = blocksMatch ? blocksMatch[1].trim() : '';
+      const codeText = content.replace(headerRegExp, '').trim() + '\\n';
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
+        const codeBlock = Blockly.Python.workspaceToCode(ws);
+        const normA = codeBlock.replace(/\\s+/g, '');
+        const normB = codeText.replace(/\\s+/g, '');
+        const synced = normA === normB;
+        let diffHint = null;
+        if (!synced) {
+          let i = 0;
+          while (i < normA.length && i < normB.length && normA[i] === normB[i]) i++;
+          diffHint = 'at ' + i + ': reload=' + JSON.stringify(normA.slice(Math.max(0, i - 20), i + 40)) +
+            ' vs saved=' + JSON.stringify(normB.slice(Math.max(0, i - 20), i + 40));
+        }
+        return {
+          parsedXml: Boolean(xml),
+          reloadedBlocks: ws.getAllBlocks(false).length,
+          synced,
+          diffHint,
+        };
+      } catch (e) {
+        return { parsedXml: Boolean(xml), reloadedBlocks: 0, synced: false, error: String(e) };
+      }
+    })()`);
+
+    await writeFile(job.outputPath, projectFile, 'utf8');
+    results.push({
+      input: job.inputPath,
+      output: job.outputPath,
+      blockCount: conv.blockCount,
+      generic: conv.generic,
+      regenError: conv.regenError,
+      verify,
+    });
+  }
+  console.log(JSON.stringify(results, null, 2));
+} finally {
+  socket.close();
+  await fetch(new URL('/json/close/' + tab.id, devtoolsUrl), {signal: AbortSignal.timeout(5000)}).catch(() => {});
+}
+'''
+
+
+def convert_files(
+    inputs: list[Path],
+    *,
+    output: Path | None,
+    out_dir: Path | None,
+    interfaces_dir: Path,
+    name_override: str | None,
+    mode: str,
+    toolbox: str,
+    keep_diagnostics: bool,
+    dump_normalized: bool,
+) -> list[dict]:
+    if len(inputs) > 1 and output is not None:
+        raise ValueError("Use --out-dir (not -o) when converting multiple files.")
+
+    jobs = []
+    for src in inputs:
+        raw = src.read_text(encoding="utf-8")
+        normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics)
+        normalized = normalizer.normalize(raw)
+        if dump_normalized:
+            print(f"=== Normalized: {src.name} ===\n{normalized}", file=sys.stderr)
+        if output is not None:
+            out_path = output
+        elif out_dir is not None:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out_path = out_dir / f"{src.stem}_vitta.py"
+        else:
+            out_path = src.with_name(f"{src.stem}_vitta.py")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        jobs.append(
+            {
+                "inputPath": str(src.resolve()),
+                "outputPath": str(out_path.resolve()),
+                "name": name_override or src.stem,
+                "description": normalizer.description,
+                "mode": mode,
+                "toolbox": toolbox,
+                "normalizedCode": normalized,
+            }
+        )
+
+    chrome_bin = find_chrome()
+    http_port = find_free_port()
+    debug_port = find_free_port()
+
+    with tempfile.TemporaryDirectory(prefix="py2vitta-", ignore_cleanup_errors=True) as tmp_str:
+        tmp = Path(tmp_str)
+        jobs_file = tmp / "jobs.json"
+        runner_file = tmp / "runner.mjs"
+        jobs_file.write_text(json.dumps(jobs), encoding="utf-8")
+        runner_file.write_text(NODE_CDP_RUNNER, encoding="utf-8")
+
+        http_log = (tmp / "http.log").open("w", encoding="utf-8")
+        chrome_log = (tmp / "chrome.log").open("w", encoding="utf-8")
+        http_proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "http.server",
+                str(http_port),
+                "--bind",
+                "127.0.0.1",
+                "--directory",
+                str(interfaces_dir),
+            ],
+            stdout=http_log,
+            stderr=http_log,
+        )
+        chrome_proc = subprocess.Popen(
+            [
+                chrome_bin,
+                "--headless",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                "--remote-debugging-address=127.0.0.1",
+                f"--remote-debugging-port={debug_port}",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
+                f"--user-data-dir={tmp / 'chrome'}",
+                "about:blank",
+            ],
+            stdout=chrome_log,
+            stderr=chrome_log,
+        )
+        try:
+            env = dict(os.environ)
+            env["STEAMI_URL"] = f"http://127.0.0.1:{http_port}/steami/"
+            env["CHROME_DEVTOOLS_URL"] = f"http://127.0.0.1:{debug_port}"
+            proc = subprocess.run(
+                ["node", str(runner_file), str(jobs_file)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                http_log.close()
+                chrome_log.close()
+                sys.stderr.write(proc.stderr)
+                sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
+                raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
+            return json.loads(proc.stdout)
+        finally:
+            chrome_proc.terminate()
+            http_proc.terminate()
+            try:
+                chrome_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                chrome_proc.kill()
+            try:
+                http_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                http_proc.kill()
+            http_log.close()
+            chrome_log.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Convert MicroPython STeaMi scripts into Vittascience block project files (.py)."
+    )
+    parser.add_argument("inputs", nargs="+", type=Path, help="Input MicroPython .py file(s)")
+    parser.add_argument("-o", "--output", type=Path, help="Output file path (single input)")
+    parser.add_argument("--out-dir", type=Path, help="Output directory (single or multiple inputs)")
+    parser.add_argument("--name", help="Project name stored in Vittascience header")
+    parser.add_argument(
+        "--mode", choices=("blocks", "mixed", "code"), default="blocks", help="Opening mode"
+    )
+    parser.add_argument(
+        "--toolbox",
+        choices=("vittascience", "scratch"),
+        default="vittascience",
+        help="Toolbox style",
+    )
+    parser.add_argument(
+        "--interfaces-dir",
+        type=Path,
+        default=INTERFACES_ROOT,
+        help="Path to local Vittascience interfaces checkout",
+    )
+    parser.add_argument(
+        "--keep-diagnostics",
+        action="store_true",
+        help="Keep `if sensor.begin(): ... else: ...` diagnostic blocks",
+    )
+    parser.add_argument(
+        "--dump-normalized",
+        action="store_true",
+        help="Print normalized intermediate Python code to stderr",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any generic/untranslatable block remains",
+    )
+    args = parser.parse_args()
+
+    results = convert_files(
+        args.inputs,
+        output=args.output,
+        out_dir=args.out_dir,
+        interfaces_dir=args.interfaces_dir,
+        name_override=args.name,
+        mode=args.mode,
+        toolbox=args.toolbox,
+        keep_diagnostics=args.keep_diagnostics,
+        dump_normalized=args.dump_normalized,
+    )
+
+    any_generic = False
+    for r in results:
+        has_error = bool(r.get("regenError") or r["verify"].get("error"))
+        status = "OK" if not r["generic"] and not has_error and r["verify"]["synced"] else "WARN"
+        if r["generic"] or has_error or not r["verify"]["synced"]:
+            any_generic = True
+        print(
+            f"[{status}] {Path(r['input']).name} -> {r['output']} "
+            f"({r['blockCount']} blocks, generic={len(r['generic'])}, synced={r['verify']['synced']})"
+        )
+        for g in r["generic"]:
+            print(f"    ! {g}")
+        if r.get("regenError"):
+            print(f"    ! regen error: {r['regenError']}")
+        if r["verify"].get("error"):
+            print(f"    ! reload error: {r['verify']['error']}")
+        if r["verify"].get("diffHint"):
+            print(f"    ! sync diff: {r['verify']['diffHint']}")
+
+    return 1 if (args.strict and any_generic) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
