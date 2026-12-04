@@ -56,8 +56,8 @@
 		const modalApi = deps.pseudoModal || (typeof pseudoModal !== 'undefined' ? pseudoModal : null);
 		const vittaInterface = deps.vittaInterface || (typeof VittaInterface !== 'undefined' ? VittaInterface : null);
 		const doc = deps.document || (typeof document !== 'undefined' ? document : null);
-		const getFirmwareVersion = deps.getFirmwareVersion || (() => (typeof STEAMI_FIRMWARE_VERSION !== 'undefined' ? STEAMI_FIRMWARE_VERSION : 'v0.62.2'));
-		const getFirmwareFile = deps.getFirmwareFile || (() => (typeof STEAMI_FIRMWARE_FILE !== 'undefined' ? STEAMI_FIRMWARE_FILE : 'steami-micropython-firmware-v0.62.2.bin'));
+		const getFirmwareVersion = deps.getFirmwareVersion || (() => STEAMI_FIRMWARE_VERSION);
+		const getFirmwareFile = deps.getFirmwareFile || (() => STEAMI_FIRMWARE_FILE);
 		const getFirmwareUrl = deps.getFirmwareUrl || (() => {
 			const base = typeof _PATH !== 'undefined' ? _PATH : '/openInterface';
 			return `${base}/steami/assets/firmware/${getFirmwareFile()}`;

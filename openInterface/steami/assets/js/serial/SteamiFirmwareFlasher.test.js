@@ -8,6 +8,21 @@ const path = require('path');
 const flasher = require('./SteamiFirmwareFlasher.js');
 const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
 
+const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
+const readFirmwareConstant = (name) => {
+	const match = init.match(new RegExp(`^const ${name} = ["']([^"']+)["'];$`, 'm'));
+	assert.ok(match, `Missing ${name} in the STeaMi configuration`);
+	return match[1];
+};
+const firmwareVersion = readFirmwareConstant('STEAMI_FIRMWARE_VERSION');
+const firmwareFile = readFirmwareConstant('STEAMI_FIRMWARE_FILE');
+const firmwareDeps = {
+	getFirmwareVersion: () => firmwareVersion,
+	getFirmwareFile: () => firmwareFile,
+	getFirmwareUrl: () => `/openInterface/steami/assets/firmware/${firmwareFile}`,
+	notifyError: (m) => events.push(`notifyError:${m}`),
+};
+
 function hexRecord(byteCount, address, recordType, bytes) {
 	const all = [byteCount, (address >> 8) & 0xff, address & 0xff, recordType, ...bytes];
 	const sum = all.reduce((a, b) => a + b, 0);
@@ -35,14 +50,16 @@ async function testParseIntelHex() {
 	assert.throws(() => flasher.parseIntelHexToBinary('   '), /Empty/);
 
 	// 4. Real bundled STeaMi MicroPython .bin firmware
-	const binPath = path.resolve(__dirname, '../../firmware/steami-micropython-firmware-v0.62.2.bin');
-	const firmware = new Uint8Array(fs.readFileSync(binPath));
-	assert.strictEqual(firmware.byteLength, 553820);
-	const view = new DataView(firmware.buffer, firmware.byteOffset, firmware.byteLength);
-	const initialSp = view.getUint32(0, true);
-	const resetVector = view.getUint32(4, true);
-	assert.strictEqual(initialSp, 0x2002eff8);
-	assert.strictEqual(resetVector, 0x08000d65);
+	assert.strictEqual(firmwareFile, `steami-micropython-firmware-${firmwareVersion}.bin`);
+	const firmware = fs.readFileSync(path.resolve(__dirname, '../../firmware', firmwareFile));
+	assert.ok(firmware.length > 8, 'Firmware must contain a vector table and program data');
+	const initialSp = firmware.readUInt32LE(0);
+	const resetVector = firmware.readUInt32LE(4);
+	const flashStart = 0x08000000;
+	assert.ok(initialSp > 0x20000000 && initialSp <= 0x20030000 && initialSp % 8 === 0,
+		'Initial stack pointer must be aligned in STM32WB55 SRAM');
+	assert.ok((resetVector & 1) === 1 && resetVector > flashStart && resetVector < flashStart + firmware.length,
+		'Thumb reset vector must point inside the bundled firmware');
 }
 
 function testVersionAndBannerHelpers() {
@@ -235,7 +252,7 @@ function createFakeDom() {
 	};
 }
 
-function createMockConnection({ mode = 'up-to-date', version = 'v0.62.2', webUsbAvailable = true } = {}) {
+function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, webUsbAvailable = true } = {}) {
 	const events = [];
 	const dom = createFakeDom();
 	const openedModals = [];
@@ -352,7 +369,7 @@ function createMockConnection({ mode = 'up-to-date', version = 'v0.62.2', webUsb
 			onProgress?.(1.0);
 			// After flashing, the board now runs up-to-date MicroPython!
 			currentMode = 'up-to-date';
-			version = 'v0.62.2';
+			version = firmwareVersion;
 		}
 	};
 
@@ -379,10 +396,7 @@ function createMockConnection({ mode = 'up-to-date', version = 'v0.62.2', webUsb
 			}
 		},
 		document: dom,
-		getFirmwareVersion: () => 'v0.62.2',
-		getFirmwareFile: () => 'steami-micropython-firmware-v0.62.2.bin',
-		getFirmwareUrl: () => '/openInterface/steami/assets/firmware/steami-micropython-firmware-v0.62.2.bin',
-		notifyError: (m) => events.push(`notifyError:${m}`),
+		...firmwareDeps,
 		probeAttemptMs: 30,
 		probeRetryMs: 30,
 		probePostFlashMs: 80,
@@ -398,7 +412,7 @@ function createMockConnection({ mode = 'up-to-date', version = 'v0.62.2', webUsb
 async function testConnectionFlows() {
 	// 1. Happy path: up-to-date MicroPython uploads directly; 2nd upload skips version check
 	{
-		const ctx = createMockConnection({ mode: 'up-to-date', version: 'v0.62.2' });
+		const ctx = createMockConnection({ mode: 'up-to-date', version: firmwareVersion });
 		await ctx.conn.uploadPython();
 		assert.deepStrictEqual(ctx.openedModals, []);
 		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 1);
@@ -467,7 +481,7 @@ async function testConnectionFlows() {
 		assert.strictEqual(ctx.dom.elements['steami-firmware-no-webusb'].style.display, 'block');
 
 		ctx.dom.elements['steami-firmware-download-btn'].onclick();
-		assert.deepStrictEqual(ctx.downloadedFiles, ['steami-micropython-firmware-v0.62.2.bin']);
+		assert.deepStrictEqual(ctx.downloadedFiles, [firmwareFile]);
 	}
 
 	// 7. Manual install from dropdown without Web Serial connected
@@ -515,6 +529,7 @@ async function testConnectionFlows() {
 			monitor: { setup() {}, writeConsole(msg, color) { events.push(`console:${color}:${msg}`); } },
 			pseudoModal: { openModal() {}, closeModal() {} },
 			document: dom,
+			...firmwareDeps,
 			notifyError: (m) => events.push(`notify:${m}`)
 		});
 		const ok = await conn.flashFirmware({ resumeUpload: true });
