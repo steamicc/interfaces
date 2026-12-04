@@ -123,7 +123,7 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "extensions": [
             "block_init_helpurl"
         ]
-    },,
+    },
 
     {
         "type": "display_steami_circle",
