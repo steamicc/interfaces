@@ -225,6 +225,21 @@ ok = m.calibrate(10, save=False)
       'sensors_steami_magnetometerCalibrationOk',
     ],
   },
+  {
+    // A static Steami call that stays raw must keep its import, even when every
+    // imported class init was translated (remainingClasses is then empty).
+    name: 'import-kept-for-raw-static-call',
+    code: `from steami import Steami, Temperature
+
+t = Temperature()
+print(t.read())
+Steami.last_error()
+`,
+    expectTypes: ['sensors_steami_temperature'],
+    allowGeneric: true,
+    regenMustInclude: ['Steami.last_error()'],
+    regenMustMatch: ['import[^\\n]*\\bSteami\\b'],
+  },
 ];
 
 const tab = await openTab();
@@ -255,12 +270,17 @@ try {
     })()`);
 
     const missing = tc.expectTypes.filter(t => !res.blocks.includes(t));
-    const ok = res.generic.length === 0 && missing.length === 0;
+    const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
+    const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
+    const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
+      && regenMissing.length === 0 && regenUnmatched.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
       failed += 1;
       if (res.generic.length) console.log('  generic:', res.generic);
       if (missing.length) console.log('  missing:', missing);
+      if (regenMissing.length) console.log('  regen missing:', regenMissing);
+      if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
     }

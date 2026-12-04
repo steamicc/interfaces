@@ -204,14 +204,18 @@ function cleanupSteamiBoilerplate(p2b) {
 	for (const block of ws.getAllBlocks(false)) {
 		if (block.type !== 'untranslatable_block' || toRemove.includes(block)) continue;
 		const code = (block.getFieldValue('CODE') || '').trim();
-		if (code === 'import steami' && state.consumedSteamiModule && remainingClasses.size === 0) {
+		if (code === 'import steami' && state.consumedSteamiModule && remainingClasses.size === 0
+			&& !otherRawReferences('steami')) {
 			toRemove.push(block);
 			continue;
 		}
 		const fsMatch = code.match(fromSteamiRe);
 		if (fsMatch && state.consumedSteamiModule) {
 			const names = fsMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
-			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n))) {
+			// Keep the import when a name is still referenced by raw/generic
+			// blocks (e.g. a static Steami.last_error() call), not only when an
+			// init assignment remains.
+			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherRawReferences(n))) {
 				toRemove.push(block);
 				continue;
 			}
