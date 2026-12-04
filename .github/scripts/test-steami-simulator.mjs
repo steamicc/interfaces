@@ -299,6 +299,32 @@ async function testScreenImport(revision, result) {
   }
 }
 
+async function testBleImport(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // stm32_ble_uart must load even when the program has not imported
+    // bluetooth itself: the module's fallback import must not break on a
+    // Skulpt Suspension.
+    await startProgram(browser, revision, "from stm32_ble_uart import UART_BLE\nprint('ble ok')\n");
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('UART_BLE import prints ble ok', async () => {
+      const text = await consoleText();
+      if (/TypeError|Traceback|is not a function|undefined/i.test(text)) {
+        throw new Error('UART_BLE import failed: ' + text.slice(0, 200));
+      }
+      return text.includes('ble ok');
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-ble-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+    result.error = error.message + ' | console: ' + String(text).slice(0, 200);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -473,6 +499,11 @@ if (options.wiki) {
     results.push(screenResult);
     await testScreenImport(revision, screenResult);
     screenResult.status = screenResult.error ? 'erreur' : 'verifie';
+    const bleResult = {scenario: 'Import stm32_ble_uart.UART_BLE sans import bluetooth', revision, captures: []};
+    console.log(revision + ' · ' + bleResult.scenario);
+    results.push(bleResult);
+    await testBleImport(revision, bleResult);
+    bleResult.status = bleResult.error ? 'erreur' : 'verifie';
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
