@@ -8198,6 +8198,7 @@
         "disconnected": "La carte STeaMi a été déconnectée pendant l'installation. Rebranchez-la puis réessayez.",
         "webusbUnavailable": "WebUSB n'est pas disponible dans ce navigateur. Téléchargez le firmware et glissez-le sur le lecteur STEAMI.",
         "fetchFailed": "Impossible de télécharger le fichier firmware MicroPython. Vérifiez votre connexion Internet.",
+        "notSteami": "Le périphérique USB sélectionné n'est pas une carte STeaMi. Dans la liste, choisissez le périphérique nommé « STeaMi » (le micro:bit partage le même identifiant USB).",
         "generic": "Échec de l'installation du firmware MicroPython. Appuyez sur Reset (ou débranchez/rebranchez la carte) puis réessayez."
       }
     }

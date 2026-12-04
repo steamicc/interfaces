@@ -11,6 +11,20 @@
 (function (root) {
 	const STEAMI_USB_VENDOR_ID = 0x0d28;
 	const STEAMI_USB_PRODUCT_ID = 0x0204;
+	// DAPLink's CMSIS-DAP VID/PID are shared with the micro:bit; the USB product
+	// string is what tells the boards apart. STeaMi's DAPLink firmware sets
+	// CMSIS_DAP_PRODUCT_NAME to "STeaMi" (DAPLink source/board/steami/steami32.c).
+	const STEAMI_USB_PRODUCT_NAME_RE = /steami/i;
+
+	function isSteamiDeviceName(productName) {
+		return typeof productName === 'string' && STEAMI_USB_PRODUCT_NAME_RE.test(productName);
+	}
+
+	function notSteamiError() {
+		const err = new Error('The selected USB device is not a STeaMi board.');
+		err.code = 'NOT_STEAMI_DEVICE';
+		return err;
+	}
 
 	// DAP_Info (0x00), info id 0x04 (CMSIS-DAP protocol version).
 	const DAP_INFO_VERSION = [0x00, 0x04];
@@ -229,6 +243,7 @@
 				const existing = (await usbApi.getDevices()) || [];
 				const matching = existing.filter(
 					(d) => d && d.vendorId === STEAMI_USB_VENDOR_ID && (!d.productId || d.productId === STEAMI_USB_PRODUCT_ID)
+						&& isSteamiDeviceName(d.productName)
 				);
 				if (matching.length === 1) {
 					return matching[0];
@@ -237,9 +252,16 @@
 				// Fall back to explicit user picker below.
 			}
 		}
-		return usbApi.requestDevice({
+		const device = await usbApi.requestDevice({
 			filters: [{ vendorId: STEAMI_USB_VENDOR_ID, productId: STEAMI_USB_PRODUCT_ID }]
 		});
+		// The picker filter also matches micro:bit (same VID/PID): refuse a
+		// positively identified other board. An absent product name cannot be
+		// checked either way, so it is allowed through.
+		if (device && device.productName && !isSteamiDeviceName(device.productName)) {
+			throw notSteamiError();
+		}
+		return device;
 	}
 
 	/**
@@ -274,6 +296,11 @@
 	 * @param {{ onProgress?: function, dapjs?: object, resyncOptions?: object }} [options]
 	 */
 	async function flashDevice(device, firmwareData, { onProgress, dapjs, resyncOptions } = {}) {
+		// Defense in depth: never flash a positively identified other board,
+		// whatever path selected the device.
+		if (device && device.productName && !isSteamiDeviceName(device.productName)) {
+			throw notSteamiError();
+		}
 		const dapLib = dapjs || (typeof DAPjs !== 'undefined' ? DAPjs : null);
 		if (!dapLib) {
 			const err = new Error('DAP.js library is not loaded.');
@@ -316,6 +343,7 @@
 	 * @returns {'noDevice'|'accessDenied'|'claimed'|'disconnected'|'webusbUnavailable'|'fetchFailed'|'generic'}
 	 */
 	function classifyFlashError(error) {
+		if (error && error.code === 'NOT_STEAMI_DEVICE') return 'notSteami';
 		if (error && error.code === 'WEBUSB_UNAVAILABLE') return 'webusbUnavailable';
 		if (error && error.code === 'FIRMWARE_FETCH_FAILED') return 'fetchFailed';
 		const msg = String(error && error.message ? error.message : error || '');

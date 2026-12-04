@@ -8198,6 +8198,7 @@
         "disconnected": "The STeaMi board was disconnected during installation. Reconnect it and try again.",
         "webusbUnavailable": "WebUSB is not available in this browser. Download the firmware manually and copy it to the STEAMI drive.",
         "fetchFailed": "Could not download the MicroPython firmware file. Check your Internet connection.",
+        "notSteami": "Il dispositivo USB selezionato non è una scheda STeaMi. Nell'elenco scegliere il dispositivo denominato «STeaMi» (micro:bit condivide lo stesso identificatore USB).",
         "generic": "Failed to install the MicroPython firmware. Press Reset (or unplug and replug the board) and try again."
       }
     }
