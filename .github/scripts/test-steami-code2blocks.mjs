@@ -307,6 +307,19 @@ s.arc(120, 120, 50, 0, 90, s.RED, 3)
     regenMustMatch: ['width=\\w+\\.u\\(1\\)'],
     regenMustInclude: ['s.RED'],
   },
+  {
+    // Multi-line subtitle: the regenerated string literal must contain an
+    // escaped newline (\n) so the generator's .split("\n") yields two lines,
+    // not a literal backslash-n displayed on screen.
+    name: 'subtitle-multiline',
+    code: `from steami import Screen
+
+s = Screen()
+s.subtitle("ligne1", "ligne2")
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ['str(\'\'\'ligne1\nligne2\'\'\').split("\\n")'],
+  },
 ];
 
 const tab = await openTab();

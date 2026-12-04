@@ -274,7 +274,12 @@ function numNode(n) {
 }
 
 function strNode(s) {
-	return { type: 'string', text: `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`, children: [] };
+	const escaped = String(s)
+		.replace(/\\/g, '\\\\')
+		.replace(/'/g, "\\'")
+		.replace(/\r/g, '\\r')
+		.replace(/\n/g, '\\n');
+	return { type: 'string', text: `'${escaped}'`, children: [] };
 }
 
 function boolNode(value) {
@@ -443,7 +448,12 @@ function unwrapSubtitleText(args) {
 	}
 	const literals = args.map(stringLiteralValue);
 	if (literals.every((v) => v !== null)) {
-		return strNode(literals.join('\\n'));
+		// Keep REAL newlines in the string node: beautifyString only strips
+		// quotes, so the TEXT field carries actual newlines, which the
+		// generator emits with multiline_quote_ and splits back into lines.
+		// (An escaped \n here would be double-escaped by quote_ and displayed
+		// literally on screen.)
+		return { type: 'string', text: `'${literals.join('\n').replace(/\\/g, '\\\\')}'`, children: [] };
 	}
 	return unwrapStr(first);
 }
