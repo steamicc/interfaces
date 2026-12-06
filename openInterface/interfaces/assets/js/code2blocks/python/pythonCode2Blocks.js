@@ -893,6 +893,10 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 */
 	determineAttributeBlockType(node, parent = null) {
+		if (INTERFACE_NAME === 'steami' && utils.prototypeBlocks.steami_attribute) {
+			const steamiAttribute = utils.prototypeBlocks.steami_attribute(node);
+			if (steamiAttribute) return steamiAttribute;
+		}
 		if (utils.prototypeBlocks[node.text]) {
 			return utils.prototypeBlocks[node.text](node, null, null, null, null, null, parent);
 		}
@@ -954,8 +958,9 @@ export default class Python2Blocks {
 		};
 
 		const operatorText = node.children[1].text;
-		const operator = operatorType[operatorText];
-		// operators without block (ex: //, in, is, <<): kept as code
+		// integer quotient: a dedicated STeaMi block (the other interfaces have none)
+		const operator = operatorType[operatorText] || (INTERFACE_NAME === 'steami' && operatorText === '//' ? 'FLOOR_DIVIDE' : undefined);
+		// operators without block (ex: in, is, <<): kept as code
 		if (!operator) return this.untranslatableExpression(node);
 		if (operator === 'ADD') {
 			let stringNodes = utils.checkForStringLiteralOnly(node);
@@ -972,6 +977,17 @@ export default class Python2Blocks {
 		let right = node.children[2];
 		if (right.type === 'parenthesized_expression') {
 			right = utils.checkForNested('parenthesized_expression', checkType, node.children[2]);
+		}
+
+		if (operator === 'FLOOR_DIVIDE') {
+			return {
+				type: 'math_steami_intDivide',
+				fields: {},
+				values: { A: null, B: null },
+				mutations: null,
+				statementsNode: { A: left, B: right },
+				statement: null,
+			};
 		}
 
 		const comparisonOperators = ['EQ', 'NEQ', 'GT', 'LT', 'GTE', 'LTE', 'AND', 'OR'];

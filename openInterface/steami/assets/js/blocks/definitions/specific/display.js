@@ -600,6 +600,114 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "style": "display_blocks",
         "tooltip": "%{BKY_DISPLAY_STEAMI_TEXTHEIGHT_TOOLTIP}"
     },
+    {
+        "type": "display_steami_textWidth",
+        "message0": "%{BKY_DISPLAY_STEAMI_TEXTWIDTH_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEXT"
+            },
+            {
+                "type": "input_value",
+                "name": "SCALE",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number",
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_TEXTWIDTH_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_textPixels",
+        "message0": "%{BKY_DISPLAY_STEAMI_TEXTPIXELS_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEXT"
+            },
+            {
+                "type": "input_value",
+                "name": "X",
+                "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "Y",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null,
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_TEXTPIXELS_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_dimension",
+        "message0": "%{BKY_DISPLAY_STEAMI_DIMENSION_TITLE}",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "PROP",
+                "options": [
+                    ["%{BKY_DISPLAY_STEAMI_DIMENSION_WIDTH}", "width"],
+                    ["%{BKY_DISPLAY_STEAMI_DIMENSION_HEIGHT}", "height"],
+                    ["%{BKY_DISPLAY_STEAMI_DIMENSION_RADIUS}", "radius"],
+                    ["%{BKY_DISPLAY_STEAMI_DIMENSION_MAXCHARS}", "max_chars"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number",
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_DIMENSION_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_center",
+        "message0": "%{BKY_DISPLAY_STEAMI_CENTER_TITLE}",
+        "inputsInline": true,
+        "output": "Array",
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_CENTER_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_toPixels",
+        "message0": "%{BKY_DISPLAY_STEAMI_TOPIXELS_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "VALUE",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number",
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_TOPIXELS_TOOLTIP}"
+    },
+    // Integer quotient (Python `//`), used to centre text: Vittascience has no such operator.
+    {
+        "type": "math_steami_intDivide",
+        "message0": "%{BKY_MATH_STEAMI_INTDIVIDE_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "A",
+                "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "B",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number",
+        "style": "math_blocks",
+        "tooltip": "%{BKY_MATH_STEAMI_INTDIVIDE_TOOLTIP}"
+    },
 
     {
         "type": "display_steami_triangle",

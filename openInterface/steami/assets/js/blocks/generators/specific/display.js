@@ -163,6 +163,39 @@ Blockly.Python.display_steami_textHeight = function (block) {
     return steamiReading("Screen", scale ? `text_height(${scale})` : "text_height()");
 };
 
+Blockly.Python.display_steami_textWidth = function (block) {
+    const text = steamiValue(block, "TEXT", "''");
+    const scale = steamiValue(block, "SCALE", "");
+    return steamiReading("Screen", scale ? `text_width(${text}, ${scale})` : `text_width(${text})`);
+};
+
+Blockly.Python.display_steami_textPixels = function (block) {
+    // Real pixels: unlike display_steami_addOledText, no u() scaling and no show().
+    const screen = steamiInstance("Screen");
+    const text = steamiValue(block, "TEXT", "''");
+    const x = steamiValue(block, "X", "0");
+    const y = steamiValue(block, "Y", "0");
+    return `${screen}.text(str(${text}), at=(${x}, ${y}))` + NEWLINE;
+};
+
+Blockly.Python.display_steami_dimension = function (block) {
+    const prop = block.getFieldValue("PROP");
+    return steamiReading("Screen", ["width", "height", "radius", "max_chars"].includes(prop) ? prop : "width");
+};
+
+Blockly.Python.display_steami_center = () => steamiReading("Screen", "center");
+
+Blockly.Python.display_steami_toPixels = function (block) {
+    return steamiReading("Screen", `u(${steamiValue(block, "VALUE", "0")})`);
+};
+
+Blockly.Python.math_steami_intDivide = function (block) {
+    const order = Blockly.Python.ORDER_MULTIPLICATIVE;
+    const a = Blockly.Python.valueToCode(block, "A", order) || "0";
+    const b = Blockly.Python.valueToCode(block, "B", order) || "1";
+    return [`${a} // ${b}`, order];
+};
+
 Blockly.Python.display_steami_triangle = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "X0", "Y0", "X1", "Y1", "X2", "Y2");

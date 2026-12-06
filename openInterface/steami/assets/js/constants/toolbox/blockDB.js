@@ -45,6 +45,10 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_steami_usb_write": this.Set.text("TEXT"),
             "io_steami_tone": this.Set.number("FREQ", 440) + this.Set.number("DURATION", 250),
             "display_steami_addOledText": this.Set.number("X") + this.Set.number("Y") + this.Set.text("TEXT"),
+            "display_steami_textPixels": this.Set.number("X") + this.Set.number("Y") + this.Set.text("TEXT"),
+            "display_steami_toPixels": this.Set.number("VALUE", 64),
+            "display_steami_textWidth": this.Set.text("TEXT"),
+            "math_steami_intDivide": this.Set.number("A", 64) + this.Set.number("B", 2),
             "display_steami_setOledPixel": this.Set.number("X") + this.Set.number("Y") + this.Set.state(),
             "display_steami_drawOledLine": this.Set.number("XA") + this.Set.number("YA", 32) + this.Set.number("XB", 127) + this.Set.number("YB", 32),
             // display - LCD

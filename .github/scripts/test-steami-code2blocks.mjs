@@ -895,6 +895,111 @@ while True:
     expectTypes: ['display_steami_subtitle'],
     regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
   },
+  {
+    name: 'screen-geometry-centered-text-explicit-calls',
+    code: `from steami import Screen, Temperature
+from time import sleep
+
+screen = Screen()
+temperature = Temperature()
+cx, cy = screen.center
+h = screen.text_height()
+
+while True:
+    t = round(temperature.read(), 1)
+    screen.clear()
+    screen.text("Température", at=(cx - screen.text_width("Température") // 2, cy - h))
+    screen.text(str(t) + " °C", at=(cx - screen.text_width(str(t) + " °C") // 2, cy))
+    screen.show()
+    sleep(1)
+`,
+    expectTypes: ['variables_set_tuple', 'display_steami_center', 'display_steami_textHeight',
+      'display_steami_textWidth', 'math_steami_intDivide', 'display_steami_textPixels'],
+    regenMustInclude: [
+      'steami_screen.center',
+      'h = steami_screen.text_height()',
+      "steami_screen.text(str('Température'), at=(cx - steami_screen.text_width('Température') // 2, cy - h))",
+      '// 2, cy))',
+      'steami_screen.show()',
+    ],
+  },
+  {
+    name: 'screen-geometry-centered-text-for-loop-stays-raw',
+    code: `from steami import Screen, Temperature
+from time import sleep
+
+screen = Screen()
+temperature = Temperature()
+cx, cy = screen.center
+h = screen.text_height()
+
+while True:
+    t = round(temperature.read(), 1)
+    screen.clear()
+    for texte, y in (("Température", cy - h), (str(t) + " °C", cy)):
+        screen.text(texte, at=(cx - screen.text_width(texte) // 2, y))
+    screen.show()
+    sleep(1)
+`,
+    expectTypes: ['variables_set_tuple', 'display_steami_center', 'display_steami_textHeight', 'untranslatable_block'],
+    allowGeneric: true,
+    regenMustInclude: [
+      'for texte, y in (("Température", cy - h), (str(t) + " °C", cy)):',
+      'screen.text(texte, at=(cx - screen.text_width(texte) // 2, y))',
+    ],
+  },
+  {
+    name: 'screen-dimensions-u-and-integer-quotient',
+    code: `from steami import Screen
+
+screen = Screen()
+w = screen.width
+hh = screen.height
+r = screen.radius
+n = screen.max_chars
+m = screen.u(10)
+q = 15 * hh // 2
+screen.text("ok", at=(screen.u(8), screen.u(16)))
+screen.text("px", at=(w // 2, r), scale=2)
+`,
+    expectTypes: ['display_steami_dimension', 'display_steami_toPixels', 'math_steami_intDivide',
+      'display_steami_addOledText'],
+    allowGeneric: true,
+    regenMustInclude: [
+      'w = steami_screen.width', 'hh = steami_screen.height', 'r = steami_screen.radius',
+      'n = steami_screen.max_chars', 'm = steami_screen.u(10)', 'q = (15 * hh) // 2',
+      'screen.text("px", at=(w // 2, r), scale=2)',
+    ],
+  },
+  {
+    name: 'screen-text-width-scale-and-bad-args',
+    code: `from steami import Screen
+
+screen = Screen()
+a = screen.text_width("abc")
+b = screen.text_width("abc", 2)
+c = screen.text_width("abc", scale=3)
+d = screen.text_width("abc", 1, 2)
+`,
+    expectTypes: ['display_steami_textWidth'],
+    allowGeneric: true,
+    regenMustInclude: [
+      "a = steami_screen.text_width('abc')",
+      "b = steami_screen.text_width('abc', 2)",
+      "c = steami_screen.text_width('abc', 3)",
+      "screen.text_width('abc', 1, 2)",
+    ],
+  },
+  {
+    name: 'integer-quotient-outside-screen-and-true-division',
+    code: `a = 7
+b = a // 2
+c = a / 2
+d = (a + 1) // (a - 1)
+`,
+    expectTypes: ['math_steami_intDivide', 'math_arithmetic'],
+    regenMustInclude: ['b = a // 2', 'c = a / 2', 'd = (a + 1) // (a - 1)'],
+  },
 ];
 
 const tab = await openTab();
