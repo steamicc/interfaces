@@ -82,6 +82,11 @@ const state = `(() => {
     readOnly: editor.getReadOnly(),
     blocksWidth: document.querySelector('.ide-block')?.getBoundingClientRect().width ?? null,
     blocks: Main.getWorkSpace().getAllBlocks(false).map((block) => block.type),
+    overlaps: (() => {
+      const boxes = Main.getWorkSpace().getTopBlocks(true).map((block) => block.getBoundingRectangle());
+      return boxes.some((a, i) => boxes.slice(i + 1).some((b) =>
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    })(),
   });
 })()`;
 
@@ -140,6 +145,7 @@ const long = await open('code=' + Buffer.from(longProgram, 'utf8').toString('bas
 if (long.codingMode !== 'mixed' || long.editor !== longProgram || long.text !== longProgram) {
   failures.push('long program not shown in mixed mode: ' + JSON.stringify({mode: long.codingMode, editor: long.editor.slice(0, 60)}));
 }
+if (long.overlaps) failures.push('top blocks of the long program overlap');
 if (!long.blocks.includes('untranslatable_block') || long.blocks.length < 10) {
   failures.push('long program not translated into blocks: ' + long.blocks.join(', '));
 }

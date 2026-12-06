@@ -35,7 +35,7 @@
     // blocks) and stays in the editor. Above 400 characters the interface defers the
     // translation (Python2Blocks.prepareInjection) after switchMixedMode has shown the
     // previous generated code: wait until the translation has replaced the generated
-    // code, then refresh the editor and show the first block.
+    // code, then refresh the editor, arrange the blocks and show the first one.
     const INJECTION_TIMEOUT_MS = 10000;
     const openInMixedMode = async () => {
         const codeManager = CodeManager.getSharedInstance();
@@ -51,7 +51,11 @@
             return;
         }
         Main.updateCodeEditor();
-        const workspace = Main.getWorkSpace(), first = workspace.getTopBlocks(true)[0];
+        const workspace = Main.getWorkSpace();
+        // the translated forever block keeps the place of the default one and overlaps
+        // a longer on_start: arrange the top blocks in a column (Blockly "clean up")
+        workspace.cleanUp();
+        const first = workspace.getTopBlocks(true)[0];
         if (first) workspace.scrollBoundsIntoView?.(first.getBoundingRectangleWithoutChildren?.() || first.getBoundingRectangle());
     };
     const importWhenStable = () => {
