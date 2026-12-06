@@ -505,13 +505,14 @@ async function testWikiExample(example, result, filename) {
   }
 }
 
+// Chrome may take more than 12 s to start on a busy runner (run 47657293976)
 await until('Chrome DevTools', async () => {
   try {
     return (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)})).ok;
   } catch {
     return false;
   }
-});
+}, 60000);
 
 function exampleKey(revision, page, line, source) {
   return JSON.stringify([revision, page, line, source]);

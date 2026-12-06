@@ -66,7 +66,7 @@ async function until(description, predicate, timeout = 60000) {
 
 // Chrome may still be starting
 await until('Chrome DevTools', async () =>
-  (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(2000)})).ok, 15000);
+  (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(2000)})).ok, 60000);
 
 // Interface loaded: loader removed and editor created (the program, if any, is
 // imported just after).
