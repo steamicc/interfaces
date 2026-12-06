@@ -74,6 +74,30 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'calibrate-seconds-statement-converts-to-block',
+    code: `from steami import Compass, Magnetometer
+boussole = Compass()
+champ = Magnetometer()
+boussole.calibrate(12)
+champ.calibrate(8, save=True)
+`,
+    expectTypes: ['sensors_steami_calibrateDuration'],
+    forbiddenTypes: ['sensors_steami_compassCalibrate', 'sensors_steami_magnetometerCalibrate'],
+    regenMustInclude: ['steami_compass.calibrate(12)', 'steami_magnetometer.calibrate(8, save=True)'],
+  },
+  {
+    name: 'calibrate-invalid-kwargs-stays-raw',
+    code: `from steami import Compass
+boussole = Compass()
+boussole.calibrate(12, flag)
+boussole.calibrate(12, extra=1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_calibrateDuration', 'sensors_steami_compassCalibrate'],
+    regenMustInclude: ['boussole.calibrate(12, flag)', 'boussole.calibrate(12, extra=1)'],
+  },
+  {
     name: 'with-open-file-write-converts-to-block',
     code: `with open('/flash/mesures.csv', 'a') as fichier:
     for seconde in range(10):

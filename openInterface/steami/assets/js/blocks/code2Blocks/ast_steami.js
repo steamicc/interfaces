@@ -161,10 +161,6 @@ function isSupportedThreeAxisMethodCall(clsName, callNode, parentNode, declaredN
 		if (args.some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return false;
 		const { positional, kwargs } = splitArgs(args);
 		const kwKeys = Object.keys(kwargs);
-		if (parentNode?.type === 'expression_statement') {
-			if (positional.length > 0 || kwKeys.some((k) => k !== 'save')) return false;
-			return !kwargs.save || boolLiteralValue(kwargs.save) !== null;
-		}
 		if (positional.length > 2 || kwKeys.some((k) => k !== 'seconds' && k !== 'save')) return false;
 		if (positional.length >= 1 && kwargs.seconds) return false;
 		if (positional.length >= 2 && kwargs.save) return false;
@@ -1000,21 +996,32 @@ wrapPrototype('is_near', function (type, identifier, values, mutations, statemen
 wrapPrototype('calibrate', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier);
 	if (!info || (info.shortName !== 'Compass' && info.shortName !== 'Magnetometer')) return null;
-	markInstanceUsed(identifier);
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
-	const save = boolLiteralValue(kwargs.save || positional[1], 'False');
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length > 2 || kwKeys.some((k) => k !== 'seconds' && k !== 'save')) return null;
+	if (positional.length >= 1 && kwargs.seconds) return null;
+	if (positional.length >= 2 && kwargs.save) return null;
+	const saveArg = kwargs.save || positional[1];
+	const save = saveArg ? boolLiteralValue(saveArg) : 'False';
+	if (save === null) return null;
 	const isCompass = info.shortName === 'Compass';
+	const explicitSeconds = positional[0] || kwargs.seconds;
+	markInstanceUsed(identifier);
 	if (isStatementContext(parent)) {
-		// The statement block has no SECONDS input: keep an explicit duration
-		// raw rather than silently dropping it.
-		if (positional.length > 0 || kwargs.seconds) return null;
+		if (explicitSeconds) {
+			return makeBlock(
+				'sensors_steami_calibrateDuration',
+				{ SENSOR: info.shortName, SAVE: save },
+				{ SECONDS: explicitSeconds },
+			);
+		}
 		return makeBlock(isCompass ? 'sensors_steami_compassCalibrate' : 'sensors_steami_magnetometerCalibrate', { SAVE: save });
 	}
-	const seconds = positional[0] || kwargs.seconds || numNode(12);
 	return makeBlock(
 		isCompass ? 'sensors_steami_compassCalibrationOk' : 'sensors_steami_magnetometerCalibrationOk',
 		{ SAVE: save },
-		{ SECONDS: seconds },
+		{ SECONDS: explicitSeconds || numNode(12) },
 	);
 });
 

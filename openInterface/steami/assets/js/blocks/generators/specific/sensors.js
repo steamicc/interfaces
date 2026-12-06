@@ -75,6 +75,16 @@ function steamiCalibrationResult(block, name) {
 Blockly.Python.sensors_steami_compassCalibrationOk = (block) => steamiCalibrationResult(block, "Compass");
 Blockly.Python.sensors_steami_magnetometerCalibrationOk = (block) => steamiCalibrationResult(block, "Magnetometer");
 
+const STEAMI_CALIBRATE_SENSORS = new Set(["Compass", "Magnetometer"]);
+
+Blockly.Python.sensors_steami_calibrateDuration = function (block) {
+    const sensor = block.getFieldValue("SENSOR");
+    const name = STEAMI_CALIBRATE_SENSORS.has(sensor) ? sensor : "Compass";
+    const seconds = steamiValue(block, "SECONDS", "12");
+    const save = block.getFieldValue("SAVE") === "True";
+    return steamiInstance(name) + (save ? `.calibrate(${seconds}, save=True)` : `.calibrate(${seconds})`) + NEWLINE;
+};
+
 /** Initialize an external Grove sensor on the edge/STEMMA/Qwiic I2C bus. */
 function steamiGroveI2cSensor(name, module, importStatement, constructor, extraArgs = '') {
     Blockly.Python.addImport('machine', IMPORT_MACHINE);

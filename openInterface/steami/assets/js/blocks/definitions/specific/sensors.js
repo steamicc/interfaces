@@ -444,6 +444,38 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "previousStatement": null,
         "nextStatement": null
     },
+    {
+        "type": "sensors_steami_calibrateDuration",
+        "message0": "%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "SENSOR",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_COMPASS}", "Compass"],
+                    ["%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_MAGNETOMETER}", "Magnetometer"]
+                ]
+            },
+            {
+                "type": "input_value",
+                "name": "SECONDS",
+                "check": "Number"
+            },
+            {
+                "type": "field_dropdown",
+                "name": "SAVE",
+                "options": [
+                    ["%{BKY_STEAMI_CALIBRATION_TEMPORARY}", "False"],
+                    ["%{BKY_STEAMI_CALIBRATION_PERSIST}", "True"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
 
     {
         "type": "sensors_steami_compassCalibrationOk",
