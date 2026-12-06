@@ -1406,8 +1406,12 @@ try {
       try {
         Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
         const codeBlock = Blockly.Python.workspaceToCode(ws);
-        const normA = codeBlock.replace(/\\s+/g, '');
-        const normB = codeText.replace(/\\s+/g, '');
+        // Line-based comparison: whitespace inside string literals matters (a
+        // fully whitespace-insensitive check hid indentation leaking into a
+        // triple-quoted subtitle). Trailing spaces and blank lines are ignored.
+        const norm = (s) => s.split('\\n').map((l) => l.replace(/\\s+$/, '')).filter((l) => l !== '').join('\\n');
+        const normA = norm(codeBlock);
+        const normB = norm(codeText);
         const synced = normA === normB;
         let diffHint = null;
         if (!synced) {
