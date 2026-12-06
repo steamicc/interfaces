@@ -212,6 +212,90 @@ def _ensure_str_operand(node: ast.expr) -> ast.expr:
     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[node], keywords=[])
 
 
+def _flatten_str_concat(node: ast.BinOp) -> ast.AST:
+    """`a + (b + c)` string concatenation -> left-associative `str(a) + b + c`.
+
+    code2Blocks only emits text_join_simple when every operand of the chain is
+    a string literal or str(...): a parenthesized sub-concatenation becomes
+    math_arithmetic(ADD) with a text operand. Concatenation is associative, so
+    the operands are collected in order and re-chained from the left.
+    """
+    operands: list[ast.expr] = []
+
+    def collect(part: ast.expr) -> None:
+        if isinstance(part, ast.BinOp) and isinstance(part.op, ast.Add) and _is_str_expr(part):
+            collect(part.left)
+            collect(part.right)
+        else:
+            operands.append(_ensure_str_operand(part))
+
+    collect(node)
+    return _concat_parts(operands)
+
+
+def _error_result(src: Path, out_path: Path | None, message: str) -> dict:
+    """Result entry for a file that could not be converted at all."""
+    return {
+        "input": str(Path(src).resolve()),
+        "output": str(out_path) if out_path else "",
+        "blockCount": 0,
+        "generic": [],
+        "regenError": None,
+        "verify": {"synced": False},
+        "error": message,
+    }
+
+
+def _is_list_value(value: ast.AST) -> bool:
+    """True for `[...]`, `[x] * n` / `n * [x]`, list comprehensions and `list(...)`."""
+    if isinstance(value, (ast.List, ast.ListComp)):
+        return True
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mult):
+        return isinstance(value.left, ast.List) or isinstance(value.right, ast.List)
+    return (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Name)
+        and value.func.id == "list"
+    )
+
+
+def _collect_list_vars(tree: ast.AST) -> set[str]:
+    """Names only ever assigned list values (anywhere in the module)."""
+    list_like: set[str] = set()
+    other: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    (list_like if _is_list_value(node.value) else other).add(target.id)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and isinstance(node.target, ast.Name):
+            if not (isinstance(node, ast.AugAssign) and node.target.id in list_like):
+                other.add(node.target.id)
+        elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(node.target, ast.Name):
+            other.add(node.target.id)
+        elif isinstance(node, ast.arg):
+            other.add(node.arg)
+    return list_like - other
+
+
+def _strip_string_statements(tree: ast.AST) -> None:
+    """Remove bare string statements (docstrings) from every statement body."""
+    for parent in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            stmts = getattr(parent, field, None)
+            if not isinstance(stmts, list) or not stmts or not isinstance(stmts[0], ast.stmt):
+                continue
+            kept = [
+                s for s in stmts
+                if not (isinstance(s, ast.Expr) and _is_str_const(s.value))
+            ]
+            if len(kept) != len(stmts):
+                # A block that held only a docstring still needs a statement.
+                if not kept and field == "body" and not isinstance(parent, ast.Module):
+                    kept = [ast.Pass()]
+                setattr(parent, field, kept)
+
+
 def _is_num_const(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         return True
@@ -317,12 +401,15 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.uses_utime = False
         self.uses_math = False
         self.uses_repeat_text = False
+        self.uses_count_in_list = False
+        self.list_vars: set[str] = set()
         self.description = ""
         self._module_names: set[str] = set()
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
         self._module_names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        self.list_vars = _collect_list_vars(tree)
 
         # Extract module docstring as project description.
         if (
@@ -333,6 +420,11 @@ class SteamiNormalizer(ast.NodeTransformer):
             doc = tree.body[0].value.value.strip()
             self.description = doc.splitlines()[0].strip() if doc else ""
             tree.body = tree.body[1:]
+
+        # Drop the other bare string statements (function/class docstrings,
+        # string "comments"): Blockly cannot represent them, and their triple
+        # quotes would end the project header early.
+        _strip_string_statements(tree)
 
         # First pass: collect STeaMi instance variables and small constant tuple tables.
         for stmt in tree.body:
@@ -450,20 +542,33 @@ class SteamiNormalizer(ast.NodeTransformer):
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="math", asname=None)]))
         if self.uses_utime and not has_utime_import:
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="utime", asname=None)]))
+        helpers = []
         if self.uses_repeat_text:
-            helper_ast = ast.parse(
+            helpers.append(
                 "def repeat_text(ch, count):\n"
                 "    out = ''\n"
                 "    for i in range(count):\n"
                 "        out = out + ch\n"
                 "    return out\n"
-            ).body[0]
-            insert_at = 0
-            while insert_at < len(cleaned_body) and isinstance(
-                cleaned_body[insert_at], (ast.Import, ast.ImportFrom)
-            ):
-                insert_at += 1
-            cleaned_body.insert(insert_at, helper_ast)
+            )
+        if self.uses_count_in_list:
+            # Distinctive local names: Blockly procedures declare the
+            # workspace variables they use as `global`.
+            helpers.append(
+                "def count_in_list(items, value):\n"
+                "    count_in_list_total = 0\n"
+                "    for count_in_list_item in items:\n"
+                "        if count_in_list_item == value:\n"
+                "            count_in_list_total = count_in_list_total + 1\n"
+                "    return count_in_list_total\n"
+            )
+        insert_at = 0
+        while insert_at < len(cleaned_body) and isinstance(
+            cleaned_body[insert_at], (ast.Import, ast.ImportFrom)
+        ):
+            insert_at += 1
+        for helper in reversed(helpers):
+            cleaned_body.insert(insert_at, ast.parse(helper).body[0])
         tree.body = cleaned_body
 
         _deduplicate_case_insensitive_vars(tree)
@@ -680,10 +785,12 @@ class SteamiNormalizer(ast.NodeTransformer):
         ):
             return ast.Assign(
                 targets=[ast.Name(id=node.target.id, ctx=ast.Store())],
-                value=ast.BinOp(
-                    left=_ensure_str_operand(ast.Name(id=node.target.id, ctx=ast.Load())),
-                    op=ast.Add(),
-                    right=_ensure_str_operand(node.value),
+                value=_flatten_str_concat(
+                    ast.BinOp(
+                        left=ast.Name(id=node.target.id, ctx=ast.Load()),
+                        op=ast.Add(),
+                        right=node.value,
+                    )
                 ),
             )
         return node
@@ -708,9 +815,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         # String concatenation with a variable (`label + ":"`) -> `str(label) + ":"`
         # so code2Blocks emits text_join_simple instead of math_arithmetic(ADD).
         if isinstance(node.op, ast.Add) and (_is_str_expr(node.left) or _is_str_expr(node.right)):
-            node.left = _ensure_str_operand(node.left)
-            node.right = _ensure_str_operand(node.right)
-            return node
+            return _flatten_str_concat(node)
         # Floor division `a // b` -> `math.floor(a / b)` (native Blockly math_round ROUNDDOWN)
         if isinstance(node.op, ast.FloorDiv):
             self.uses_math = True
@@ -937,6 +1042,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         return _concat_parts(parts)
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
+        # `items.count(v)` on a known list -> `count_in_list(items, v)`: code2Blocks
+        # maps every `.count()` to text_count (count in a text), which fails on lists.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr == "count"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.list_vars
+            and len(node.args) == 1
+            and not node.keywords
+        ):
+            self.uses_count_in_list = True
+            return ast.Call(
+                func=ast.Name(id="count_in_list", ctx=ast.Load()),
+                args=[ast.Name(id=node.func.value.id, ctx=ast.Load()), self.visit(node.args[0])],
+                keywords=[],
+            )
         # Preserve tuple literals inside `screen.text(..., at=(x, y))` and `screen.clear((r, g, b))`
         # before generic_visit converts other tuples to lists, and drop color kwargs on Screen blocks.
         if (
@@ -1293,6 +1414,8 @@ try {
 
   const results = [];
   for (const job of jobs) {
+   // One failing job must not abort the batch (results are printed at the end).
+   try {
     const conv = await evalJs(`(() => {
       const p2b = window.Python2Blocks;
       const ws = Blockly.getMainWorkspace();
@@ -1440,6 +1563,17 @@ try {
       regenError: conv.regenError,
       verify,
     });
+   } catch (e) {
+    results.push({
+      input: job.inputPath,
+      output: '',
+      blockCount: 0,
+      generic: [],
+      regenError: null,
+      verify: {synced: false},
+      error: 'conversion failed: ' + String(e && e.message || e),
+    });
+   }
   }
   console.log(JSON.stringify(results, null, 2));
 } finally {
@@ -1465,10 +1599,17 @@ def convert_files(
         raise ValueError("Use --out-dir (not -o) when converting multiple files.")
 
     jobs = []
+    # One unreadable or unparsable file must not cost the whole batch: it gets
+    # an error result and the other files are still converted.
+    failures: list[dict] = []
     for src in inputs:
-        raw = src.read_text(encoding="utf-8")
-        normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics)
-        normalized = normalizer.normalize(raw)
+        try:
+            raw = src.read_text(encoding="utf-8")
+            normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics)
+            normalized = normalizer.normalize(raw)
+        except (OSError, SyntaxError, ValueError, RecursionError) as exc:
+            failures.append(_error_result(src, None, f"normalization failed: {type(exc).__name__}: {exc}"))
+            continue
         if dump_normalized:
             print(f"=== Normalized: {src.name} ===\n{normalized}", file=sys.stderr)
         if output is not None:
@@ -1490,6 +1631,9 @@ def convert_files(
                 "normalizedCode": normalized,
             }
         )
+
+    if not jobs:
+        return failures
 
     chrome_bin = find_chrome()
     http_port = find_free_port()
@@ -1552,7 +1696,9 @@ def convert_files(
                 sys.stderr.write(proc.stderr)
                 sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
                 raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
-            return json.loads(proc.stdout)
+            order = {str(Path(p).resolve()): i for i, p in enumerate(inputs)}
+            results = failures + json.loads(proc.stdout)
+            return sorted(results, key=lambda r: order.get(r["input"], len(order)))
         finally:
             chrome_proc.terminate()
             http_proc.terminate()
@@ -1621,7 +1767,12 @@ def main() -> int:
     )
 
     any_generic = False
+    any_failure = False
     for r in results:
+        if r.get("error"):
+            any_failure = True
+            print(f"[ERROR] {Path(r['input']).name}: {r['error']}")
+            continue
         has_error = bool(r.get("regenError") or r["verify"].get("error"))
         status = "OK" if not r["generic"] and not has_error and r["verify"]["synced"] else "WARN"
         if r["generic"] or has_error or not r["verify"]["synced"]:
@@ -1639,7 +1790,9 @@ def main() -> int:
         if r["verify"].get("diffHint"):
             print(f"    ! sync diff: {r['verify']['diffHint']}")
 
-    return 1 if (args.strict and any_generic) else 0
+    # A file that could not be converted at all always fails the run;
+    # generic blocks or unsynced code only with --strict.
+    return 1 if any_failure or (args.strict and any_generic) else 0
 
 
 if __name__ == "__main__":

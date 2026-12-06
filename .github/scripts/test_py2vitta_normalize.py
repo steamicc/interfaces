@@ -76,6 +76,76 @@ class PercentFormatTests(unittest.TestCase):
         self.assertIn("x % 3", out)
 
 
+class StringConcatTests(unittest.TestCase):
+    # code2blocks recognizes a concatenation only when every operand is a
+    # string literal or str(...): a parenthesized sub-concatenation on the
+    # right becomes math_arithmetic(ADD) with a text operand.
+    def test_augassign_format_is_flattened(self):
+        src = 'line = "a"\nname = "b"\nr = 3\nline += "{}={}dBm".format(name, r)\n'
+        out = normalize(src)
+        self.assertIn("line = str(line) + str(name) + '=' + str(r) + 'dBm'", out)
+        self.assertNotIn("+ (", out)
+
+    def test_nested_concat_flattened(self):
+        out = normalize('a = "x"\nb = 1\nprint(a + ("=" + str(b)))\n')
+        self.assertIn("str(a) + '=' + str(b)", out)
+
+    def test_numeric_parentheses_untouched(self):
+        out = normalize("a = 1\nb = 2\nc = 3\nprint(a + (b + c))\n")
+        self.assertIn("a + (b + c)", out)
+
+
+class DocstringTests(unittest.TestCase):
+    # A function docstring ends up in the Blockly XML; its triple quotes then
+    # close the project header early (truncated XML on reload).
+    def test_function_docstring_removed(self):
+        src = 'def f():\n    """Doc."""\n    return 1\n'
+        out = normalize(src)
+        self.assertNotIn('"""', out)
+        self.assertNotIn("Doc.", out)
+        self.assertIn("return 1", out)
+
+    def test_docstring_only_function_keeps_pass(self):
+        out = normalize('def f():\n    """Doc."""\n')
+        self.assertIn("pass", out)
+
+    def test_class_and_bare_string_statements_removed(self):
+        src = 'class A:\n    """Doc."""\n    x = 1\n"""Commentaire."""\nprint(1)\n'
+        out = normalize(src)
+        self.assertNotIn("Doc.", out)
+        self.assertNotIn("Commentaire.", out)
+
+    def test_module_docstring_still_used_as_description(self):
+        normalizer = SteamiNormalizer()
+        normalizer.normalize('"""Titre du projet.\n\nDétails."""\nprint(1)\n')
+        self.assertEqual(normalizer.description, "Titre du projet.")
+
+
+class ListCountTests(unittest.TestCase):
+    # code2blocks maps every `.count(...)` to text_count (count in a text):
+    # on a list it fails Blockly's type checks.
+    def test_list_count_uses_helper(self):
+        out = normalize("seen = [False] * 3\nprint(seen.count(True))\n")
+        self.assertIn("count_in_list(seen, True)", out)
+        self.assertIn("def count_in_list(items, value):", out)
+        self.assertNotIn(".count(", out)
+
+    def test_list_literal_and_comprehension(self):
+        out = normalize("a = [1, 2, 1]\nb = [x for x in a]\nprint(a.count(1), b.count(2))\n")
+        self.assertIn("count_in_list(a, 1)", out)
+        self.assertIn("count_in_list(b, 2)", out)
+
+    def test_string_count_untouched(self):
+        out = normalize('s = "banana"\nprint(s.count("a"))\n')
+        self.assertIn("s.count('a')", out)
+        self.assertNotIn("count_in_list", out)
+
+    def test_unknown_receiver_untouched(self):
+        out = normalize("def f(items):\n    return items.count(1)\n")
+        self.assertIn("items.count(1)", out)
+        self.assertNotIn("def count_in_list", out)
+
+
 class ForLoopRewriteTests(unittest.TestCase):
     def test_enumerate_with_deleted_else_statement(self):
         # visit() can return None (deleted diagnostic) or a list (expanded
