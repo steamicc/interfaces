@@ -61,16 +61,6 @@ const TOOLBOX_SCRATCH_CATEGORIES = [
     },
     {
         "kind": "category",
-        "toolboxitemid": "ia",
-        "name": "%{BKY_CATEGORY_VITTAIA}",
-        "style": "ia_category",
-        "cssConfig": {
-            "icon": "icon_blockly fas fa-brain"
-        },
-        "contents": []
-    },
-    {
-        "kind": "category",
         "toolboxitemid": "math",
         "name": "%{BKY_CATEGORY_OPERATORS}",
         "style": "math_category",
@@ -131,28 +121,13 @@ const TOOLBOX_SCRATCH_CATEGORIES = [
     }
 ];
 
-const TOOLBOX_SCRATCH_SUBCATEGORIES = {
-    "ia": [
-        {
-            "kind": "category",
-            "toolboxitemid": "cameras",
-            "name": "%{BKY_SUBCATEGORY_CAMERAS}",
-            "style": "ia_category",
-            "cssConfig": {
-                "icon": "icon_blockly fa-solid fa-camera"
-            },
-            "contents": []
-        }
-    ]
-};
+const TOOLBOX_SCRATCH_SUBCATEGORIES = {};
 
 const TOOLBOX_SCRATCH_CONTENT = {
     "display": [
         {
             "label": "%{BKY_SUBCATEGORY_STEAMI}",
             "blocks": [
-                'display_stm32_controlColorLed',
-                'display_stm32_toggleColorLed',
                 'display_steami_addOledText',
                 'display_steami_setOledPixel',
                 'display_steami_drawOledLine',
@@ -179,90 +154,26 @@ const TOOLBOX_SCRATCH_CONTENT = {
             ]
         },
         {
-            "label": "%{BKY_SUBCATEGORY_DISPLAYS_LED_MATRIX}",
-            "blocks": [
-                'display_led_matrix_DrawBitmap',
-                'display_led_matrix_clear'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_DISPLAYS_RGB_LED_MATRIX}",
-            "blocks": [
-                'display_rgb_led_matrix_DrawBitmap',
-                'display_rgb_led_matrix_stopDisplay'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_DISPLAYS_LCD}",
-            "blocks": [
-                'display_lcdSetText',
-                'display_lcdClear',
-                'display_lcdSetColor',
-                'display_lcdSetColorPalette'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_NEOPIXEL}",
-            "blocks": [
-                'display_defineNeopixel',
-                'display_controlNeopixelLed',
-                'display_controlColorNeopixelLed',
-                'display_neopixel_controlAllLedRGB',
-                'display_neopixel_controlAllLedPalette',
-                'display_rainbowNeopixel'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_DISPLAYS_OLED}",
-            "blocks": [
-                'display_addOledText',
-                'display_setOledPixel',
-                'display_drawOledLine',
-                'display_setOledBackground',
-                'display_clearOledScreen'
-            ]
-        },
-        {
             "label": "%{BKY_SUBCATEGORY_LED}",
             "blocks": [
-                'display_setGroveSocketLed',
-                'display_setLEDintensity',
-                'display_setVariableColorLED',
-                'display_setNumberGrove4Digit',
-                'display_setClockGrove4Digit',
-                'display_setLevelLedBar',
-                'display_my9221_reverse'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_CHAINABLE_LED_RGB}",
-            "blocks": [
-                'display_defineChainableRGBLed',
-                'display_setColorChainableRGBLed',
-                'display_setPaletteColorChainableRGBLed',
-                'display_setColorAllChainableRGBLed',
-                'display_setPaletteAllChainableRGBLed',
-                'display_resetAllChainableRGBLed'
+                'display_setGroveSocketLed'
             ]
         }
     ],
     "sound": [
+        {
+            "label": "%{BKY_SUBCATEGORY_STEAMI}",
+            "blocks": [
+                'io_steami_tone',
+                'io_steami_noTone'
+            ]
+        },
         {
             "label": "%{BKY_SUBCATEGORY_COMPUTER}",
             "blocks": [
                 'communication_playComputerMusic',
                 'communication_playComputerFrequency',
                 'communication_stopComputerMusic',
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_EXTERNAL_INPUTS}",
-            "blocks": [
-                'actuators_playMusicGroveBuzzer',
-                'actuators_music_playNotes',
-                'actuators_music_note',
-                'actuators_music_playFrequency',
-                'actuators_music_stop',
             ]
         }
     ],
@@ -313,41 +224,10 @@ const TOOLBOX_SCRATCH_CONTENT = {
         {
             "label": "%{BKY_SUBCATEGORY_BLUETOOTH_BLE}",
             "blocks": [
-                // 'communication_ble_STSensorApp_send',
                 'communication_BLE_SendData',
-                'communication_BLE_ReadData',
-                // 'communication_FizziqBT'
+                'communication_BLE_ReadData'
             ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_GPS}",
-            "blocks": [
-                'communication_gps_getNMEA',
-                'communication_gps_getGGAInformations'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_NFC}",
-            "blocks": [
-                'communication_M24SR64_nfc_readTag',
-                'communication_M24SR64_nfc_writeTag',
-                'communication_M24SR64_nfc_eraseTag'
-            ]
-        },
-        {
-            "label": "%{BKY_SUBCATEGORY_UART}",
-            "blocks": [
-                'communication_uartInit',
-                'communication_uartWrite'
-            ]
-        },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_LORA}",
-        //     "blocks": [
-        //         'communication_loraInit',
-        //         'communication_loraSend',
-        //     ]
-        // }
+        }
     ],
     "sensors": [
         {
@@ -367,8 +247,6 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'io_steami_buttonPressCount',
                 'io_steami_hasFunction',
                 'io_steami_waitForButton',
-                'io_steami_tone',
-                'io_steami_noTone',
                 'io_steami_release',
                 'io_steami_padInput',
                 'io_steami_padOutput',
@@ -404,20 +282,6 @@ const TOOLBOX_SCRATCH_CONTENT = {
             ]
         },
         {
-            "label": "%{BKY_SUBCATEGORY_EXTERNAL_INPUTS}",
-            "blocks": [
-                'io_getGroveButton',
-                'io_getGroveSwitch',
-                'io_getGroveTactile',
-                'io_getGroveRotaryAngle',
-                'io_getGroveSlidePotentiometer',
-                'io_getGroveColoredButton',
-                'io_setGroveColoredButton',
-                "io_getGroveThumbJoystick",
-                "io_getKeypadNumber"
-            ]
-        },
-        {
             "label": "%{BKY_SUBCATEGORY_PINS}",
             "blocks": [
                 'io_digital_signal',
@@ -431,14 +295,25 @@ const TOOLBOX_SCRATCH_CONTENT = {
             ]
         },
         {
+            "label": "%{BKY_SUBCATEGORY_EXTERNAL_INPUTS}",
+            "blocks": [
+                'io_getGroveButton',
+                'io_getGroveSwitch',
+                'io_getGroveTactile',
+                'io_getGroveRotaryAngle',
+                'io_getGroveSlidePotentiometer',
+                'io_getGroveColoredButton',
+                'io_setGroveColoredButton',
+                'io_getGroveThumbJoystick'
+            ]
+        },
+        {
             "label": "%{BKY_SUBCATEGORY_SENSORS_GAS}",
             "blocks": [
                 'sensors_getSgp30Gas',
                 'sensors_getMultichannelGas',
-                'sensors_getO2gas',
                 'sensors_SCD30_readData',
-                "sensors_SCD30_forcedCalibration",
-                'sensors_getAirQualityValue',
+                'sensors_SCD30_forcedCalibration',
                 'sensors_getParticulateMatter'
             ]
         },
@@ -446,14 +321,10 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "label": "%{BKY_SUBCATEGORY_SENSORS_CLIMATE}",
             "blocks": [
                 'sensors_getBmp280Data',
-                'sensors_getGroveMoisture',
-                'sensors_getGroveTemperature',
-                'sensors_getGroveHighTemperature',
-                'sensors_DHT11ReadData',
-                'sensors_DHT22ReadData',
                 'sensors_TH02readData',
                 'sensors_SHT31readData',
-                'sensors_DS18B20_getTemperature',
+                'sensors_getGroveMoisture',
+                'sensors_getGroveTemperature',
                 'sensors_getGroveWaterAmount',
                 'sensors_getRainGauge',
                 'sensors_getAnemometer'
@@ -462,10 +333,10 @@ const TOOLBOX_SCRATCH_CONTENT = {
         {
             "label": "%{BKY_SUBCATEGORY_SENSORS_SOUNDLIGHT}",
             "blocks": [
-                'sensors_getGroveLight',
                 'sensors_getSi1145Light',
-                'sensors_getUVindex',
                 'sensors_colorSensor_getData',
+                'sensors_getGroveLight',
+                'sensors_getUVindex',
                 'sensors_getGroveSound'
             ]
         },
@@ -473,7 +344,6 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "label": "%{BKY_SUBCATEGORY_SENSORS_DISTANCEMOVEMENT}",
             "blocks": [
                 'sensors_VL53L0X_getRangeMillimeters',
-                'sensors_getGroveUltrasonicRanger',
                 'sensors_getGroveLineFinder',
                 'sensors_getGroveMotion',
                 'sensors_getGroveTilt',
@@ -487,76 +357,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "blocks": [
                 'actuators_setServoAngle',
                 'actuators_continuousServo_setSpeed',
-                'actuators_setMotorPower',
-                'actuators_setVibrationMotorState',
                 'actuators_setGroveRelayState'
-            ]
-        },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_DONUTBOT_MOTORS}",
-        //     "blocks": [
-        //         'robots_donutbot_setGo',
-        //         'robots_donutbot_controlMotor',
-        //         'robots_donutbot_turnTo',
-        //         'robots_donutbot_turnToAngle',
-        //         'robots_donutbot_stopMotors',
-        //         'robots_donutbot_releaseMotors',
-        //         'robots_donutbot_moveOneSquareForward',
-        //         'robots_donutbot_moveOneSquareBackward',
-        //         'robots_donutbot_turnLeft',
-        //         'robots_donutbot_turnRight'
-        //     ]
-        // },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_DONUTBOT_SENSORS}",
-        //     "blocks": [
-        //         'robots_donutbot_readDistance',
-        //         'robots_donutbot_getUltrasonicRange',
-        //         'robots_donutbot_lineDetectorFunction',
-        //         'robots_donutbot_lineDetector',
-        //         'robots_donutbot_lineDetectorThreshold',
-        //         'robots_donutbot_colorDetector',
-        //         'robots_donutbot_colorDetector_average',
-        //         'robots_donutbot_colorDetector_name'
-        //     ]
-        // },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_DONUTBOT_LED_RGB}",
-        //     "blocks": [
-        //         'robots_donutbot_neopixel_setPaletteColor',
-        //         'robots_donutbot_neopixel_setColor',
-        //         'robots_donutbot_blinkRobot',
-        //         'robots_donutbot_neopixel_setRainbow'
-        //     ]
-        // },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_DONUTBOT_IO}",
-        //     "blocks": [
-        //         'robots_donutbot_buttons_onPressed'
-        //     ]
-        // },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_DONUTBOT_COMMUNICATION}",
-        //     "blocks": [
-        //         'robots_donutbot_BLE_SendData',
-        //         'robots_donutbot_BLE_ReadData'
-        //     ]
-        // }
-    ],
-    "ia": [
-        {
-            "subCategoryId": 'cameras',
-            "contents": [
-                {
-                    "label": "Wio Lite AI",
-                    "blocks": [
-                        'wio_make_prediction',
-                        'wio_get_class_data',
-                        'wio_get_class_data_by_id',
-                        'wio_get_class_max_id',
-                        'wio_get_status'
-                    ]
-                },
             ]
         }
     ],

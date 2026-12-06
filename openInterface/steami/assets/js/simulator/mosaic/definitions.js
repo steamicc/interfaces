@@ -86,7 +86,8 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/stm32_vl53l0x.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_vl53l0x.js',
     'src/lib/stm32_dht.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_dht.js',
     'src/lib/stm32_sgp30.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_sgp30.js',
-    'src/lib/stm32_scd30.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_scd30.js',
+    'src/lib/_steami_scd30_base.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_scd30.js',
+    'src/lib/stm32_scd30.py': Simulator.PATH_LIB + 'steami/stm32_scd30.py',
     'src/lib/stm32_hm330x.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_hm330x.js',
     'src/lib/stm32_bmp280.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_bmp280.js',
     'src/lib/stm32_gas.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_gas.js',
@@ -509,11 +510,10 @@ Simulator.Mosaic.specific = {
             return (duty / PWM_MAX_DUTY * 100 - 3) * 180 / (12.5 - 3) - 90;
         },
         getServoSpeed(duty) {
-            const GAP = -10;
             if (duty == 0) {
                 return 0;
             }
-            return 100 * ((duty / PWM_MAX_DUTY * 100 - 3) * 2 / (12.5 - 3) - 2 + GAP / 90);
+            return (duty / PWM_MAX_DUTY * 100 - 7.5) * 40;
         }
     },
 
