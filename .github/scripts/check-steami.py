@@ -12,6 +12,7 @@ STEAMI = ROOT / "openInterface/steami"
 ENTRY_POINTS = (ROOT / "steami/index.html", STEAMI / "prodBody.html")
 SHARED_JS = (
     "openInterface/interfaces/assets/js/external/skulpt/skulpt.js",
+    "openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.js",
     "openInterface/interfaces/assets/js/simulator/wiring/WiringSimulator.js",
     "openInterface/interfaces/assets/js/simulator/wiring/shields.js",
     "openInterface/interfaces/assets/js/utils/misc.js",

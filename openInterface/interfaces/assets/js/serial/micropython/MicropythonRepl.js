@@ -196,10 +196,6 @@ class MicropythonRepl {
      * @memberof MicropythonRepl
      */
     async write(cmd) {
-        for (var i = 128; i < 256; i++) {
-            const hex = '\\\\x' + i.toString(16);
-            cmd = cmd.replace(new RegExp(String.fromCharCode(i), 'g'), hex);
-        }
         return await this.serial.write(new TextEncoder('utf-8').encode(cmd));
     };
     /**
@@ -1144,6 +1140,7 @@ def base64_decode(data):
                 this._singleLibContent = '';
             } else {
                 this.internalLibraries[this._currentLibName] = '';
+                this._currentLibBytes = [];
                 InterfaceMonitor.writeConsole("Collecting '" + this._currentLibName + "' : " + (this._currentLibLength / this.BLOCK_BYTE).toFixed(1) + ' KiB', 'neutral');
             }
             return;
@@ -1168,7 +1165,10 @@ def base64_decode(data):
                 this._FSlibrarySingleDownloadResolve = null;
                 this._singleLibContent = '';
                 this._singleLibBytes = [];
+            } else if (this._currentLibName && this._currentLibBytes?.length) {
+                this.internalLibraries[this._currentLibName] = new TextDecoder('utf-8').decode(new Uint8Array(this._currentLibBytes));
             }
+            this._currentLibBytes = [];
             this._currentLibName = null;
             this._currentLibLength = 0;
             this._currentLibRead = 0;
@@ -1209,9 +1209,11 @@ def base64_decode(data):
                 }
                 this._currentLibRead += fullHex.length / 2;
             } else {
-                const content = this._decodeHexChunk(fullHex);
-                this.internalLibraries[this._currentLibName] += content;
-                this._currentLibRead += content.length;
+                this._currentLibBytes = this._currentLibBytes || [];
+                for (let i = 0; i < fullHex.length; i += 2) {
+                    this._currentLibBytes.push(parseInt(fullHex.slice(i, i + 2), 16));
+                }
+                this._currentLibRead += fullHex.length / 2;
             }
 
             this._updateLibProgress();
@@ -1291,7 +1293,6 @@ def base64_decode(data):
             //     return;
             // }
         }
-        response = this._decodeConsoleEscapes(response);
         const stream = this._getStreamStyle(response);
         if (this.isCommand && !this.isPasteMode && !this.isRawOpen && !this.readingStatus.isError) {
             let html = this.ansi_up.ansi_to_html(stream.data);
@@ -1449,7 +1450,7 @@ def base64_decode(data):
      * @memberof MicropythonRepl
      */
     _normalizePythonSource(source) {
-        return this._decodeConsoleEscapes(source)
+        return String(source ?? '')
             .replace(/\r\n?/g, '\n')
             .replace(/^[ \t]+$/gm, '')      // lignes "vides" avec espaces -> vide
             .replace(/[ \t]+$/gm, '')       // espaces en fin de ligne
@@ -1457,7 +1458,7 @@ def base64_decode(data):
             .trim();
     };
     /**
-    * Split large string in chunks.
+    * Split large string in chunks without splitting UTF-16 surrogate pairs.
     * @private
     * @param {string} str
     * @param {int} size
@@ -1465,41 +1466,33 @@ def base64_decode(data):
     * @memberof MicropythonRepl
     */
     _chunk(str, size) {
-        const numChunks = Math.ceil(str.length / size);
-        const chunks = new Array(numChunks);
-        for (var i = 0, o = 0; i < numChunks; ++i, o += size) {
-            chunks[i] = str.substr(o, size);
+        const chunks = [];
+        for (let o = 0; o < str.length;) {
+            let end = Math.min(o + size, str.length);
+            if (end < str.length) {
+                const code = str.charCodeAt(end - 1);
+                if (code >= 0xD800 && code <= 0xDBFF) {
+                    end += 1;
+                }
+            }
+            chunks.push(str.slice(o, end));
+            o = end;
         }
         return chunks;
     };
     /**
-    * Decode hex string in base64 from serial port.
+    * Decode UTF-8 hex string from serial port.
     * @private
-    * @param {string} value (base64)
+    * @param {string} value (hex)
     * @return {string} result
     * @memberof MicropythonRepl
     */
     _decodeHexChunk(value) {
-        let result = '';
-        for (let i = 0; i < value.length; i += 2) {
-            result += String.fromCharCode(parseInt(value.substr(i, 2), 16));
+        const bytes = new Uint8Array(Math.floor(value.length / 2));
+        for (let i = 0; i < bytes.length; i++) {
+            bytes[i] = parseInt(value.substr(i * 2, 2), 16);
         }
-        return result;
-    };
-    /**
-    * Decode encoded characters from serial port.
-    * @private
-    * @param {string} value
-    * @return {string} result
-    * @memberof MicropythonRepl
-    */
-    _decodeConsoleEscapes(value) {
-        if (typeof value !== 'string') {
-            return value;
-        }
-        return value.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) =>
-            String.fromCharCode(parseInt(hex, 16))
-        );
+        return new TextDecoder('utf-8').decode(bytes);
     };
 }
 

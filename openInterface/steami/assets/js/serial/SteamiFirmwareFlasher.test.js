@@ -2,8 +2,11 @@
 'use strict';
 
 const assert = require('assert');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const vm = require('vm');
 
 const flasher = require('./SteamiFirmwareFlasher.js');
 const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
@@ -640,6 +643,107 @@ async function testUsbDeviceSelection() {
 	assert.strictEqual(dapTouched, false);
 }
 
+async function testMicropythonReplUtf8Upload() {
+	const replPath = path.resolve(__dirname, '../../../../interfaces/assets/js/serial/micropython/MicropythonRepl.js');
+	const replSource = fs.readFileSync(replPath, 'utf8');
+	const consoleMessages = [];
+	const sandbox = {
+		console,
+		TextEncoder,
+		TextDecoder,
+		Uint8Array,
+		RegExp,
+		Math,
+		JSON,
+		Date,
+		Promise,
+		setTimeout,
+		clearTimeout,
+		INTERFACE_NAME: 'steami',
+		jsonPath: (k) => k,
+		AnsiUp: class {},
+		InterfaceMonitor: {
+			writeConsole(msg) { consoleMessages.push(msg); },
+			scrollToBottom() {}
+		},
+		document: { querySelector: () => null }
+	};
+	vm.runInNewContext(replSource + '\nthis.MicropythonRepl = MicropythonRepl;', sandbox, { filename: replPath });
+
+	const writtenFrames = [];
+	const fakeSerial = {
+		isConnected: true,
+		isDownloading: false,
+		async write(bytes) {
+			assert.ok(bytes instanceof Uint8Array, 'serial.write must receive a Uint8Array');
+			writtenFrames.push(Buffer.from(bytes));
+		}
+	};
+	const repl = new sandbox.MicropythonRepl(fakeSerial, {
+		boardName: 'STeaMi',
+		writeChunkSize: 0.03125, // 32 UTF-16 code units per chunk to stress chunk boundaries
+		progressBar: null
+	});
+	repl.progressBar = { displayProgressBar() {}, updateProgressBar() {}, hideProgressBar() {} };
+
+	// Include U+0080..U+00FF accents/symbols, raw string, literal \xe9 bytes escape,
+	// BMP non-ASCII, and a 4-byte emoji placed across a 32-unit chunk boundary.
+	const source = [
+		'# Lignes centrées en mémoire (°C, à, è, ç, ù)',
+		'raw = r"é"',
+		'esc = b"\\xe9"',
+		'marks = "— ✓ €"',
+		'pad = "0😀fin"',
+		''
+	].join('\n');
+	assert.strictEqual((source.indexOf('😀') + 1) % 32, 0, 'Test fixture must place a surrogate pair across a chunk boundary');
+
+	const commands = repl._scriptUploaderCommands('show_lines.py', source);
+	for (const cmd of commands) {
+		await repl.write(cmd + repl.END_MPY_CMD);
+	}
+
+	const wireText = Buffer.concat(writtenFrames).toString('utf8');
+	assert.ok(!wireText.includes('centr\\\\xe9es'), 'U+0080..U+00FF must not be escaped as \\\\xNN');
+	assert.ok(wireText.includes('centrées'), 'UTF-8 characters must be transmitted directly');
+
+	// Execute the transmitted commands with Python to verify byte-for-byte UTF-8 output.
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'steami-repl-utf8-'));
+	try {
+		execFileSync('python3', ['-c', wireText.replace(/\r\n/g, '\n')], { cwd: tmpDir });
+		const actual = fs.readFileSync(path.join(tmpDir, 'show_lines.py'));
+		const expected = Buffer.from(source, 'utf8');
+		assert.deepStrictEqual(actual, expected, 'Uploaded file must match source UTF-8 byte for byte');
+	} finally {
+		fs.rmSync(tmpDir, { recursive: true, force: true });
+	}
+
+	// Verify chunked library download decodes multi-byte UTF-8 even when split across chunks.
+	const libSource = '# température : 20 °C — ✓ 😀\n';
+	const libHex = Buffer.from(libSource, 'utf8').toString('hex');
+	// Split right inside the two-byte UTF-8 sequence for 'é' (c3 | a9).
+	const splitAt = libHex.indexOf('c3a9') + 2;
+	repl._manageLibrariesCollector(repl.CMDS.LIB_GETTER_START);
+	repl._manageLibrariesCollector(`${repl.CMDS.LIB_START}helper.py:${libHex.length / 2}`);
+	repl._manageLibrariesCollector(`${repl.CMDS.LIB_CHUNK}${libHex.slice(0, splitAt)}`);
+	repl._manageLibrariesCollector(`${repl.CMDS.LIB_CHUNK}${libHex.slice(splitAt)}`);
+	repl._manageLibrariesCollector(`${repl.CMDS.LIB_END}helper.py`);
+	repl._manageLibrariesCollector(repl.CMDS.LIB_GETTER_END);
+	assert.strictEqual(repl.internalLibraries['helper.py'], libSource);
+
+	// Verify _decodeHexChunk decodes UTF-8 (used by @GlobalVarsHex).
+	assert.strictEqual(
+		repl._decodeHexChunk(Buffer.from('Température — 20 °C 😀', 'utf8').toString('hex')),
+		'Température — 20 °C 😀'
+	);
+
+	// Verify an old corrupted library containing literal \xe9 does NOT match clean UTF-8 source.
+	assert.notStrictEqual(
+		repl._normalizePythonSource('# centr\\xe9es\n'),
+		repl._normalizePythonSource('# centrées\n')
+	);
+}
+
 (async () => {
 	await testParseIntelHex();
 	testVersionAndBannerHelpers();
@@ -647,6 +751,7 @@ async function testUsbDeviceSelection() {
 	await testFlashDevice();
 	await testUsbDeviceSelection();
 	await testConnectionFlows();
+	await testMicropythonReplUtf8Upload();
 	console.log('SteamiFirmwareFlasher & SteamiInterfaceConnection OK');
 })().catch((err) => {
 	console.error(err);
