@@ -21,6 +21,13 @@ Blockly.Python.sensors_steami_batteryCharging = () => steamiReading("Battery", "
 Blockly.Python.sensors_steami_acceleration = (block) => steamiReading("Accelerometer", block.getFieldValue("DATA_TYPE") + "()");
 Blockly.Python.sensors_steami_rotation = (block) => steamiReading("Gyroscope", block.getFieldValue("DATA_TYPE") + "()");
 Blockly.Python.sensors_steami_magneticField = (block) => steamiReading("Magnetometer", block.getFieldValue("DATA_TYPE") + "()");
+
+const STEAMI_AXES_SENSORS = new Set(["Accelerometer", "Gyroscope", "Magnetometer"]);
+
+Blockly.Python.sensors_steami_axes = (block) => {
+    const sensor = block.getFieldValue("SENSOR");
+    return steamiReading(STEAMI_AXES_SENSORS.has(sensor) ? sensor : "Accelerometer", "read()");
+};
 Blockly.Python.sensors_steami_shaken = () => steamiReading("Accelerometer", "is_shaken()");
 Blockly.Python.sensors_steami_compassHeading = () => steamiReading("Compass", "heading()");
 Blockly.Python.sensors_steami_compassDirection = () => steamiReading("Compass", "direction()");

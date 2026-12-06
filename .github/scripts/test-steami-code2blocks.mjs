@@ -74,6 +74,158 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'three-axis-unpacking-accelerometer-magnetometer-gyroscope',
+    code: `from steami import Accelerometer, Magnetometer, Gyroscope
+acc = Accelerometer()
+champ = Magnetometer()
+gyro = Gyroscope()
+while True:
+    ax, ay, az = acc.read()
+    mx, my, mz = champ.read()
+    gx, gy, gz = gyro.read()
+    print(ax, ay, az, mx, my, mz, gx, gy, gz)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['sensors_steami_acceleration', 'sensors_steami_magneticField', 'sensors_steami_rotation'],
+    regenMustInclude: [
+      '(ax,ay,az) = steami_accelerometer.read()',
+      '(mx,my,mz) = steami_magnetometer.read()',
+      '(gx,gy,gz) = steami_gyroscope.read()',
+    ],
+  },
+  {
+    name: 'three-axis-unpacking-parenthesized-and-qualified-steami',
+    code: `import steami
+acc = steami.Accelerometer()
+(x, y, z) = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['sensors_steami_acceleration'],
+    regenMustInclude: ['(x,y,z) = steami_accelerometer.read()'],
+  },
+  {
+    name: 'three-axis-read-to-single-variable',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+vec = acc.read()
+print(vec)
+`,
+    expectTypes: ['variables_set', 'sensors_steami_axes'],
+    forbiddenTypes: ['sensors_steami_acceleration'],
+    regenMustInclude: ['vec = steami_accelerometer.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-constructor-arguments',
+    code: `from steami import Accelerometer
+acc = Accelerometer(custom_bus)
+x, y, z = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['acc = Accelerometer(custom_bus)', 'x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-rebound-instance',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+acc = other_sensor
+x, y, z = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-shadowed-parameter',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+def read_axes(acc):
+    x, y, z = acc.read()
+    return x
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-instance-with-raw-method',
+    code: `from steami import Magnetometer
+mag = Magnetometer()
+print(mag.chip())
+x, y, z = mag.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['mag = Magnetometer()', 'x, y, z = mag.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-multiple-instances',
+    code: `from steami import Accelerometer
+a1 = Accelerometer()
+a2 = Accelerometer()
+x, y, z = a1.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = a1.read()'],
+  },
+  {
+    name: 'three-axis-read-ignores-non-steami-class',
+    code: `class Accelerometer:
+    def read(self):
+        return (1, 2, 3)
+acc = Accelerometer()
+x, y, z = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-with-args-and-bad-unpack-stays-raw',
+    code: `from steami import Gyroscope
+gyro = Gyroscope()
+x, y, z = gyro.read(1)
+a, b = gyro.read()
+head, *rest = gyro.read()
+_, ny, nz = gyro.read()
+print(x, a, head, ny, nz)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: [
+      'x, y, z = gyro.read(1)',
+      'a, b = gyro.read()',
+      'head, *rest = gyro.read()',
+      '_, ny, nz = gyro.read()',
+    ],
+  },
+  {
+    name: 'non-three-axis-tuple-unpacking-stays-raw',
+    code: `def comfort_label(temp, hum, pres):
+    return 'OK', 1
+label, color = comfort_label(20, 50, 1013)
+print(label, color)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple'],
+    regenMustInclude: ['label, color = comfort_label(20, 50, 1013)'],
+  },
+  {
     name: 'chained-comparison-keeps-all-bounds-and-one-read',
     code: `def read_value():
     return 3

@@ -214,6 +214,25 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Number"
     },
     {
+        "type": "sensors_steami_axes",
+        "message0": "%{BKY_SENSORS_STEAMI_AXES_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_AXES_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "SENSOR",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_AXES_ACCELEROMETER}", "Accelerometer"],
+                    ["%{BKY_SENSORS_STEAMI_AXES_GYROSCOPE}", "Gyroscope"],
+                    ["%{BKY_SENSORS_STEAMI_AXES_MAGNETOMETER}", "Magnetometer"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": "Array"
+    },
+    {
         "type": "sensors_steami_shaken",
         "message0": "%{BKY_SENSORS_STEAMI_SHAKEN_TITLE}",
         "style": "sensors_blocks",
