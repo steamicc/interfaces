@@ -74,6 +74,59 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'screen-text-height-default-and-scaled',
+    code: `from steami import Screen
+screen = Screen()
+h1 = screen.text_height()
+h2 = screen.text_height(2)
+h3 = screen.text_height(scale=3)
+print(h1, h2, h3)
+`,
+    expectTypes: ['display_steami_textHeight'],
+    regenMustInclude: ['steami_screen.text_height()', 'steami_screen.text_height(2)', 'steami_screen.text_height(3)'],
+  },
+  {
+    name: 'screen-text-height-invalid-args-stays-raw',
+    code: `from steami import Screen
+screen = Screen()
+print(screen.text_height(1, 2))
+print(screen.text_height(other=2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_textHeight'],
+    regenMustInclude: ['screen.text_height(1, 2)', 'screen.text_height(other=2)'],
+  },
+  {
+    name: 'screen-face-custom-bitmap-and-dynamic-compact',
+    code: `from steami import Screen
+CLIN_D_OEIL = [0, 4, 100, 0, 0, 66, 60, 0]
+compact = True
+screen = Screen()
+screen.clear()
+screen.face(CLIN_D_OEIL, compact=True)
+screen.face('happy', compact=compact)
+screen.show()
+`,
+    expectTypes: ['display_steami_faceCustom'],
+    forbiddenTypes: ['display_steami_face'],
+    regenMustInclude: [
+      'steami_screen.face(CLIN_D_OEIL, compact=True)',
+      "steami_screen.face('happy', compact=compact)",
+    ],
+  },
+  {
+    name: 'screen-face-with-explicit-color-stays-raw',
+    code: `from steami import Screen
+screen = Screen()
+screen.face('happy', compact=True, color=1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_face', 'display_steami_faceCustom'],
+    regenMustInclude: ["screen.face('happy', compact=True, color=1)"],
+  },
+  {
     name: 'calibrate-seconds-statement-converts-to-block',
     code: `from steami import Compass, Magnetometer
 boussole = Compass()

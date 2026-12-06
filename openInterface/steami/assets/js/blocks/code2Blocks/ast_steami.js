@@ -1293,12 +1293,41 @@ wrapPrototype('watch', function (type, identifier, values, mutations, statements
 wrapPrototype('face', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'Screen') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length < 1 || positional.length > 2 || kwKeys.some((k) => k !== 'compact')) return null;
+	if (positional.length === 2 && kwargs.compact) return null;
+	const compactArg = kwargs.compact || positional[1];
+	const compactLit = compactArg ? boolLiteralValue(compactArg) : 'False';
 	const expr = stringLiteralValue(positional[0]);
-	if (!expr || !STEAMI_FACES.has(expr)) return null;
 	markInstanceUsed(identifier);
-	const compact = boolLiteralValue(kwargs.compact || positional[1], 'False');
-	return makeBlock('display_steami_face', { EXPRESSION: expr, SIZE: compact });
+	if (expr && STEAMI_FACES.has(expr) && compactLit !== null) {
+		return makeBlock('display_steami_face', { EXPRESSION: expr, SIZE: compactLit });
+	}
+	return makeBlock('display_steami_faceCustom', {}, {
+		EXPRESSION: positional[0],
+		COMPACT: compactArg || boolNode(false),
+	});
+});
+
+wrapPrototype('text_height', function (type, identifier, values, mutations, statementsNode) {
+	const info = steamiClassInfo(identifier);
+	if (info?.shortName !== 'Screen') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length === 0 && kwKeys.length === 0) {
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_textHeight');
+	}
+	const singlePos = positional.length === 1 && kwKeys.length === 0;
+	const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.scale);
+	if (singlePos || singleKw) {
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_textHeight', {}, { SCALE: positional[0] || kwargs.scale });
+	}
+	return null;
 });
 
 const STEAMI_CARDINAL_AT = {

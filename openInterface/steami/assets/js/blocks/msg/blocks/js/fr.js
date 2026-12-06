@@ -314,6 +314,10 @@ Blockly.Msg["DISPLAY_STEAMI_FACE_NORMAL"] = "taille normale";
 Blockly.Msg["DISPLAY_STEAMI_FACE_COMPACT"] = "compact";
 Blockly.Msg["DISPLAY_STEAMI_FACE_TITLE"] = "dessiner un visage %1 %2";
 Blockly.Msg["DISPLAY_STEAMI_FACE_TOOLTIP"] = "Dessine une expression en pixels.";
+Blockly.Msg["DISPLAY_STEAMI_FACECUSTOM_TITLE"] = "dessiner le visage %1 compact %2";
+Blockly.Msg["DISPLAY_STEAMI_FACECUSTOM_TOOLTIP"] = "Dessine un visage ou une matrice 8×8 en pixels.";
+Blockly.Msg["DISPLAY_STEAMI_TEXTHEIGHT_TITLE"] = "hauteur du texte (échelle facultative %1)";
+Blockly.Msg["DISPLAY_STEAMI_TEXTHEIGHT_TOOLTIP"] = "Renvoie la hauteur du texte en pixels à l’écran pour l’échelle indiquée.";
 
 Blockly.Msg["IO_STEAMI_BUTTONWASRELEASED_TITLE"] = "bouton %1 a été relâché ?";
 Blockly.Msg["IO_STEAMI_BUTTONWASRELEASED_TOOLTIP"] = "Vrai une fois après un relâchement.";

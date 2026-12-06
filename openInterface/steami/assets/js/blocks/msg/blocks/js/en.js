@@ -311,6 +311,10 @@ Blockly.Msg["DISPLAY_STEAMI_FACE_NORMAL"] = "normal size";
 Blockly.Msg["DISPLAY_STEAMI_FACE_COMPACT"] = "compact";
 Blockly.Msg["DISPLAY_STEAMI_FACE_TITLE"] = "draw a %1 face %2";
 Blockly.Msg["DISPLAY_STEAMI_FACE_TOOLTIP"] = "Draws an expression in pixel art.";
+Blockly.Msg["DISPLAY_STEAMI_FACECUSTOM_TITLE"] = "draw face %1 compact %2";
+Blockly.Msg["DISPLAY_STEAMI_FACECUSTOM_TOOLTIP"] = "Draws a face expression or 8x8 bitmap in pixel art.";
+Blockly.Msg["DISPLAY_STEAMI_TEXTHEIGHT_TITLE"] = "text height (optional scale %1)";
+Blockly.Msg["DISPLAY_STEAMI_TEXTHEIGHT_TOOLTIP"] = "Returns the screen text height in pixels for the given scale.";
 
 Blockly.Msg["IO_STEAMI_BUTTONWASRELEASED_TITLE"] = "button %1 was released?";
 Blockly.Msg["IO_STEAMI_BUTTONWASRELEASED_TOOLTIP"] = "True once after a release.";
