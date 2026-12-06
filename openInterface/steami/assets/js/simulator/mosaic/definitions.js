@@ -55,6 +55,7 @@ Simulator.Mosaic.getPinDef = (pin, mod) => {
 
 Simulator.Mosaic.externalLibraries = {
     // python common libraries
+    'src/lib/_framebuf_accel.js': Simulator.PATH_LIB + 'steami/framebuf_accel.js',
     'src/lib/framebuf.py': Simulator.PATH_LIB_COMMON + 'micropython/framebuf.py',
     // js common libraries
     'src/builtin/sys.js': Simulator.PATH_LIB + 'steami/sys.js',

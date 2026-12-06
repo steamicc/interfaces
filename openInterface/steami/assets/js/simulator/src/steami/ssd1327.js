@@ -58,9 +58,18 @@ function ssd1327_mod(module, import_modules) {
         frameBytes(buffer).fill(new Sk.builtin.int_(gray * 17));
     }
 
-    function installRectangleMethods(fb, buffer, width, height) {
+    function installDrawingMethods(fb, buffer, width, height) {
         const stride = Math.ceil(width / 2);
         const coordinate = value => Sk.misceval.callsimArray(Sk.builtin.int_, [value]).v;
+
+        const data = frameBytes(buffer);
+
+        function writePixel(x, y, gray) {
+            const index = y * stride + (x >> 1);
+            const shift = x & 1 ? 0 : 4;
+            const value = (data[index].v & ~(15 << shift)) | (gray << shift);
+            data[index] = new Sk.builtin.int_(value);
+        }
 
         function drawRect(x, y, w, h, color, filled) {
             const left = coordinate(x);
@@ -74,15 +83,11 @@ function ssd1327_mod(module, import_modules) {
             if (startX >= endX || startY >= endY) return;
 
             const gray = Sk.misceval.asIndexOrThrow(color) & 15;
-            const data = frameBytes(buffer);
             for (let row = startY; row < endY; row++) {
                 const solidRow = filled || row === top || row === bottom - 1;
                 for (let col = startX; col < endX; col++) {
                     if (!solidRow && col !== left && col !== right - 1) continue;
-                    const index = row * stride + (col >> 1);
-                    const shift = col & 1 ? 0 : 4;
-                    const value = (data[index].v & ~(15 << shift)) | (gray << shift);
-                    data[index] = new Sk.builtin.int_(value);
+                    writePixel(col, row, gray);
                 }
             }
         }
@@ -96,6 +101,109 @@ function ssd1327_mod(module, import_modules) {
             drawRect(x, y, w, h, c, true);
         };
         fillRect.co_varnames = ["x", "y", "w", "h", "c"];
+        const line = function (x1, y1, x2, y2, c) {
+            let x = coordinate(x1);
+            let y = coordinate(y1);
+            const endX = coordinate(x2);
+            const endY = coordinate(y2);
+            if (![x, y, endX, endY].every(Number.isSafeInteger) ||
+                Math.max(Math.abs(endX - x), Math.abs(endY - y)) > 65536) {
+                return Sk.callClassFunction(fb, "line", [x1, y1, x2, y2, c]);
+            }
+            const gray = coordinate(c) & 15;
+            const dx = Math.abs(endX - x);
+            const dy = -Math.abs(endY - y);
+            const sx = x < endX ? 1 : -1;
+            const sy = y < endY ? 1 : -1;
+            let error = dx + dy;
+            while (true) {
+                if (x >= 0 && x < width && y >= 0 && y < height) writePixel(x, y, gray);
+                if (x === endX && y === endY) break;
+                const twice = 2 * error;
+                if (twice >= dy) {
+                    error += dy;
+                    x += sx;
+                }
+                if (twice <= dx) {
+                    error += dx;
+                    y += sy;
+                }
+            }
+        };
+        line.co_varnames = ["x1", "y1", "x2", "y2", "c"];
+        const one = new Sk.builtin.int_(1);
+        const hline = (x, y, w, c) => drawRect(x, y, w, one, c, true);
+        hline.co_varnames = ["x", "y", "w", "c"];
+        const vline = (x, y, h, c) => drawRect(x, y, one, h, c, true);
+        vline.co_varnames = ["x", "y", "h", "c"];
+        const text = function (s, x, y, col) {
+            if (!(s instanceof Sk.builtin.str)) {
+                return Sk.callClassFunction(fb, "text", [s, x, y, col]);
+            }
+            let left = coordinate(x);
+            const top = coordinate(y);
+            const gray = coordinate(col) & 15;
+            for (const char of s.v) {
+                const glyph = framebuf.FONT_8X8.mp$lookup(new Sk.builtin.str(char));
+                if (glyph) {
+                    for (let row = 0; row < 8; row++) {
+                        const dy = top + row;
+                        if (dy < 0 || dy >= height) continue;
+                        const bits = glyph.v[row].v;
+                        for (let bit = 0; bit < 8; bit++) {
+                            const dx = left + bit;
+                            if (dx >= 0 && dx < width && (bits & (0x80 >> bit))) {
+                                writePixel(dx, dy, gray);
+                            }
+                        }
+                    }
+                }
+                left += 8;
+            }
+        };
+        text.co_varnames = ["s", "x", "y", "col"];
+        const ellipse = function (x, y, xr, yr, c, f, m) {
+            const cx = coordinate(x);
+            const cy = coordinate(y);
+            const rx = Sk.misceval.asIndexOrThrow(xr);
+            const ry = Sk.misceval.asIndexOrThrow(yr);
+            if (![cx, cy, rx, ry].every(Number.isSafeInteger) || rx > 65536 || ry > 65536) {
+                return Sk.callClassFunction(fb, "ellipse", [x, y, xr, yr, c, f, m]);
+            }
+            if (rx < 0 || ry < 0) return;
+
+            const gray = Sk.misceval.asIndexOrThrow(c) & 15;
+            const mask = Sk.misceval.asIndexOrThrow(m);
+            const filled = Sk.misceval.isTrue(f);
+            const quadrants = [[1, 1, -1], [2, -1, -1], [4, -1, 1], [8, 1, 1]];
+            function drawQuadrants(dx, dy) {
+                for (const [flag, sx, sy] of quadrants) {
+                    const row = cy + sy * dy;
+                    if (!(mask & flag) || row < 0 || row >= height) continue;
+                    const edge = cx + sx * dx;
+                    const start = filled ? Math.min(cx, edge) : edge;
+                    const end = filled ? Math.max(cx, edge) : edge;
+                    for (let col = Math.max(0, start); col <= Math.min(width - 1, end); col++) {
+                        writePixel(col, row, gray);
+                    }
+                }
+            }
+
+            // Sample both axes for the outline, as in the Python framebuffer.
+            const extent = (radius, offset, other) =>
+                other ? Math.round(radius * Math.sqrt(1 - (offset / other) ** 2)) : radius;
+            for (let dy = 0; dy <= ry; dy++) drawQuadrants(extent(rx, dy, ry), dy);
+            if (!filled) {
+                for (let dx = 0; dx <= rx; dx++) drawQuadrants(dx, extent(ry, dx, rx));
+            }
+        };
+        ellipse.co_varnames = ["x", "y", "xr", "yr", "c", "f", "m"];
+        ellipse.$defaults = [Sk.builtin.bool.false$, new Sk.builtin.int_(15)];
+        Sk.setClassAttribute(fb, "ellipse", new Sk.builtin.func(ellipse));
+        Sk.setClassAttribute(fb, "text", new Sk.builtin.func(text));
+        Sk.setClassAttribute(fb, "line", new Sk.builtin.func(line));
+        Sk.setClassAttribute(fb, "hline", new Sk.builtin.func(hline));
+        Sk.setClassAttribute(fb, "vline", new Sk.builtin.func(vline));
         Sk.setClassAttribute(fb, "rect", new Sk.builtin.func(rect));
         Sk.setClassAttribute(fb, "fill_rect", new Sk.builtin.func(fillRect));
     }
@@ -114,7 +222,7 @@ function ssd1327_mod(module, import_modules) {
             const buffer = Sk.misceval.callsim(Sk.builtins.bytearray, bufList);
             Sk.setClassAttribute(self, "buffer", buffer);
             const fb = Sk.misceval.callsim(framebuf.FrameBuffer, buffer, width, height, framebuf.GS4_HMSB);
-            installRectangleMethods(fb, buffer, width.v, height.v);
+            installDrawingMethods(fb, buffer, width.v, height.v);
             Sk.setClassAttribute(self, "framebuf", fb);
 
             const col_addr = [(Math.floor((128 - width.v) / 4), Math.floor(63 - ((128 - width.v) / 4)))]
@@ -211,7 +319,7 @@ function ssd1327_mod(module, import_modules) {
         $loc.line = new Sk.builtin.func(function (self, x1, y1, x2, y2, col) {
             Sk.builtin.pyCheckArgsLen("line", arguments.length, 6, 6);
             const fb = Sk.getClassAttribute(self, "framebuf");
-            Sk.callClassFunction(fb, "line", [x1, y1, x2, y2, col]);
+            Sk.misceval.callsimArray(Sk.getClassAttribute(fb, "line"), [x1, y1, x2, y2, col]);
         });
 
         $loc.scroll = new Sk.builtin.func(function (self, dx, dy) {
@@ -223,7 +331,7 @@ function ssd1327_mod(module, import_modules) {
         const text = function (self, string, x, y, col) {
             Sk.builtin.pyCheckArgsLen("text", arguments.length, 4, 5);
             const fb = Sk.getClassAttribute(self, "framebuf");
-            Sk.callClassFunction(fb, "text", [string, x, y, col]);
+            Sk.misceval.callsimArray(Sk.getClassAttribute(fb, "text"), [string, x, y, col]);
         }
         text.co_varnames = ['self', 'string', 'x', 'y', 'col'];
         text.$defaults = [new Sk.builtin.int_(15)];

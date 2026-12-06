@@ -46,6 +46,36 @@ class TimeImportTests(unittest.TestCase):
         self.assertIn("from time import sleep, ticks_ms", out)
 
 
+class PercentFormatTests(unittest.TestCase):
+    # `"..." % x` would otherwise become a math_modulo block with a text
+    # operand (Blockly type check failure when regenerating the code).
+    def test_single_s(self):
+        out = normalize('d = 5\nprint("range: %s mm " % d)\n')
+        self.assertNotIn("%", out)
+        self.assertIn("'range: ' + str(d) + ' mm '", out)
+
+    def test_tuple_d(self):
+        out = normalize('a = 1\nb = 2\nprint("Results: %d passed, %d failed" % (a, b))\n')
+        self.assertNotIn("%", out)
+        self.assertIn("'Results: ' + str(int(a)) + ' passed, ' + str(int(b)) + ' failed'", out)
+
+    def test_precision_f_and_literal_percent(self):
+        out = normalize('t = 21.456\nprint("T=%.1f C, 100%%" % t)\n')
+        self.assertIn("'T=' + str(round(t, 1)) + ' C, 100%'", out)
+
+    def test_unsupported_spec_left_unchanged(self):
+        out = normalize('x = 3\nprint("%05d" % x)\n')
+        self.assertIn("'%05d' % x", out)
+
+    def test_arity_mismatch_left_unchanged(self):
+        out = normalize('x = 3\nprint("%d %d" % x)\n')
+        self.assertIn("'%d %d' % x", out)
+
+    def test_numeric_modulo_untouched(self):
+        out = normalize('x = 7\nprint(x % 3)\n')
+        self.assertIn("x % 3", out)
+
+
 class ForLoopRewriteTests(unittest.TestCase):
     def test_enumerate_with_deleted_else_statement(self):
         # visit() can return None (deleted diagnostic) or a list (expanded

@@ -90,6 +90,10 @@ SCREEN_DRAW_METHODS = {
 }
 
 FORMAT_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+# printf-style placeholders supported by the `"..." % args` rewrite: %s, %d,
+# %i, %.Nf (and the literal %%). Anything else (flags, width, %x...) aborts the
+# rewrite so the expression is left as written.
+PERCENT_PLACEHOLDER_RE = re.compile(r"(?:\.(\d+)(f)|([sdi]))")
 
 
 def _is_str_const(node: ast.AST) -> bool:
@@ -685,8 +689,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         return node
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        # The tuple operand of `"..." % (a, b)` is turned into a list by the
+        # constant-table rewrite below: remember the original shape first.
+        percent_tuple = isinstance(node.op, ast.Mod) and isinstance(node.right, ast.Tuple)
         node = self.generic_visit(node)
         assert isinstance(node, ast.BinOp)
+        # printf-style `"..." % args` -> concatenation (else code2Blocks emits a
+        # math_modulo block with a text operand, which fails Blockly's checks).
+        if isinstance(node.op, ast.Mod) and _is_str_const(node.left):
+            values = (
+                list(node.right.elts)
+                if percent_tuple and isinstance(node.right, (ast.Tuple, ast.List))
+                else [node.right]
+            )
+            rewritten = self._rewrite_percent_format(node.left.value, values)
+            if rewritten is not None:
+                return rewritten
         # String concatenation with a variable (`label + ":"`) -> `str(label) + ":"`
         # so code2Blocks emits text_join_simple instead of math_arithmetic(ADD).
         if isinstance(node.op, ast.Add) and (_is_str_expr(node.left) or _is_str_expr(node.right)):
@@ -1121,6 +1139,53 @@ class SteamiNormalizer(ast.NodeTransformer):
             pos = match.end()
         if pos < len(template):
             parts.append(ast.Constant(value=template[pos:]))
+        return _concat_parts(parts)
+
+    def _rewrite_percent_format(self, template: str, args: list[ast.expr]) -> ast.AST | None:
+        """`"a %s b %d" % (x, y)` -> `'a ' + str(x) + ' b ' + str(int(y))`.
+
+        Returns None (leave the expression unchanged) for unsupported
+        placeholders or when the number of values does not match.
+        """
+        parts: list[ast.AST] = []
+        literal = ""
+        pos = 0
+        used = 0
+        while pos < len(template):
+            char = template[pos]
+            if char != "%":
+                literal += char
+                pos += 1
+                continue
+            if template.startswith("%%", pos):
+                literal += "%"
+                pos += 2
+                continue
+            match = PERCENT_PLACEHOLDER_RE.match(template, pos + 1)
+            if match is None or used >= len(args):
+                return None
+            if literal:
+                parts.append(ast.Constant(value=literal))
+                literal = ""
+            arg = args[used]
+            used += 1
+            if match.group(3) in ("d", "i"):
+                parts.append(
+                    ast.Call(
+                        func=ast.Name(id="str", ctx=ast.Load()),
+                        args=[ast.Call(func=ast.Name(id="int", ctx=ast.Load()), args=[arg], keywords=[])],
+                        keywords=[],
+                    )
+                )
+            elif match.group(2) == "f":
+                parts.append(_format_expr(arg, f".{match.group(1)}f"))
+            else:
+                parts.append(_format_expr(arg, ""))
+            pos = match.end()
+        if used != len(args):
+            return None
+        if literal:
+            parts.append(ast.Constant(value=literal))
         return _concat_parts(parts)
 
 

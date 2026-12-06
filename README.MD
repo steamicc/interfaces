@@ -49,7 +49,8 @@ virgules), `--revision V1c`, `--observe-ms 3500` et `--jobs 3` permettent de
 cibler ou de répartir une campagne. Les modes génèrent un fichier `index.html`,
 les captures PNG et les résultats JSON dans le dossier fourni. Le rapport du
 wiki indique si le programme s’est terminé, a produit une sortie ou a signalé
-une erreur. Les extraits qui réclament des fichiers annexes sont signalés dans
+une erreur. Les valeurs de sortie et les fréquences audio observées sont
+consignées avec le résultat. Les extraits qui réclament des fichiers annexes sont signalés dans
 le rapport. Une sortie observée pendant la fenêtre de test ne valide pas les
 interactions ou les mesures attendues de l’exemple.
 
