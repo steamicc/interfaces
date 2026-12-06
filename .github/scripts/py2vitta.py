@@ -280,6 +280,88 @@ def _collect_list_vars(tree: ast.AST) -> set[str]:
     return list_like - other
 
 
+def _is_indexable_value(value: ast.AST) -> bool:
+    """True for list/tuple/string literals and constructors supporting len() and indexing."""
+    if _is_list_value(value) or isinstance(value, ast.Tuple) or _is_str_const(value):
+        return True
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mult):
+        return isinstance(value.left, ast.Tuple) or isinstance(value.right, ast.Tuple)
+    return (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Name)
+        and value.func.id == "tuple"
+    )
+
+
+def _iter_target_names(target: ast.AST) -> list[str]:
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: list[str] = []
+        for elt in target.elts:
+            names.extend(_iter_target_names(elt))
+        return names
+    if isinstance(target, ast.Starred):
+        return _iter_target_names(target.value)
+    return []
+
+
+def _collect_indexable_vars(tree: ast.AST) -> set[str]:
+    """Names only ever assigned indexable sequence values (anywhere in the module)."""
+    seq_like: set[str] = set()
+    other: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    (seq_like if _is_indexable_value(node.value) else other).add(target.id)
+                else:
+                    other.update(_iter_target_names(target))
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+            other.update(_iter_target_names(node.target))
+        elif isinstance(node, (ast.For, ast.comprehension)):
+            other.update(_iter_target_names(node.target))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            other.update(_iter_target_names(node.optional_vars))
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            other.add(node.name)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            other.add(node.name)
+        elif isinstance(node, ast.arg):
+            other.add(node.arg)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                other.add(alias.asname or alias.name.split(".")[0])
+    return seq_like - other
+
+
+def _is_name_bound(tree: ast.AST, name: str) -> bool:
+    """True when `name` is bound, imported, or defined anywhere in `tree`."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            if any(name in _iter_target_names(t) for t in node.targets):
+                return True
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+            if name in _iter_target_names(node.target):
+                return True
+        elif isinstance(node, (ast.For, ast.comprehension)):
+            if name in _iter_target_names(node.target):
+                return True
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            if name in _iter_target_names(node.optional_vars):
+                return True
+        elif isinstance(node, ast.ExceptHandler) and node.name == name:
+            return True
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+            return True
+        elif isinstance(node, ast.arg) and node.arg == name:
+            return True
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            if any((a.asname or a.name.split(".")[0]) == name for a in node.names):
+                return True
+    return False
+
+
 def _qualify_tick_imports(tree: ast.Module) -> None:
     """Qualify unshadowed timing names imported in the module header."""
     supported = {"sleep", "sleep_ms", "sleep_us", "ticks_ms", "ticks_diff"}
@@ -443,6 +525,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.uses_repeat_text = False
         self.uses_count_in_list = False
         self.list_vars: set[str] = set()
+        self.indexable_vars: set[str] = set()
+        self._zip_shadowed = False
         self.description = ""
         self._module_names: set[str] = set()
 
@@ -450,6 +534,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         tree = ast.parse(source)
         self._module_names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
         self.list_vars = _collect_list_vars(tree)
+        self.indexable_vars = _collect_indexable_vars(tree)
+        self._zip_shadowed = _is_name_bound(tree, "zip")
 
         # Extract module docstring as project description.
         if (
@@ -1010,6 +1096,86 @@ class SteamiNormalizer(ast.NodeTransformer):
                 body=new_body,
                 orelse=new_orelse,
             )
+
+        # Rewrite `for a, b in zip(seq1, seq2):` over known indexable sequences
+        # -> `for i in range(min([len(seq1), len(seq2)])): a = seq1[i]; b = seq2[i]; ...`
+        if (
+            not self._zip_shadowed
+            and isinstance(node.target, (ast.Tuple, ast.List))
+            and len(node.target.elts) >= 2
+            and all(isinstance(t, ast.Name) for t in node.target.elts)
+            and isinstance(node.iter, ast.Call)
+            and isinstance(node.iter.func, ast.Name)
+            and node.iter.func.id == "zip"
+            and not node.iter.keywords
+            and len(node.iter.args) == len(node.target.elts)
+            and all(
+                isinstance(arg, ast.Name) and arg.id in self.indexable_vars
+                for arg in node.iter.args
+            )
+        ):
+            target_names = [t.id for t in node.target.elts if isinstance(t, ast.Name)]
+            seq_names = [a.id for a in node.iter.args if isinstance(a, ast.Name)]
+            if set(target_names).isdisjoint(seq_names):
+                used_lower = {n.lower() for n in self._module_names}
+                candidates = ["i", "j", "k", "index"] + [
+                    f"{v}{n}" for n in range(2, 100) for v in ("i", "j", "k")
+                ]
+                fresh = next(c for c in candidates if c.lower() not in used_lower)
+                self._module_names.add(fresh)
+                assigns: list[ast.stmt] = [
+                    ast.Assign(
+                        targets=[ast.Name(id=tgt, ctx=ast.Store())],
+                        value=ast.Subscript(
+                            value=ast.Name(id=seq, ctx=ast.Load()),
+                            slice=ast.Name(id=fresh, ctx=ast.Load()),
+                            ctx=ast.Load(),
+                        ),
+                    )
+                    for tgt, seq in zip(target_names, seq_names)
+                ]
+                new_body: list[ast.stmt] = list(assigns)
+                for s in node.body:
+                    v = self.visit(s)
+                    if v is None:
+                        continue
+                    if isinstance(v, list):
+                        new_body.extend(v)
+                    else:
+                        new_body.append(v)
+                new_orelse: list[ast.stmt] = []
+                for s in node.orelse:
+                    v = self.visit(s)
+                    if v is None:
+                        continue
+                    if isinstance(v, list):
+                        new_orelse.extend(v)
+                    else:
+                        new_orelse.append(v)
+                len_calls = [
+                    ast.Call(
+                        func=ast.Name(id="len", ctx=ast.Load()),
+                        args=[ast.Name(id=seq, ctx=ast.Load())],
+                        keywords=[],
+                    )
+                    for seq in seq_names
+                ]
+                return ast.For(
+                    target=ast.Name(id=fresh, ctx=ast.Store()),
+                    iter=ast.Call(
+                        func=ast.Name(id="range", ctx=ast.Load()),
+                        args=[
+                            ast.Call(
+                                func=ast.Name(id="min", ctx=ast.Load()),
+                                args=[ast.List(elts=len_calls, ctx=ast.Load())],
+                                keywords=[],
+                            )
+                        ],
+                        keywords=[],
+                    ),
+                    body=new_body,
+                    orelse=new_orelse,
+                )
 
         # Replace throwaway `_` target in `for _ in range(N):` with a valid
         # Blockly variable that collides with no name used in the module.
