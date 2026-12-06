@@ -159,20 +159,23 @@ function cleanupSteamiBoilerplate(p2b) {
 		return false;
 	};
 
-	// Collect identifier names still referenced by non-boilerplate raw/generic blocks
-	// so we never remove an init or import still needed by untranslated code.
+	// Keep boilerplate still used by a variable reference or untranslated code.
 	const rawCodeFragments = [];
+	const variableReferences = new Set();
 	for (const block of ws.getAllBlocks(false)) {
-		if (block.type === 'untranslatable_block' || block.type === 'untranslatable_expression') {
+		if (block.type === 'variables_get') {
+			const variable = block.getField('VAR')?.getVariable();
+			if (variable) variableReferences.add(variable.getName());
+		} else if (block.type === 'untranslatable_block' || block.type === 'untranslatable_expression') {
 			const code = (block.getFieldValue('CODE') || '').trim();
 			if (!isSteamiBoilerplate(code)) rawCodeFragments.push(code);
 		} else if (/^call_expression/.test(block.type)) {
 			rawCodeFragments.push(block.getFieldValue('NAME') || '');
 		}
 	}
-	const otherRawReferences = (varName) => {
+	const otherReferences = (varName) => {
 		const re = new RegExp(`\\b${varName}\\b`);
-		return rawCodeFragments.some((frag) => re.test(frag));
+		return variableReferences.has(varName) || rawCodeFragments.some((frag) => re.test(frag));
 	};
 
 	const toRemove = [];
@@ -184,7 +187,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (initMatch) {
 			const [, varName, clsName] = initMatch;
 			if (STEAMI_EXPORT_NAMES.has(clsName)) {
-				if (state.consumedInstances.has(varName) && !otherRawReferences(varName)) {
+				if (state.consumedInstances.has(varName) && !otherReferences(varName)) {
 					toRemove.push(block);
 				} else {
 					remainingClasses.add(clsName);
@@ -195,7 +198,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		const beginMatch = code.match(beginCallRe);
 		if (beginMatch) {
 			const [, varName] = beginMatch;
-			if (state.consumedInstances.has(varName) && !otherRawReferences(varName)) {
+			if (state.consumedInstances.has(varName) && !otherReferences(varName)) {
 				toRemove.push(block);
 			}
 		}
@@ -205,7 +208,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (block.type !== 'untranslatable_block' || toRemove.includes(block)) continue;
 		const code = (block.getFieldValue('CODE') || '').trim();
 		if (code === 'import steami' && state.consumedSteamiModule && remainingClasses.size === 0
-			&& !otherRawReferences('steami')) {
+			&& !otherReferences('steami')) {
 			toRemove.push(block);
 			continue;
 		}
@@ -215,13 +218,13 @@ function cleanupSteamiBoilerplate(p2b) {
 			// Keep the import when a name is still referenced by raw/generic
 			// blocks (e.g. a static Steami.last_error() call), not only when an
 			// init assignment remains.
-			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherRawReferences(n))) {
+			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherReferences(n))) {
 				toRemove.push(block);
 				continue;
 			}
 		}
 		if ((code === 'import time' || code === 'import utime') && state.consumedTimeImport) {
-			if (code === 'import utime' || !otherRawReferences('time')) {
+			if (code === 'import utime' || !otherReferences('time')) {
 				toRemove.push(block);
 				continue;
 			}

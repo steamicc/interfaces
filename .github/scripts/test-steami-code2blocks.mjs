@@ -74,6 +74,41 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'chained-comparison-keeps-all-bounds-and-one-read',
+    code: `def read_value():
+    return 3
+if 1 < read_value() <= 5:
+    print('ok')
+`,
+    expectTypes: ['untranslatable_expression'],
+    allowGeneric: true,
+    regenMustInclude: ['1 < read_value() <= 5'],
+  },
+  {
+    name: 'parenthesized-chain-keeps-all-bounds',
+    code: `low = 1
+value = 3
+high = 5
+if value > 0 and (low < value <= high):
+    print('ok')
+`,
+    expectTypes: ['untranslatable_expression', 'logic_operation'],
+    allowGeneric: true,
+    regenMustInclude: ['value > 0 and (low < value <= high)'],
+  },
+  {
+    name: 'screen-color-import-kept-for-variable-reference',
+    code: `from steami import Screen
+from steami_screen import GREEN
+screen = Screen()
+screen.show()
+print(GREEN)
+`,
+    expectTypes: ['display_steami_show'],
+    allowGeneric: true,
+    regenMustInclude: ['from steami_screen import GREEN', 'print(str(GREEN))'],
+  },
+  {
     name: 'with-open-preserves-context-and-loop',
     code: `try:
     with open('/flash/mesures.csv') as fichier:

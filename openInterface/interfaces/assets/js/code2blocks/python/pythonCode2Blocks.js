@@ -930,6 +930,12 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineBinaryExpressionBlockType(node) {
+		// A comparison block is binary. Keep chained comparisons as Python so
+		// each middle operand is evaluated once and later operands short-circuit.
+		if (INTERFACE_NAME === 'steami' && node.type === 'comparison_operator' && node.children.length > 3) {
+			return this.untranslatableExpression({ ...node, text: `(${node.text})` });
+		}
+
 		const operatorType = {
 			'+': 'ADD',
 			'-': 'MINUS',
@@ -958,6 +964,7 @@ export default class Python2Blocks {
 			}
 		}
 		const checkType = ['integer', 'identifier', 'subscript_expression', 'binary_operator', 'float', 'call', 'attribute'];
+		if (INTERFACE_NAME === 'steami') checkType.push('comparison_operator', 'boolean_operator');
 		let left = node.children[0];
 		if (left.type === 'parenthesized_expression') {
 			left = utils.checkForNested('parenthesized_expression', checkType, node.children[0]);
