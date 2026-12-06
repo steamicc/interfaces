@@ -132,6 +132,18 @@ if (redirected.path !== '/steami/' || redirected.text !== program || redirected.
   failures.push('root redirect lost the program: ' + JSON.stringify(redirected));
 }
 
+// Longer than 400 characters: the interface defers its translation into blocks
+// (Python2Blocks.prepareInjection), after the switch to mixed mode has shown the
+// previous generated code (example of the ISM330DL accelerometer in the wiki)
+const longProgram = "from time import sleep_ms\n\nfrom ism330dl import ISM330DL\nfrom machine import I2C\n\ni2c = I2C(\"I2CINT\")\n\nimu = ISM330DL(i2c)\n\nprint(\"ISM330DL example: basic read\")\nprint()\n\nwhile True:\n\n    ax, ay, az = imu.acceleration_g()\n    gx, gy, gz = imu.gyroscope_dps()\n    temp = imu.temperature()\n\n    print(\n        \"A[g]=({:+.2f},{:+.2f},{:+.2f})  \"\n        \"G[dps]=({:+.1f},{:+.1f},{:+.1f})  \"\n        \"T={:.1f}°C\".format(\n            ax, ay, az,\n            gx, gy, gz,\n            temp\n        )\n    )\n\n    sleep_ms(500)";
+const long = await open('code=' + Buffer.from(longProgram, 'utf8').toString('base64url'));
+if (long.codingMode !== 'mixed' || long.editor !== longProgram || long.text !== longProgram) {
+  failures.push('long program not shown in mixed mode: ' + JSON.stringify({mode: long.codingMode, editor: long.editor.slice(0, 60)}));
+}
+if (!long.blocks.includes('untranslatable_block') || long.blocks.length < 10) {
+  failures.push('long program not translated into blocks: ' + long.blocks.join(', '));
+}
+
 const invalid = await open('code=%%%not-base64');
 if (invalid.editor === program || invalid.hash !== '') {
   failures.push('invalid fragment not ignored: ' + JSON.stringify(invalid));

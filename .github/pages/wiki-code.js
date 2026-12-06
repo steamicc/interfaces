@@ -32,26 +32,27 @@
     const STABLE_MS = 600, TIMEOUT_MS = 30000;
     // Then, as the mixed mode button after an edit in code mode: the program is
     // translated into blocks (lines without a block become "untranslated code"
-    // blocks) and stays in the editor.
-    const openInMixedMode = () => {
-        const codeManager = CodeManager.getSharedInstance(), editor = Main.getCodeEditor().container;
-        const generatedBefore = codeManager.getGeneratedCode(), shownBefore = editor.getValue();
+    // blocks) and stays in the editor. Above 400 characters the interface defers the
+    // translation (Python2Blocks.prepareInjection) after switchMixedMode has shown the
+    // previous generated code: wait until the translation has replaced the generated
+    // code, then refresh the editor and show the first block.
+    const INJECTION_TIMEOUT_MS = 10000;
+    const openInMixedMode = async () => {
+        const codeManager = CodeManager.getSharedInstance();
         Main.importCode(code);
-        Promise.resolve(switchMixedMode(false))
-            .then(() => {
-                // Once seen online: blocks translated, but the generated code (run by the
-                // simulator and the upload in mixed mode) and the editor still the default
-                // project's. Only then regenerate the code from the blocks; normally the
-                // translation keeps the program's text as generated code.
-                if (codeManager.getGeneratedCode() === generatedBefore) {
-                    codeManager.setGeneratedCode();
-                    if (editor.getValue() === shownBefore) Main.updateCodeEditor();
-                }
-                // show the start of the program (the workspace keeps its scroll)
-                const workspace = Main.getWorkSpace(), first = workspace.getTopBlocks(true)[0];
-                if (first) workspace.scrollBoundsIntoView?.(first.getBoundingRectangleWithoutChildren?.() || first.getBoundingRectangle());
-            })
-            .catch((error) => console.warn('[wiki-code] blocks translation failed, code mode kept:', error));
+        const generatedBefore = codeManager.getGeneratedCode();
+        await switchMixedMode(false);
+        const start = Date.now();
+        while (codeManager.getGeneratedCode() === generatedBefore && Date.now() - start < INJECTION_TIMEOUT_MS) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        if (codeManager.getGeneratedCode() === generatedBefore) {
+            console.warn('[wiki-code] program not translated into blocks');
+            return;
+        }
+        Main.updateCodeEditor();
+        const workspace = Main.getWorkSpace(), first = workspace.getTopBlocks(true)[0];
+        if (first) workspace.scrollBoundsIntoView?.(first.getBoundingRectangleWithoutChildren?.() || first.getBoundingRectangle());
     };
     const importWhenStable = () => {
         const start = Date.now();
@@ -73,7 +74,7 @@
                 since = Date.now();
                 setTimeout(check, 100);
             } else {
-                openInMixedMode();
+                openInMixedMode().catch((error) => console.warn('[wiki-code] opening in mixed mode failed:', error));
             }
         };
         check();
