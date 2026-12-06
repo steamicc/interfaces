@@ -76,6 +76,12 @@ CLOSED_SOURCE_STUBS = {
 }
 STUB_HEADER = "// Development stub: this file is closed-source in production.\n"
 
+# Dev-site helper: opens the program sent by the STeaMi wiki in #code=... (see
+# the file). Loaded first in <head>, before the interface rewrites the URL.
+WIKI_CODE_SOURCE = ".github/pages/wiki-code.js"
+WIKI_CODE_PATH = "/openInterface/steami/assets/js/pages-dev/wiki-code.js"
+WIKI_CODE_ENTRY_POINTS = ("index.html", "steami/index.html")
+
 
 class EntryPoint(HTMLParser):
     def __init__(self):
@@ -99,6 +105,19 @@ def copy_fragment(rel, output):
     else:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
+
+
+def add_wiki_code(output):
+    target = output / WIKI_CODE_PATH.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / WIKI_CODE_SOURCE, target)
+    tag = f'<head>\n    <script src="{WIKI_CODE_PATH}"></script>'
+    for rel in WIKI_CODE_ENTRY_POINTS:
+        page = output / rel
+        html = page.read_text(encoding="utf-8")
+        if html.count("<head>") != 1:
+            raise SystemExit(f"{rel}: expected exactly one <head> for the wiki-code script")
+        page.write_text(html.replace("<head>", tag), encoding="utf-8")
 
 
 def verify_entry_points(output):
@@ -139,6 +158,7 @@ def main():
             stub.parent.mkdir(parents=True, exist_ok=True)
             stub.write_text(STUB_HEADER + body, encoding="utf-8")
     (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
+    add_wiki_code(output)
 
     verify_entry_points(output)
     size = sum(p.stat().st_size for p in output.rglob("*") if p.is_file())

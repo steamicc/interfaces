@@ -1,0 +1,114 @@
+// Dev site only: checks that a program sent by the STeaMi wiki in #code=...
+// (base64url of the UTF-8 source) opens in the editor of the pruned site.
+// Run with with-steami-browser.sh (Node 22+, local HTTP site and Chrome DevTools).
+import {setTimeout as delay} from 'node:timers/promises';
+
+const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
+const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
+for (const url of [page, devtools]) {
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('The wiki-code test requires local HTTP services');
+  }
+}
+page.searchParams.set('mode', 'code');
+
+async function openTab(url) {
+  const created = new URL('/json/new', devtools);
+  created.search = url;
+  const response = await fetch(created, {method: 'PUT', signal: AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
+  const tab = await response.json();
+  const socket = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, {once: true});
+    socket.addEventListener('error', () => reject(new Error('Chrome websocket failed')), {once: true});
+  });
+  const pending = new Map();
+  let lastId = 0;
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    pending.get(message.id)?.(message);
+  });
+  async function evaluate(expression) {
+    const id = ++lastId;
+    const message = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Runtime.evaluate timed out')), 12000);
+      pending.set(id, reply => {
+        clearTimeout(timer);
+        pending.delete(id);
+        resolve(reply);
+      });
+      socket.send(JSON.stringify({
+        id, method: 'Runtime.evaluate', params: {expression, awaitPromise: true, returnByValue: true},
+      }));
+    });
+    if (message.error) throw new Error(message.error.message);
+    if (message.result.exceptionDetails) throw new Error(message.result.exceptionDetails.text);
+    return message.result.result.value;
+  }
+  async function close() {
+    socket.close();
+    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)});
+  }
+  return {evaluate, close};
+}
+
+async function until(description, predicate, timeout = 60000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await predicate().catch(() => undefined);
+    if (value) return value;
+    await delay(200);
+  } while (Date.now() < end);
+  throw new Error(description + ' timed out');
+}
+
+// Chrome may still be starting
+await until('Chrome DevTools', async () =>
+  (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(2000)})).ok, 15000);
+
+// Interface loaded: loader removed and editor created (the program, if any, is
+// imported just after).
+const state = `(() => {
+  const loader = document.querySelector('#index-loader');
+  const editor = typeof Main !== 'undefined' && Main.getCodeEditor()?.container;
+  if (!editor || (loader && getComputedStyle(loader).display !== 'none')) return '';
+  return JSON.stringify({
+    text: Main.getTextCode(),
+    editor: editor.getValue(),
+    hash: location.hash,
+    mode: new URLSearchParams(location.search).get('mode'),
+  });
+})()`;
+
+async function open(fragment) {
+  const url = new URL(page);
+  url.hash = fragment;
+  const tab = await openTab(url.href);
+  try {
+    await until('interface loading', () => tab.evaluate(state));
+    await delay(5000);
+    return JSON.parse(await tab.evaluate(state));
+  } finally {
+    await tab.close();
+  }
+}
+
+const program = '# Température en °C — essai\nfrom steami import Screen\n\nprint("été ✓ 🌡")\n';
+const loaded = await open('code=' + Buffer.from(program, 'utf8').toString('base64url'));
+const failures = [];
+if (loaded.text !== program) failures.push('program not in the code manager: ' + JSON.stringify(loaded.text));
+if (loaded.editor !== program) failures.push('program not in the editor: ' + JSON.stringify(loaded.editor));
+if (loaded.hash !== '') failures.push('fragment not removed: ' + loaded.hash);
+if (loaded.mode !== 'code') failures.push('not in code mode: ' + loaded.mode);
+
+const invalid = await open('code=%%%not-base64');
+if (invalid.editor === program || invalid.hash !== '') {
+  failures.push('invalid fragment not ignored: ' + JSON.stringify(invalid));
+}
+
+if (failures.length) {
+  console.error(failures.join('\n'));
+  process.exit(1);
+}
+console.log('wiki-code: program loaded from #code, invalid fragment ignored');
