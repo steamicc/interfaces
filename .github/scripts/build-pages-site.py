@@ -83,6 +83,14 @@ WIKI_CODE_SOURCE = ".github/pages/wiki-code.js"
 WIKI_CODE_PATH = "/openInterface/steami/assets/js/pages-dev/wiki-code.js"
 WIKI_CODE_ENTRY_POINTS = ("steami/index.html",)
 
+# The page carries an empty Content-Security-Policy meta tag. It enforces
+# nothing, but Chrome's preload scanner stops fetching ahead once it meets a
+# CSP meta tag: the ~200 classic scripts are then downloaded one after the
+# other (load time = requests x latency, ~30 s on a cold CDN) instead of in
+# parallel. Dropping the empty tag restores the parallel downloads.
+EMPTY_CSP_META = '<meta http-equiv="Content-Security-Policy" content="">'
+EMPTY_CSP_ENTRY_POINTS = ("steami/index.html",)
+
 
 # The interface reads its name in the URL path (CodeManager): at the root it gets
 # "/" and breaks (no simulator button...). The root sends to /steami/ and keeps
@@ -140,6 +148,15 @@ def add_wiki_code(output):
         page.write_text(html.replace("<head>", tag), encoding="utf-8")
 
 
+def drop_empty_csp(output):
+    for rel in EMPTY_CSP_ENTRY_POINTS:
+        page = output / rel
+        html = page.read_text(encoding="utf-8")
+        if html.count(EMPTY_CSP_META) != 1:
+            raise SystemExit(f"{rel}: expected exactly one empty Content-Security-Policy meta tag")
+        page.write_text(html.replace(EMPTY_CSP_META, ""), encoding="utf-8")
+
+
 def verify_entry_points(output):
     missing = []
     for rel in ENTRY_POINTS:
@@ -177,6 +194,7 @@ def main():
             stub.write_text(STUB_HEADER + body, encoding="utf-8")
     (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
     add_wiki_code(output)
+    drop_empty_csp(output)
 
     verify_entry_points(output)
     size = sum(p.stat().st_size for p in output.rglob("*") if p.is_file())
