@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build the pruned STeaMi dev site published on GitHub Pages.
 
-The interface is served at the root of a custom domain (vittascience.steami.cc),
-so the absolute /openInterface/... and /public/... paths work unchanged. Only
+The site is served at the root of a custom domain (vittascience.steami.cc), so
+the absolute /openInterface/... and /public/... paths work unchanged. The
+interface lives at /steami/; the root only redirects there. Only
 the files the STeaMi entry points need are kept; the rest of the repository
 (other interfaces, website content) is left out to stay well under the 1 GB
 Pages limit. Every local asset referenced by the entry points is verified to
@@ -52,7 +53,7 @@ KEEP_FRAGMENTS = (
     "openInterface/esp32/assets/js/simulator/experience/textures",
 )
 
-ENTRY_POINTS = ("index.html", "steami/index.html", "openInterface/steami/prodBody.html")
+ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html")
 
 # The entry points and the shared loader also request files that only exist on
 # Vittascience's production CDN (closed source). Without them the page logs
@@ -80,7 +81,26 @@ STUB_HEADER = "// Development stub: this file is closed-source in production.\n"
 # the file). Loaded first in <head>, before the interface rewrites the URL.
 WIKI_CODE_SOURCE = ".github/pages/wiki-code.js"
 WIKI_CODE_PATH = "/openInterface/steami/assets/js/pages-dev/wiki-code.js"
-WIKI_CODE_ENTRY_POINTS = ("index.html", "steami/index.html")
+WIKI_CODE_ENTRY_POINTS = ("steami/index.html",)
+
+
+# The interface reads its name in the URL path (CodeManager): at the root it gets
+# "/" and breaks (no simulator button...). The root sends to /steami/ and keeps
+# the query and the fragment (?mode=code#code=... of the STeaMi wiki).
+ROOT_REDIRECT = """<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <title>Interface STeaMi de Vittascience</title>
+    <script>location.replace('/steami/' + location.search + location.hash);</script>
+    <meta http-equiv="refresh" content="0; url=/steami/">
+    <link rel="canonical" href="/steami/">
+</head>
+<body>
+    <p><a href="/steami/">Interface STeaMi de Vittascience</a></p>
+</body>
+</html>
+"""
 
 
 class EntryPoint(HTMLParser):
@@ -147,9 +167,7 @@ def main():
     for rel in KEEP_DIRS + KEEP_FRAGMENTS:
         copy_fragment(rel, output)
     shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
-    # Serve the interface at the domain root; /steami/ stays available too.
-    # All entry-point references are absolute, so the copy works unchanged.
-    shutil.copytree(ROOT / "steami", output, dirs_exist_ok=True)
+    (output / "index.html").write_text(ROOT_REDIRECT, encoding="utf-8")
     # Production CDN layout: the shared tree is also served under /interfaces/.
     shutil.copytree(output / "openInterface" / "interfaces", output / INTERFACES_ALIAS)
     for rel, body in CLOSED_SOURCE_STUBS.items():

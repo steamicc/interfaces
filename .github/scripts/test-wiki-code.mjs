@@ -77,6 +77,7 @@ const state = `(() => {
     text: Main.getTextCode(),
     editor: editor.getValue(),
     hash: location.hash,
+    path: location.pathname,
     mode: new URLSearchParams(location.search).get('mode'),
     codingMode: Main.getCodingMode(),
     readOnly: editor.getReadOnly(),
@@ -84,8 +85,8 @@ const state = `(() => {
   });
 })()`;
 
-async function open(fragment, simulate = false) {
-  const url = new URL(page);
+async function open(fragment, simulate = false, base = page) {
+  const url = new URL(base);
   url.hash = fragment;
   const tab = await openTab(url.href);
   try {
@@ -119,6 +120,14 @@ if (!loaded.simulated?.includes('print("été ✓ 🌡")')) {
   failures.push('simulator does not run the program: ' + JSON.stringify(loaded.simulated));
 }
 
+// The root redirects to /steami/ and keeps the query and the fragment
+const root = new URL('/', page);
+root.search = page.search;
+const redirected = await open('code=' + Buffer.from(program, 'utf8').toString('base64url'), false, root);
+if (redirected.path !== '/steami/' || redirected.text !== program || redirected.codingMode !== 'code') {
+  failures.push('root redirect lost the program: ' + JSON.stringify(redirected));
+}
+
 const invalid = await open('code=%%%not-base64');
 if (invalid.editor === program || invalid.hash !== '') {
   failures.push('invalid fragment not ignored: ' + JSON.stringify(invalid));
@@ -128,4 +137,4 @@ if (failures.length) {
   console.error(failures.join('\n'));
   process.exit(1);
 }
-console.log('wiki-code: program loaded from #code, invalid fragment ignored');
+console.log('wiki-code: program loaded from #code (also through the root redirect), invalid fragment ignored');
