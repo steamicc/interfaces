@@ -69,7 +69,9 @@ Blockly.Python.sensors_steami_magnetometerCalibrationOk = (block) => steamiCalib
 function steamiGroveI2cSensor(name, module, importStatement, constructor, extraArgs = '') {
     Blockly.Python.addImport('machine', IMPORT_MACHINE);
     Blockly.Python.addImport(module, importStatement);
-    Blockly.Python.addInit('steami_external_i2c', 'steami_external_i2c = machine.I2C(3, freq=100000)');
+    // "I2CEXT" is the firmware's name for the external bus (I2C3: STEMMA/Qwiic
+    // connectors and edge pins P19/P20), defined by the STeaMi board files.
+    Blockly.Python.addInit('steami_external_i2c', 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)');
     Blockly.Python.addInit(name, name + ' = ' + constructor + '(i2c=steami_external_i2c' + extraArgs + ')');
 }
 

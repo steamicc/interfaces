@@ -340,6 +340,49 @@ async function testBleImport(revision, result) {
   }
 }
 
+async function testGroveI2c(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // A Grove block generates its own external-bus setup: it must use the
+    // firmware's named bus I2CEXT (I2C3), then run in the simulator.
+    await startProgram(browser, revision, 'pass\n');
+    const code = await evaluate(`(() => {
+      const ws = new Blockly.Workspace();
+      Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+        '<xml xmlns="https://developers.google.com/blockly/xml"><block type="on_start">' +
+        '<statement name="DO"><block type="communication_serialWrite"><value name="TEXT">' +
+        '<block type="sensors_getBmp280Data"><field name="ADDR">0x77</field>' +
+        '<field name="DATA">TEMP</field></block></value></block></statement></block></xml>'), ws);
+      const generated = Blockly.Python.workspaceToCode(ws);
+      ws.dispose();
+      return generated;
+    })()`);
+    if (!code.includes('machine.I2C("I2CEXT", freq=100000)')) {
+      throw new Error('Grove bus is not I2CEXT: ' + (code.match(/.*I2C\(.*/)?.[0] ?? code.slice(0, 200)));
+    }
+    await evaluate(`ace.edit("content_code").setValue(${JSON.stringify(code)}, -1)`);
+    await until('Grove program saved in the editor', () => evaluate(
+      `CodeManager.getSharedInstance().getCode().trim() === ${JSON.stringify(code.trim())}`,
+    ));
+    await evaluate('document.querySelector("#simulator_replay").click()');
+    await until('Grove BMP280 temperature printed', async () => {
+      const state = await evaluate(`({
+        error: (() => { const e = document.querySelector("#error-message"); return e?.getClientRects().length ? e.innerText.trim() : ""; })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^-?\d+(\.\d+)?\s*$/m.test(state.console);
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-grove-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -554,6 +597,11 @@ if (options.wiki) {
     results.push(bleResult);
     await testBleImport(revision, bleResult);
     bleResult.status = bleResult.error ? 'erreur' : 'verifie';
+    const groveResult = {scenario: 'Capteur Grove BMP280 sur le bus I2CEXT', revision, captures: []};
+    console.log(revision + ' · ' + groveResult.scenario);
+    results.push(groveResult);
+    await testGroveI2c(revision, groveResult);
+    groveResult.status = groveResult.error ? 'erreur' : 'verifie';
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
