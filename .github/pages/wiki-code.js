@@ -6,7 +6,7 @@
 // (/steami/, not the root: CodeManager reads the interface name in the path)
 // The fragment is read before the interface rewrites the URL, then removed so a
 // reload keeps the user's edits. Once the interface has settled, the program
-// replaces the editor content.
+// replaces the editor content, then is translated into blocks (mixed mode).
 (() => {
     const encoded = new URLSearchParams(location.hash.slice(1)).get('code');
     if (encoded === null) return;
@@ -28,8 +28,21 @@
     // code generated from its blocks, are written to the editor in later tasks,
     // and the interface may stay in mixed mode despite ?mode=code (the blocks would
     // then regenerate the code). Switch to code mode, wait until the text code has
-    // been stable for STABLE_MS, then import the program.
+    // been stable for STABLE_MS, then import the program in code mode.
     const STABLE_MS = 600, TIMEOUT_MS = 30000;
+    // Then, as the mixed mode button after an edit in code mode: the program is
+    // translated into blocks (lines without a block become "untranslated code"
+    // blocks) and stays in the editor.
+    const openInMixedMode = () => {
+        Main.importCode(code);
+        Promise.resolve(switchMixedMode(false))
+            .then(() => {
+                // show the start of the program (the workspace keeps its scroll)
+                const workspace = Main.getWorkSpace(), first = workspace.getTopBlocks(true)[0];
+                if (first) workspace.scrollBoundsIntoView?.(first.getBoundingRectangleWithoutChildren?.() || first.getBoundingRectangle());
+            })
+            .catch((error) => console.warn('[wiki-code] blocks translation failed, code mode kept:', error));
+    };
     const importWhenStable = () => {
         const start = Date.now();
         let last = null, since = start;
@@ -42,7 +55,7 @@
                 last = current;
                 since = now;
             }
-            if (now - since >= STABLE_MS || now - start >= TIMEOUT_MS) Main.importCode(code);
+            if (now - since >= STABLE_MS || now - start >= TIMEOUT_MS) openInMixedMode();
             else setTimeout(check, 100);
         };
         check();

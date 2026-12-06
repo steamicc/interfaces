@@ -78,10 +78,10 @@ const state = `(() => {
     editor: editor.getValue(),
     hash: location.hash,
     path: location.pathname,
-    mode: new URLSearchParams(location.search).get('mode'),
     codingMode: Main.getCodingMode(),
     readOnly: editor.getReadOnly(),
     blocksWidth: document.querySelector('.ide-block')?.getBoundingClientRect().width ?? null,
+    blocks: Main.getWorkSpace().getAllBlocks(false).map((block) => block.type),
   });
 })()`;
 
@@ -111,12 +111,16 @@ const failures = [];
 if (loaded.text !== program) failures.push('program not in the code manager: ' + JSON.stringify(loaded.text));
 if (loaded.editor !== program) failures.push('program not in the editor: ' + JSON.stringify(loaded.editor));
 if (loaded.hash !== '') failures.push('fragment not removed: ' + loaded.hash);
-if (loaded.mode !== 'code') failures.push('no mode=code in the URL: ' + loaded.mode);
-if (loaded.codingMode !== 'code') failures.push('interface not in code mode: ' + loaded.codingMode);
-// code mode on screen too (switchCodeMode): blocks workspace hidden, editor writable
-if (loaded.readOnly) failures.push('editor still read-only (mixed layout)');
-if (loaded.blocksWidth !== 0) failures.push('blocks workspace still shown: width ' + loaded.blocksWidth);
-if (!loaded.simulated?.includes('print("été ✓ 🌡")')) {
+// opened as with the mixed mode button after an edit in code mode: program
+// translated into blocks, still in the editor, which stays writable
+if (loaded.codingMode !== 'mixed') failures.push('interface not in mixed mode: ' + loaded.codingMode);
+if (loaded.readOnly) failures.push('editor read-only');
+if (!(loaded.blocksWidth > 0)) failures.push('blocks workspace hidden: width ' + loaded.blocksWidth);
+// the default project only has on_start and forever
+if (!loaded.blocks.includes('text_comment') || loaded.blocks.includes('forever')) {
+  failures.push('program not translated into blocks: ' + loaded.blocks.join(', '));
+}
+if (!loaded.simulated?.includes('été ✓ 🌡')) {
   failures.push('simulator does not run the program: ' + JSON.stringify(loaded.simulated));
 }
 
@@ -124,7 +128,7 @@ if (!loaded.simulated?.includes('print("été ✓ 🌡")')) {
 const root = new URL('/', page);
 root.search = page.search;
 const redirected = await open('code=' + Buffer.from(program, 'utf8').toString('base64url'), false, root);
-if (redirected.path !== '/steami/' || redirected.text !== program || redirected.codingMode !== 'code') {
+if (redirected.path !== '/steami/' || redirected.text !== program || redirected.codingMode !== 'mixed') {
   failures.push('root redirect lost the program: ' + JSON.stringify(redirected));
 }
 
