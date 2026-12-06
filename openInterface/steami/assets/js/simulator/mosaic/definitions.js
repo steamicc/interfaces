@@ -55,6 +55,7 @@ Simulator.Mosaic.getPinDef = (pin, mod) => {
 
 Simulator.Mosaic.externalLibraries = {
     // python common libraries
+    'src/lib/_framebuf_accel.js': Simulator.PATH_LIB + 'steami/framebuf_accel.js',
     'src/lib/framebuf.py': Simulator.PATH_LIB_COMMON + 'micropython/framebuf.py',
     // js common libraries
     'src/builtin/sys.js': Simulator.PATH_LIB + 'steami/sys.js',
@@ -85,7 +86,8 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/stm32_vl53l0x.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_vl53l0x.js',
     'src/lib/stm32_dht.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_dht.js',
     'src/lib/stm32_sgp30.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_sgp30.js',
-    'src/lib/stm32_scd30.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_scd30.js',
+    'src/lib/_steami_scd30_base.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_scd30.js',
+    'src/lib/stm32_scd30.py': Simulator.PATH_LIB + 'steami/stm32_scd30.py',
     'src/lib/stm32_hm330x.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_hm330x.js',
     'src/lib/stm32_bmp280.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_bmp280.js',
     'src/lib/stm32_gas.js': Simulator.PATH_LIB_COMMON + 'stm32/grove/stm32_gas.js',
@@ -117,7 +119,6 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/steami_screen/__init__.py': Simulator.PATH_LIB + 'steami/steami_screen/__init__.py',
     'src/lib/steami_screen/const.py': Simulator.PATH_LIB + 'steami/steami_screen/const.py',
     'src/lib/ssd1327.js': Simulator.PATH_LIB + 'steami/ssd1327.js',
-    'src/lib/HTS221.js': Simulator.PATH_LIB + 'steami/HTS221.js',
     'src/lib/daplink_bridge/__init__.py': Simulator.PATH_LIB + 'steami/daplink_bridge/__init__.py',
     'src/lib/daplink_bridge/const.py': Simulator.PATH_LIB + 'steami/daplink_bridge/const.py',
     'src/lib/daplink_flash.py': Simulator.PATH_LIB + 'steami/daplink_flash.py',
@@ -508,11 +509,10 @@ Simulator.Mosaic.specific = {
             return (duty / PWM_MAX_DUTY * 100 - 3) * 180 / (12.5 - 3) - 90;
         },
         getServoSpeed(duty) {
-            const GAP = -10;
             if (duty == 0) {
                 return 0;
             }
-            return 100 * ((duty / PWM_MAX_DUTY * 100 - 3) * 2 / (12.5 - 3) - 2 + GAP / 90);
+            return (duty / PWM_MAX_DUTY * 100 - 7.5) * 40;
         }
     },
 
@@ -729,7 +729,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /hts\.temperature\(\)|\b(?:Temperature|WSEN_HIDS|WSEN_PADS|BME280|ISM330DL|LIS2MDL)\s*\(|\.dew_point\s*\(/,
+            regex: /\b(?:Temperature|WSEN_HIDS|WSEN_PADS|BME280|ISM330DL|LIS2MDL)\s*\(|\.dew_point\s*\(/,
             id: "hts221-temp",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.temperature') },
@@ -750,7 +750,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /hts\.humidity\(\)|\b(?:Humidity|WSEN_HIDS|BME280)\s*\(/,
+            regex: /\b(?:Humidity|WSEN_HIDS|BME280)\s*\(/,
             id: "hts221-hum",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.humidity') },

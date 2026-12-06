@@ -1046,7 +1046,7 @@ const $builtinmodule = function () {
                 return none;
             }, [white, py(1)]);
         define(members, "title", ["self", "text", "color"], (_, value, ink) => {
-            text(js(value), screenCenter(), widgetPixels(28), color(ink), "center", widgetPixels(24), widgetPixels(136));
+            text(js(value), screenCenter(), widgetPixels(37), color(ink), "center", widgetPixels(18), widgetPixels(116));
             return none;
         }, [py([153, 153, 153])]);
         define(members, "value", ["self", "val", "unit", "at", "label", "color", "scale", "y_offset"],
@@ -1081,21 +1081,35 @@ const $builtinmodule = function () {
         define(members, "gauge", ["self", "val", "min_val", "max_val", "color", "arc_width"],
             (_, value, min, max, ink, width) => {
                 const ctx = context();
+                const cx = screenCenter();
+                const cy = screenCenter();
+                const thickness = width === none ? Math.max(5, Math.floor(cx / 9)) : js(width);
+                const inset = panelSize() > 128 ? pixels(4) : 1;
+                const radius = cx - thickness / 2 - inset;
                 const start = 0.75 * Math.PI;
                 const span = 1.5 * Math.PI;
-                const thickness = width === none ? widgetPixels(10) : js(width);
-                const arc = (end, stroke) => {
+                const ratio = fraction(js(value), js(min), js(max));
+                const arc = (end, stroke, lineWidth) => {
                     ctx.strokeStyle = stroke;
-                    ctx.lineWidth = thickness;
+                    ctx.lineWidth = lineWidth;
                     ctx.beginPath();
-                    ctx.arc(screenCenter(), widgetPixels(127), widgetPixels(79), start, end);
+                    ctx.arc(cx, cy, radius, start, end);
                     ctx.stroke();
                 };
                 ctx.save();
-                arc(start + span, "#555");
-                arc(start + span * fraction(js(value), js(min), js(max)), color(ink));
+                arc(start + span, "#555", thickness);
+                if (ratio > 0) {
+                    arc(start + span * ratio, color(ink), thickness + 2);
+                }
                 ctx.restore();
-                text(js(value), screenCenter(), widgetPixels(111), "#fff", "center", widgetPixels(32), widgetPixels(132));
+                const rLabel = radius - thickness - pixels(10) + (panelSize() > 128 ? thickness / 2 : 0);
+                const labelText = (v) => (typeof v === "number" && Math.abs(v) < 1e9 ? String(Math.trunc(v)) : "--");
+                for (const [label, deg] of [[labelText(js(min)), 143], [labelText(js(max)), 397]]) {
+                    const a = deg * Math.PI / 180;
+                    const px = cx + rLabel * Math.cos(a);
+                    const py = cy + rLabel * Math.sin(a);
+                    text(label, px, py, "#888", "center", widgetPixels(12), widgetPixels(40));
+                }
                 return none;
             }, [py(0), py(100), py([187, 187, 187]), none]);
 

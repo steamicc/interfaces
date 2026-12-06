@@ -118,8 +118,9 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             // sensors - gas
             "sensors_SCD30_forcedCalibration": this.Set.number('DEFAULT', 420),
             // actuators - motors
-            "actuators_setServoAngle": this.Set.number("ANGLE", 90),
-            "actuators_continuousServo_setSpeed": this.Set.number("SPEED", 100),
+            // P10 uses TIM16. P7 and P11 share TIM1 with the built-in buzzer.
+            "actuators_setServoAngle": this.Set.field("PIN", "'P10'") + this.Set.number("ANGLE", 0),
+            "actuators_continuousServo_setSpeed": this.Set.field("PIN", "'P10'") + this.Set.number("SPEED", 100),
             "actuators_setMotorPower": this.Set.number("POWER", 100),
             "actuators_setVibrationMotorState": this.Set.state(),
             "actuators_setGroveRelayState": this.Set.state(),

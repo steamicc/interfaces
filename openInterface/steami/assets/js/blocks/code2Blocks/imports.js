@@ -71,13 +71,8 @@ const LIB_IMPORT = {
     IMPORT_STM32_BLE_SENSOR: "from stm32_ble_sensor import BLESensor",
     IMPORT_STM32_BLE_UART: "from stm32_ble_uart import UART_BLE",
 
-    // Shield
-    IMPORT_HTS221: "import hts221",
-    IMPORT_LIS2DW12: "import LIS2DW12",
-    IMPORT_LIS2MDL: "import LIS2MDL",
-    IMPORT_LPS22: "import LPS22",
-    IMPORT_LSM6DSO: "import LSM6DSO",
-    IMPORT_STTS751: "import STTS751",
+    // STeaMi sensor drivers
+    IMPORT_LIS2MDL: "from lis2mdl import LIS2MDL",
 
     // Robot libraries
     IMPORT_STM32_ALPHABOT_V2: "from stm32_alphabot_v2 import AlphaBot_v2",
@@ -85,7 +80,7 @@ const LIB_IMPORT = {
 
     // Grove modules libraries - I2C
     IMPORT_STM32_BMP280: "from stm32_bmp280 import BMP280",
-    IMPORT_STM32_COLOR_SENSOR: "from stm32_colorSensor import GroveI2cColorSensorV2",
+    IMPORT_STM32_COLOR_SENSOR: "from stm32_colorSensor import TCS34725",
     IMPORT_STM32_GAS: "from stm32_gas import GAS",
     IMPORT_STM32_HM330X: "from stm32_hm330x import HM330X",
     IMPORT_STM32_LCD1602: "from stm32_lcd_i2c import LCD1602",

@@ -161,31 +161,46 @@ async function startProgram(browser, revision, code) {
     ));
   }
   const toggle = () => evaluate('document.querySelector("#run_simulator").click()');
-  // Opening the simulator runs the current program automatically. Use a no-op
-  // program for the wiki so the example only runs on the chosen revision.
-  await setCode(options.wiki ? 'pass' : code);
-  await toggle();
-  await until('simulator is open', () => evaluate(`
-    Simulator.isOpen && typeof document.querySelector("#steami-simulator-release")?.onchange === "function"
-  `));
-  await evaluate(`
-    (() => {
-      const select = document.querySelector("#steami-simulator-release");
-      select.value = ${JSON.stringify(revision)};
-      select.dispatchEvent(new Event("change", {bubbles: true}));
-    })()
-  `);
   if (options.wiki) {
-    await until('simulator initialization finished', () => evaluate('!!Simulator.extract_mod'));
-    await evaluate('window.steamiE2EInitialModule = Simulator.extract_mod');
-    await toggle();
-    await until('simulator is closed', () => evaluate('!Simulator.isOpen'));
+    await until('STeaMi simulator definition', () => evaluate(
+      'typeof Simulator !== "undefined" && typeof Simulator.Mosaic?.updateSteamiRelease === "function"',
+    ));
+    // Opening runs the editor contents immediately, so configure the board first.
+    await evaluate(`Simulator.Mosaic.updateSteamiRelease(${JSON.stringify(revision)})`);
     await setCode(code);
+    await evaluate(`
+      (() => {
+        const frequencies = new Set();
+        window.steamiE2ETones = frequencies;
+        const source = window.AudioScheduledSourceNode?.prototype;
+        if (!source || !window.OscillatorNode) return;
+        const start = source.start;
+        source.start = function (...args) {
+          const result = start.apply(this, args);
+          if (this instanceof OscillatorNode && frequencies.size < 64) {
+            frequencies.add(this.frequency.value);
+          }
+          return result;
+        };
+      })()
+    `);
     await toggle();
     await until('example is open on the requested revision', () => evaluate(`
       Simulator.isOpen && Simulator.Mosaic.steamiRelease === ${JSON.stringify(revision)}
     `));
   } else {
+    await setCode(code);
+    await toggle();
+    await until('simulator is open', () => evaluate(`
+      Simulator.isOpen && typeof document.querySelector("#steami-simulator-release")?.onchange === "function"
+    `));
+    await evaluate(`
+      (() => {
+        const select = document.querySelector("#steami-simulator-release");
+        select.value = ${JSON.stringify(revision)};
+        select.dispatchEvent(new Event("change", {bubbles: true}));
+      })()
+    `);
     await evaluate('document.querySelector("#simulator_replay").click()');
   }
 }
@@ -325,6 +340,49 @@ async function testBleImport(revision, result) {
   }
 }
 
+async function testGroveI2c(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // A Grove block generates its own external-bus setup: it must use the
+    // firmware's named bus I2CEXT (I2C3), then run in the simulator.
+    await startProgram(browser, revision, 'pass\n');
+    const code = await evaluate(`(() => {
+      const ws = new Blockly.Workspace();
+      Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+        '<xml xmlns="https://developers.google.com/blockly/xml"><block type="on_start">' +
+        '<statement name="DO"><block type="communication_serialWrite"><value name="TEXT">' +
+        '<block type="sensors_getBmp280Data"><field name="ADDR">0x77</field>' +
+        '<field name="DATA">TEMP</field></block></value></block></statement></block></xml>'), ws);
+      const generated = Blockly.Python.workspaceToCode(ws);
+      ws.dispose();
+      return generated;
+    })()`);
+    if (!code.includes('machine.I2C("I2CEXT", freq=100000)')) {
+      throw new Error('Grove bus is not I2CEXT: ' + (code.match(/.*I2C\(.*/)?.[0] ?? code.slice(0, 200)));
+    }
+    await evaluate(`ace.edit("content_code").setValue(${JSON.stringify(code)}, -1)`);
+    await until('Grove program saved in the editor', () => evaluate(
+      `CodeManager.getSharedInstance().getCode().trim() === ${JSON.stringify(code.trim())}`,
+    ));
+    await evaluate('document.querySelector("#simulator_replay").click()');
+    await until('Grove BMP280 temperature printed', async () => {
+      const state = await evaluate(`({
+        error: (() => { const e = document.querySelector("#error-message"); return e?.getClientRects().length ? e.innerText.trim() : ""; })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^-?\d+(\.\d+)?\s*$/m.test(state.console);
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-grove-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -340,10 +398,27 @@ async function wikiInventory(root) {
   );
 }
 
-function classifyWikiError(example, revision, message) {
+function usesInternalSSD1327(example) {
+  return example.source?.includes('/ssd1327/examples/') ||
+    (/\bssd1327\.WS_OLED_128X128_SPI\s*\(/.test(example.code) &&
+      /\bSPI\s*\(\s*1\s*\)/.test(example.code));
+}
+
+function isFirmwareBenchmark(code) {
+  return /^\s*@micropython\.native\b/m.test(code) &&
+    /^\s*@micropython\.viper\b/m.test(code) &&
+    /\btime\.ticks_us\s*\(/.test(code) &&
+    /\btime\.ticks_diff\s*\(/.test(code);
+}
+
+function classifyWikiError(example, revision, message, consoleText) {
   if (/SyntaxError/.test(message) && /^\s*async def\s/m.test(example.code)) return 'asyncio_non_pris_en_charge';
   const source = example.source ?? '';
   const intentionalExit = /^SystemExit:/.test(message);
+  if (intentionalExit && source.endsWith('/steami_config/examples/erase_config.py') &&
+      /No press for 10 s: nothing erased\.|Cancelled: nothing erased\./.test(consoleText)) {
+    return 'termine';
+  }
   if (revision !== 'V1c') {
     if (/GC9A01 is only available on STeaMi V1c/.test(message)) return 'ecran_absent';
     if (/BME280NotFound:/.test(message) || (intentionalExit && source.includes('/bme280/'))) {
@@ -366,6 +441,7 @@ async function testWikiExample(example, result, filename) {
     const startDeadline = Date.now() + 12000;
     let deadline;
     let snapshot;
+    const outputs = new Map();
     do {
       snapshot = await browser.evaluate(`
         (() => {
@@ -375,13 +451,22 @@ async function testWikiExample(example, result, filename) {
           const frame = screen?.getContext("2d").getImageData(0, 0, screen.width, screen.height).data;
           return {
             started: !!Simulator.mainExecutionStarted,
-            finished: !!Simulator.extract_mod && Simulator.extract_mod !== window.steamiE2EInitialModule,
+            finished: !!Simulator.extract_mod,
             error: error?.getClientRects().length ? error.innerText.trim() : "",
             console,
+            outputs: Object.entries(Simulator.a11yOutputs ?? {}).flatMap(([id, entry]) =>
+              typeof entry.value === "number" && entry.value !== 0 ? [[id, entry.value]] : []
+            ),
+            tones: [...window.steamiE2ETones],
             display: !!frame?.some((value, i) => i % 4 !== 3 && value > 0),
           };
         })()
       `);
+      for (const [id, value] of snapshot.outputs) {
+        if (!outputs.has(id)) outputs.set(id, new Set());
+        const values = outputs.get(id);
+        if (values.size < 64) values.add(value);
+      }
       if (snapshot.error || snapshot.finished) break;
       if (snapshot.started && deadline === undefined) deadline = Date.now() + observeMs;
       await delay(120);
@@ -389,9 +474,11 @@ async function testWikiExample(example, result, filename) {
 
     result.console = snapshot.console;
     result.display = snapshot.display;
+    result.outputs = Object.fromEntries([...outputs].map(([id, values]) => [id, [...values]]));
+    result.tones = snapshot.tones;
     if (snapshot.error) {
-      result.status = classifyWikiError(example, result.revision, snapshot.error);
-      result.error = snapshot.error;
+      result.status = classifyWikiError(example, result.revision, snapshot.error, snapshot.console);
+      if (result.status !== 'termine') result.error = snapshot.error;
     } else if (snapshot.finished) {
       result.status = 'termine';
     } else if (!snapshot.started) {
@@ -401,7 +488,7 @@ async function testWikiExample(example, result, filename) {
         const text = line.trim();
         return text && !/^((?:Lancement|Arrêt) de la simulation|Simulation (?:started|stopped)|Bienvenue sur l.interface|Welcome to)/i.test(text);
       });
-      result.status = snapshot.display || printed.length ? 'sortie_observee' : 'a_verifier';
+      result.status = snapshot.display || printed.length || outputs.size || result.tones.length ? 'sortie_observee' : 'a_verifier';
     }
   } catch (error) {
     result.status = 'erreur';
@@ -463,6 +550,12 @@ if (options.wiki) {
       if (example.erreur) {
         result.status = 'erreur_inventaire';
         result.error = example.erreur;
+      } else if (revision === 'V1c' && usesInternalSSD1327(example)) {
+        result.status = 'ecran_absent';
+        result.note = 'Le pilote SSD1327 vise l’écran interne des cartes V1a et V1b. La V1c utilise un GC9A01.';
+      } else if (isFirmwareBenchmark(example.code)) {
+        result.status = 'benchmark_materiel';
+        result.note = 'Mesure à effectuer sur carte. Skulpt exécute les fonctions sans les modes de compilation MicroPython native et viper.';
       } else if (example.fichiers?.length) {
         result.status = 'fichiers_requis';
         result.files = example.fichiers;
@@ -504,6 +597,11 @@ if (options.wiki) {
     results.push(bleResult);
     await testBleImport(revision, bleResult);
     bleResult.status = bleResult.error ? 'erreur' : 'verifie';
+    const groveResult = {scenario: 'Capteur Grove BMP280 sur le bus I2CEXT', revision, captures: []};
+    console.log(revision + ' · ' + groveResult.scenario);
+    results.push(groveResult);
+    await testGroveI2c(revision, groveResult);
+    groveResult.status = groveResult.error ? 'erreur' : 'verifie';
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
@@ -516,6 +614,7 @@ const labels = {
   termine: 'Programme terminé',
   sortie_observee: 'Sortie observée',
   a_verifier: 'Aucune sortie observée',
+  benchmark_materiel: 'Benchmark à exécuter sur carte',
   demarrage_non_observe: 'Démarrage non observé',
   asyncio_non_pris_en_charge: 'Syntaxe asynchrone indisponible',
   capteur_absent: 'Capteur absent sur cette révision',
@@ -530,7 +629,12 @@ const sections = results.map(result => `<details${options.wiki ? '' : ' open'}>
 <summary>${escape(result.revision)} · ${escape(labels[result.status])} · ${escape(result.scenario)}</summary>
 ${result.page ? `<p>${escape(result.page)}${result.line ? ':' + result.line : ''}</p>` : ''}
 ${result.error ? `<pre>${escape(result.error)}</pre>` : ''}
+${result.note ? `<p>${escape(result.note)}</p>` : ''}
 ${result.files?.length ? `<p>${escape(result.files.join(', '))}</p>` : ''}
+${Object.entries(result.outputs ?? {}).map(([id, values]) =>
+  `<p>${escape(id)} · ${escape(values.join(', '))}</p>`
+).join('')}
+${result.tones?.length ? `<p>Fréquences audio · ${escape(result.tones.join(', '))} Hz</p>` : ''}
 ${result.console ? `<pre>${escape(result.console)}</pre>` : ''}
 ${result.captureError ? `<p>Capture indisponible · ${escape(result.captureError)}</p>` : ''}
 ${result.captures.map(file => `<a href="${escape(file)}"><img loading="lazy" src="${escape(file)}" alt="${escape(file)}"></a>`).join('\n')}

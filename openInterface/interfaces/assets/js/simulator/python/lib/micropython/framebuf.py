@@ -8,6 +8,11 @@
 #
 # À compléter si tu veux d'autres formats ou text/ellipse/poly.
 
+try:
+    import _framebuf_accel
+except ImportError:
+    _framebuf_accel = None
+
 # Constantes de format (valeurs arbitraires mais stables)
 MONO_VLSB   = 0
 MONO_HLSB   = 1
@@ -123,6 +128,8 @@ class FrameBuffer:
         self.format = format
         self.stride = int(stride) if stride is not None else self.width
         self.buf = buffer
+        self._native = (_framebuf_accel is not None and type(self) is FrameBuffer
+                        and type(buffer) is bytearray and hasattr(buffer, "_data"))
 
         if self.format == GS4_HMSB:
             self._bits = 4
@@ -155,6 +162,9 @@ class FrameBuffer:
             if c is None:
                 return 0
             return
+
+        if self._native and c is None:
+            return _framebuf_accel.read(self.buf._data, self._row_bytes, self.format, x, y)
 
         bit = x * self._bits
         byte_index = y * self._row_bytes + bit // 8
@@ -256,6 +266,11 @@ class FrameBuffer:
         h = int(h)
         if w <= 0 or h <= 0:
             return
+        if self._native and self._bits == 1:
+            _framebuf_accel.fill_mono(self.buf._data, self._row_bytes, self.format,
+                                     max(0, x), max(0, y), min(self.width, x + w),
+                                     min(self.height, y + h), bool(c))
+            return
         y_end = y + h
         for iy in range(y, y_end):
             self.hline(x, iy, w, c)
@@ -306,6 +321,13 @@ class FrameBuffer:
                 fbuf = FrameBuffer(src_buf, w, h, fmt, src_stride)
             else:
                 raise TypeError("fbuf doit être un FrameBuffer ou un tuple/list")
+
+        if self._native and fbuf._native and palette is None and isinstance(key, int):
+            _framebuf_accel.blit(self.buf._data, self._row_bytes, self.format,
+                                fbuf.buf._data, fbuf._row_bytes, fbuf.format, x, y,
+                                max(0, -x), max(0, -y), min(fbuf.width, self.width - x),
+                                min(fbuf.height, self.height - y), key)
+            return
 
         for sy in range(fbuf.height):
             dy = y + sy

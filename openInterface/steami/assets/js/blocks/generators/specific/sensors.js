@@ -10,7 +10,7 @@ Blockly.Python.addReservedWords([
     ...STEAMI_CLASSES,
     ...STEAMI_CLASSES.map((name) => "steami_" + name.toLowerCase()),
     "Steami", "Function", "tone", "no_tone", "Pad", "PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29",
-    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29"
+    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
 ].join(","));
 
 Blockly.Python.sensors_steami_temperature = () => steamiReading("Temperature", "read()");
@@ -64,3 +64,108 @@ function steamiCalibrationResult(block, name) {
 
 Blockly.Python.sensors_steami_compassCalibrationOk = (block) => steamiCalibrationResult(block, "Compass");
 Blockly.Python.sensors_steami_magnetometerCalibrationOk = (block) => steamiCalibrationResult(block, "Magnetometer");
+
+/** Initialize an external Grove sensor on the edge/STEMMA/Qwiic I2C bus. */
+function steamiGroveI2cSensor(name, module, importStatement, constructor, extraArgs = '') {
+    Blockly.Python.addImport('machine', IMPORT_MACHINE);
+    Blockly.Python.addImport(module, importStatement);
+    // "I2CEXT" is the firmware's name for the external bus (I2C3: STEMMA/Qwiic
+    // connectors and edge pins P19/P20), defined by the STeaMi board files.
+    Blockly.Python.addInit('steami_external_i2c', 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)');
+    Blockly.Python.addInit(name, name + ' = ' + constructor + '(i2c=steami_external_i2c' + extraArgs + ')');
+}
+
+function steamiGroveTemperature(block, code) {
+    switch (block.getFieldValue("UNIT")) {
+        case "FAHRENHEIT":
+            return [code + "*9/5 + 32", Blockly.Python.ORDER_ADDITIVE];
+        case "KELVIN":
+            return [code + " + 273.15", Blockly.Python.ORDER_ADDITIVE];
+        default:
+            return [code, Blockly.Python.ORDER_ATOMIC];
+    }
+}
+
+Blockly.Python.sensors_getSgp30Gas = function (block) {
+    steamiGroveI2cSensor('sgp30', 'stm32_sgp30', IMPORT_STM32_SGP30, 'SGP30');
+    const method = block.getFieldValue("GAS") === "CO2" ? "co2_equivalent" : "total_organic_compound";
+    return ["sgp30." + method + "()", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_getMultichannelGas = function (block) {
+    steamiGroveI2cSensor('multichannel', 'stm32_gas', IMPORT_STM32_GAS, 'GAS');
+    return ["multichannel.calc_gas(multichannel." + block.getFieldValue("GAS") + ")", Blockly.Python.ORDER_ATOMIC];
+};
+
+function steamiGroveScd30() {
+    steamiGroveI2cSensor('scd30', 'stm32_scd30', IMPORT_STM32_SCD30, 'SCD30');
+    Blockly.Python.addImport('utime', IMPORT_UTIME);
+    Blockly.Python.addPowerOn('scd30', 'scd30.start_continous_measurement()');
+}
+
+Blockly.Python.sensors_SCD30_readData = function (block) {
+    steamiGroveScd30();
+    Blockly.Python.addImport('math', IMPORT_MATH);
+    Blockly.Python.addInit('scd30_data', 'scd30_data = [0, 0, 0]');
+    Blockly.Python.addInit('t_scd', 't_scd = utime.ticks_ms()');
+    Blockly.Python.addFunction('scd30_read', FUNCTIONS_WB55.DEF_SCD30_READ);
+    const data = block.getFieldValue("DATA");
+    if (data === "TEMP") return steamiGroveTemperature(block, "scd30_read(1)");
+    return [data === "CO2" ? "scd30_read(0)" : "scd30_read(2)", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_SCD30_forcedCalibration = function (block) {
+    steamiGroveScd30();
+    Blockly.Python.addFunction('scd30_calibrateSensor', FUNCTIONS_WB55.DEF_SCD30_CALIBRATE);
+    const co2ppm = Blockly.Python.valueToCode(block, "DEFAULT", Blockly.Python.ORDER_ATOMIC) || "0";
+    return "scd30_calibrateSensor(" + co2ppm + ")" + NEWLINE;
+};
+
+Blockly.Python.sensors_getParticulateMatter = function (block) {
+    steamiGroveI2cSensor('hm330x', 'stm32_hm330x', IMPORT_STM32_HM330X, 'HM330X');
+    return ["hm330x.getData(" + block.getFieldValue("TYPE") + ")", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_getBmp280Data = function (block) {
+    steamiGroveI2cSensor('bmp280', 'stm32_bmp280', IMPORT_STM32_BMP280, 'BMP280', ', addr=' + block.getFieldValue("ADDR"));
+    Blockly.Python.addPowerOn('bmp280', 'bmp280.set_default_measure()');
+    const data = block.getFieldValue("DATA");
+    if (data === "TEMP") return steamiGroveTemperature(block, "bmp280.temperature()");
+    return [data === "PRESS" ? "bmp280.pressure()" : "bmp280.altitude()", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_TH02readData = function (block) {
+    steamiGroveI2cSensor('th02', 'stm32_th02', IMPORT_STM32_TH02, 'TH02');
+    if (block.getFieldValue("DATA") === "TEMP") return steamiGroveTemperature(block, "th02.get_temperature()");
+    return ["th02.get_humidity()", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_SHT31readData = function (block) {
+    steamiGroveI2cSensor('sht31', 'stm32_sht31', IMPORT_STM32_SHT31, 'SHT31');
+    if (block.getFieldValue("DATA") === "TEMP") return steamiGroveTemperature(block, "sht31.get_temp_humi()[0]");
+    return ["sht31.get_temp_humi()[1]", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_getSi1145Light = function (block) {
+    steamiGroveI2cSensor('si1145', 'stm32_si1145', IMPORT_STM32_SI1145, 'SI1145');
+    const method = {UV: "read_uv", VIS: "read_visible", IR: "read_ir"}[block.getFieldValue("LIGHT")];
+    return ["si1145." + method + "()", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_colorSensor_getData = function (block) {
+    steamiGroveI2cSensor('colorSensor', 'stm32_colorSensor', 'from stm32_colorSensor import TCS34725', 'TCS34725');
+    return ["colorSensor.html_rgb(colorSensor.read(raw=True))[" + block.getFieldValue("DATA") + "]", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.sensors_VL53L0X_getRangeMillimeters = function (block) {
+    steamiGroveI2cSensor('vl53l0x', 'stm32_vl53l0x', IMPORT_STM32_VL53L0X, 'VL53L0X');
+    const reading = "vl53l0x.getRangeMillimeters()";
+    switch (block.getFieldValue("UNIT")) {
+        case "Centimeter":
+            return [reading + "/10", Blockly.Python.ORDER_MULTIPLICATIVE];
+        case "Meter":
+            return [reading + "/1000", Blockly.Python.ORDER_MULTIPLICATIVE];
+        default:
+            return [reading, Blockly.Python.ORDER_ATOMIC];
+    }
+};

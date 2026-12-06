@@ -60,16 +60,6 @@ const TOOLBOX_VITTASCIENCE_CATEGORIES = [
     //     "contents": []
     // },
     {
-        "kind": "category",
-        "toolboxitemid": "ia",
-        "name": "%{BKY_CATEGORY_VITTAIA}",
-        "style": "ia_category",
-        "cssConfig": {
-            "icon": "icon_blockly fas fa-brain"
-        },
-        "contents": []
-    },
-    {
         "kind": "sep",
         "id": "sep1",
     },
@@ -156,38 +146,6 @@ const TOOLBOX_VITTASCIENCE_CATEGORIES = [
 ];
 
 const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
-    "actuators": [
-        {
-            "kind": "category",
-            "toolboxitemid": "actuators_motors",
-            "name": "%{BKY_SUBCATEGORY_MOTORS}",
-            "style": "actuators_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-gears"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
-            "toolboxitemid": "actuators_mosfet",
-            "name": "%{BKY_SUBCATEGORY_MOSFET}",
-            "style": "actuators_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-bolt"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
-            "toolboxitemid": "actuators_music",
-            "name": "%{BKY_SUBCATEGORY_MUSIC}",
-            "style": "actuators_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-music"
-            },
-            "contents": []
-        }
-    ],
     "display": [
         {
             "kind": "category",
@@ -196,16 +154,6 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "style": "display_category",
             "cssConfig": {
                 "icon": "icon_blockly svgIcon"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
-            "toolboxitemid": "display_screens",
-            "name": "%{BKY_SUBCATEGORY_SCREENS}",
-            "style": "display_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-display"
             },
             "contents": []
         },
@@ -243,21 +191,21 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
         },
         {
             "kind": "category",
-            "toolboxitemid": "io_external_inputs",
-            "name": "%{BKY_SUBCATEGORY_EXTERNAL_INPUTS}",
-            "style": "io_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-toggle-on"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
             "toolboxitemid": "io_pins",
             "name": "%{BKY_SUBCATEGORY_PINS}",
             "style": "io_category",
             "cssConfig": {
                 "icon": "icon_blockly svgIcon"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "io_external_inputs",
+            "name": "%{BKY_SUBCATEGORY_EXTERNAL_INPUTS}",
+            "style": "io_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-toggle-on"
             },
             "contents": []
         }
@@ -290,26 +238,6 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "style": "communication_category",
             "cssConfig": {
                 "icon": "icon_blockly fas fa-file-lines"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
-            "toolboxitemid": "communication_tracking",
-            "name": "%{BKY_SUBCATEGORY_SHORT_TRACKING}",
-            "style": "communication_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-location-dot"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
-            "toolboxitemid": "communication_uart",
-            "name": "%{BKY_SUBCATEGORY_UART}",
-            "style": "communication_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-right-left"
             },
             "contents": []
         }
@@ -366,6 +294,18 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "contents": []
         }
     ],
+    "actuators": [
+        {
+            "kind": "category",
+            "toolboxitemid": "actuators_motors",
+            "name": "%{BKY_SUBCATEGORY_MOTORS}",
+            "style": "actuators_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-gears"
+            },
+            "contents": []
+        }
+    ],
     "robots": [
         {
             "kind": "category",
@@ -374,18 +314,6 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "style": "robots_category",
             "cssConfig": {
                 "icon": "icon_blockly fas fa-robot"
-            },
-            "contents": []
-        }
-    ],
-    "ia": [
-        {
-            "kind": "category",
-            "toolboxitemid": "cameras",
-            "name": "%{BKY_SUBCATEGORY_CAMERAS}",
-            "style": "ia_category",
-            "cssConfig": {
-                "icon": "icon_blockly fa-solid fa-camera"
             },
             "contents": []
         }
@@ -505,8 +433,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
-                        'display_stm32_controlColorLed',
-                        'display_stm32_toggleColorLed',
                         'display_steami_addOledText',
                         'display_steami_setOledPixel',
                         'display_steami_drawOledLine',
@@ -535,78 +461,11 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             ]
         },
         {
-            "subCategoryId": "display_screens",
-            "contents": [
-                {
-                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_LCD}",
-                    "blocks": [
-                        'display_lcdSetText',
-                        'display_lcdClear',
-                        'display_lcdSetColor',
-                        'display_lcdSetColorPalette'
-                    ]
-                },
-                {
-                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_OLED}",
-                    "blocks": [
-                        'display_addOledText',
-                        'display_setOledPixel',
-                        'display_drawOledLine',
-                        'display_setOledBackground',
-                        'display_clearOledScreen'
-                    ]
-                }
-            ]
-        },
-        {
             "subCategoryId": "display_leds",
             "contents": [
                 {
-                    "label": "%{BKY_SUBCATEGORY_NEOPIXEL}",
                     "blocks": [
-                        'display_defineNeopixel',
-                        'display_controlNeopixelLed',
-                        'display_controlColorNeopixelLed',
-                        'display_neopixel_controlAllLedRGB',
-                        'display_neopixel_controlAllLedPalette',
-                        'display_rainbowNeopixel'
-                    ]
-                },
-                {
-                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_LED_MATRIX}",
-                    "blocks": [
-                        'display_led_matrix_DrawBitmap',
-                        'display_led_matrix_clear'
-                    ]
-                },
-                {
-                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_RGB_LED_MATRIX}",
-                    "blocks": [
-                        'display_rgb_led_matrix_DrawBitmap',
-                        'display_rgb_led_matrix_stopDisplay'
-                    ]
-                },
-                {
-                    "label": "%{BKY_SUBCATEGORY_LED}",
-                    "blocks": [
-                        'display_setGroveSocketLed',
-                        'display_setLEDintensity',
-                        'display_setVariableColorLED',
-                        'display_setNumberGrove4Digit',
-                        'display_setClockGrove4Digit',
-                        'display_setLevelLedBar',
-                        'display_my9221_reverse'
-                    ]
-                },
-                {
-                    "label": "%{BKY_SUBCATEGORY_CHAINABLE_LED_RGB}",
-                    "blocks": [
-                        'display_defineChainableRGBLed',
-                        'display_setColorChainableRGBLed',
-                        'display_setPaletteColorChainableRGBLed',
-                        'display_setColorAllChainableRGBLed',
-                        'display_setPaletteAllChainableRGBLed',
-                        'display_resetAllChainableRGBLed'
+                        'display_setGroveSocketLed'
                     ]
                 }
             ]
@@ -650,24 +509,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             ]
         },
         {
-            "subCategoryId": "io_external_inputs",
-            "contents": [
-                {
-                    "blocks": [
-                        'io_getGroveButton',
-                        'io_getGroveSwitch',
-                        'io_getGroveTactile',
-                        'io_getGroveRotaryAngle',
-                        'io_getGroveSlidePotentiometer',
-                        'io_getGroveColoredButton',
-                        'io_setGroveColoredButton',
-                        "io_getGroveThumbJoystick",
-                        "io_getKeypadNumber"
-                    ]
-                }
-            ]
-        },
-        {
             "subCategoryId": "io_pins",
             "contents": [
                 {
@@ -681,6 +522,23 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_stopPwm',
                         'io_readPulseIn',
                         'io_getVoltage'
+                    ]
+                }
+            ]
+        },
+        {
+            "subCategoryId": "io_external_inputs",
+            "contents": [
+                {
+                    "blocks": [
+                        'io_getGroveButton',
+                        'io_getGroveSwitch',
+                        'io_getGroveTactile',
+                        'io_getGroveRotaryAngle',
+                        'io_getGroveSlidePotentiometer',
+                        'io_getGroveColoredButton',
+                        'io_setGroveColoredButton',
+                        'io_getGroveThumbJoystick'
                     ]
                 }
             ]
@@ -706,11 +564,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
-                        // 'communication_ble_STSensorApp_send',
-                        // 'communication_ble_STSensorApp_service',
                         'communication_BLE_SendData',
-                        'communication_BLE_ReadData',
-                        // 'communication_FizziqBT'
+                        'communication_BLE_ReadData'
                     ]
                 }
             ]
@@ -727,44 +582,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'communication_steami_usb_write',
                         'communication_steami_usb_clear',
                         'communication_steami_usb_clearOk'
-                    ]
-                }
-            ]
-        },
-        // {
-        //     "label": "%{BKY_SUBCATEGORY_LORA}",
-        //     "blocks": [
-        //         'communication_loraInit',
-        //         'communication_loraSend',
-        //     ]
-        // },
-        {
-            "subCategoryId": "communication_tracking",
-            "contents": [
-                {
-                    "label": "%{BKY_SUBCATEGORY_GPS}",
-                    "blocks": [
-                        'communication_gps_getNMEA',
-                        'communication_gps_getGGAInformations'
-                    ]
-                },
-                {
-                    "label": "%{BKY_SUBCATEGORY_NFC}",
-                    "blocks": [
-                        'communication_M24SR64_nfc_readTag',
-                        'communication_M24SR64_nfc_writeTag',
-                        'communication_M24SR64_nfc_eraseTag'
-                    ]
-                }
-            ]
-        },
-        {
-            "subCategoryId": "communication_uart",
-            "contents": [
-                {
-                    "blocks": [
-                        'communication_uartInit',
-                        'communication_uartWrite'
                     ]
                 }
             ]
@@ -814,10 +631,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'sensors_getSgp30Gas',
                         'sensors_getMultichannelGas',
-                        'sensors_getO2gas',
                         'sensors_SCD30_readData',
-                        "sensors_SCD30_forcedCalibration",
-                        'sensors_getAirQualityValue',
+                        'sensors_SCD30_forcedCalibration',
                         'sensors_getParticulateMatter'
                     ]
                 }
@@ -829,14 +644,10 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 {
                     "blocks": [
                         'sensors_getBmp280Data',
-                        'sensors_getGroveMoisture',
-                        'sensors_getGroveTemperature',
-                        'sensors_getGroveHighTemperature',
-                        'sensors_DHT11ReadData',
-                        'sensors_DHT22ReadData',
                         'sensors_TH02readData',
                         'sensors_SHT31readData',
-                        'sensors_DS18B20_getTemperature',
+                        'sensors_getGroveMoisture',
+                        'sensors_getGroveTemperature',
                         'sensors_getGroveWaterAmount',
                         'sensors_getRainGauge',
                         'sensors_getAnemometer'
@@ -849,10 +660,10 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
-                        'sensors_getGroveLight',
                         'sensors_getSi1145Light',
-                        'sensors_getUVindex',
                         'sensors_colorSensor_getData',
+                        'sensors_getGroveLight',
+                        'sensors_getUVindex',
                         'sensors_getGroveSound'
                     ]
                 }
@@ -864,7 +675,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 {
                     "blocks": [
                         'sensors_VL53L0X_getRangeMillimeters',
-                        'sensors_getGroveUltrasonicRanger',
                         'sensors_getGroveLineFinder',
                         'sensors_getGroveMotion',
                         'sensors_getGroveTilt',
@@ -882,35 +692,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'actuators_setServoAngle',
                         'actuators_continuousServo_setSpeed',
-                        'actuators_setMotorPower',
-                        'actuators_setVibrationMotorState',
                         'actuators_setGroveRelayState'
-                    ]
-                }
-            ]
-        },
-        {
-            "subCategoryId": "actuators_mosfet",
-            "contents": [
-                {
-                    "blocks": [
-                        'actuators_mosfet_setState',
-                        'actuators_mosfet_setPercentValue',
-                        'actuators_mosfet_setFrequency'
-                    ]
-                }
-            ]
-        },
-        {
-            "subCategoryId": "actuators_music",
-            "contents": [
-                {
-                    "blocks": [
-                        'actuators_playMusicGroveBuzzer',
-                        'actuators_music_playNotes',
-                        'actuators_music_note',
-                        'actuators_music_playFrequency',
-                        'actuators_music_stop',
                     ]
                 }
             ]
@@ -971,23 +753,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
     //         }],
     //     }
     // ],
-    "ia": [
-        {
-            "subCategoryId": 'cameras',
-            "contents": [
-                {
-                    "label": "Wio Lite AI",
-                    "blocks": [
-                        'wio_make_prediction',
-                        'wio_get_class_data',
-                        'wio_get_class_data_by_id',
-                        'wio_get_class_max_id',
-                        'wio_get_status'
-                    ]
-                },
-            ]
-        }
-    ],
     "logic": [
         {
             "blocks": [

@@ -93,6 +93,15 @@ class LIS2MDL:
     def calibrate_minmax_3d(self, samples=600, delay_ms=20):
         self._calibrate_minmax("xyz", samples, delay_ms)
 
+    MIN_CALIBRATION_RANGE_LSB = 200
+
+    def unturned_axis(self, flat=False):
+        scales = (("X", self.x_scale), ("Y", self.y_scale), ("Z", self.z_scale))
+        for axis, scale in scales[:2] if flat else scales:
+            if not 2 * scale >= self.MIN_CALIBRATION_RANGE_LSB:
+                return axis
+        return None
+
     def calibrate_apply(self, x, y, z):
         return ((x - self.x_off) / (self.x_scale or 1),
                 (y - self.y_off) / (self.y_scale or 1),
