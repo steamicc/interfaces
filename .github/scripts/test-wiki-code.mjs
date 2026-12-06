@@ -78,29 +78,46 @@ const state = `(() => {
     editor: editor.getValue(),
     hash: location.hash,
     mode: new URLSearchParams(location.search).get('mode'),
+    codingMode: Main.getCodingMode(),
+    readOnly: editor.getReadOnly(),
+    blocksWidth: document.querySelector('.ide-block')?.getBoundingClientRect().width ?? null,
   });
 })()`;
 
-async function open(fragment) {
+async function open(fragment, simulate = false) {
   const url = new URL(page);
   url.hash = fragment;
   const tab = await openTab(url.href);
   try {
     await until('interface loading', () => tab.evaluate(state));
     await delay(5000);
-    return JSON.parse(await tab.evaluate(state));
+    const result = JSON.parse(await tab.evaluate(state));
+    if (simulate) {
+      // the simulator runs the program of the editor
+      await tab.evaluate('document.querySelector("#run_simulator").click()');
+      result.simulated = await until('simulator start', () =>
+        tab.evaluate('Simulator.isOpen && Simulator.code ? Simulator.code : ""'), 20000).catch(() => null);
+    }
+    return result;
   } finally {
     await tab.close();
   }
 }
 
 const program = '# Température en °C — essai\nfrom steami import Screen\n\nprint("été ✓ 🌡")\n';
-const loaded = await open('code=' + Buffer.from(program, 'utf8').toString('base64url'));
+const loaded = await open('code=' + Buffer.from(program, 'utf8').toString('base64url'), true);
 const failures = [];
 if (loaded.text !== program) failures.push('program not in the code manager: ' + JSON.stringify(loaded.text));
 if (loaded.editor !== program) failures.push('program not in the editor: ' + JSON.stringify(loaded.editor));
 if (loaded.hash !== '') failures.push('fragment not removed: ' + loaded.hash);
-if (loaded.mode !== 'code') failures.push('not in code mode: ' + loaded.mode);
+if (loaded.mode !== 'code') failures.push('no mode=code in the URL: ' + loaded.mode);
+if (loaded.codingMode !== 'code') failures.push('interface not in code mode: ' + loaded.codingMode);
+// code mode on screen too (switchCodeMode): blocks workspace hidden, editor writable
+if (loaded.readOnly) failures.push('editor still read-only (mixed layout)');
+if (loaded.blocksWidth !== 0) failures.push('blocks workspace still shown: width ' + loaded.blocksWidth);
+if (!loaded.simulated?.includes('print("été ✓ 🌡")')) {
+  failures.push('simulator does not run the program: ' + JSON.stringify(loaded.simulated));
+}
 
 const invalid = await open('code=%%%not-base64');
 if (invalid.editor === program || invalid.hash !== '') {

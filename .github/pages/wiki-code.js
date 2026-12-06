@@ -2,7 +2,8 @@
 // build-pages-site.py; not part of the upstream PR.
 //
 // Opens the program sent by the STeaMi wiki ("Tester sur Vittascience"):
-//   https://vittascience.steami.cc/?mode=code#code=<base64url of the UTF-8 source>
+//   https://vittascience.steami.cc/steami/?mode=code#code=<base64url of the UTF-8 source>
+// (/steami/, not the root: CodeManager reads the interface name in the path)
 // The fragment is read before the interface rewrites the URL, then removed so a
 // reload keeps the user's edits. Once the interface has settled, the program
 // replaces the editor content.
@@ -33,7 +34,9 @@
         const start = Date.now();
         let last = null, since = start;
         const check = () => {
-            if (Main.getCodingMode() !== MODE_CODE) Main.getCodeEditor().switchCodingMode(MODE_CODE);
+            // the button's function: Main.switchCodingMode alone leaves the mixed layout (blocks
+            // workspace, read-only editor) on screen
+            if (Main.getCodingMode() !== MODE_CODE) switchCodeMode(false);
             const now = Date.now(), current = Main.getTextCode();
             if (current !== last) {
                 last = current;
