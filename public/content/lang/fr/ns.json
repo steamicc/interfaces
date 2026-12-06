@@ -8189,7 +8189,8 @@
         "flashing": "Installation de MicroPython {{version}} via WebUSB (ne pas débrancher la carte)...",
         "flashSuccess": "MicroPython {{version}} installé avec succès ! Redémarrage de la carte...",
         "postFlashNoReply": "MicroPython ne répond pas après l'installation : appuyez sur le bouton Reset de la STeaMi puis réessayez.",
-        "boardBusy": "La carte STeaMi ne répond pas : un autre outil ou un programme en cours bloque peut-être le port série. Appuyez sur Reset puis réessayez."
+        "boardBusy": "La carte STeaMi ne répond pas : un autre outil ou un programme en cours bloque peut-être le port série. Appuyez sur Reset puis réessayez.",
+        "uploadFsError": "Le programme ne peut pas être écrit dans le dossier /flash de la carte STeaMi ({{error}}). Appuyez sur Reset puis réessayez."
       },
       "errors": {
         "noDevice": "Aucune carte STeaMi sélectionnée.",

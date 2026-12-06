@@ -19,6 +19,14 @@
 	const BOOT_WAIT_MS = 1800;
 	const POLL_INTERVAL_MS = 50;
 
+	const FS_MARKER = '__STEAMI_FS__';
+	const FS_CHECK_TIMEOUT_MS = 3000;
+	// Move to the flash filesystem, then make sure main.py can be opened for writing.
+	// The upload writes with relative paths, so the current directory must be /flash.
+	const FS_PREPARE_CMD =
+		'exec("import os\\ntry:\\n os.chdir(\'/flash\')\\n open(\'main.py\',\'a\').close()\\n print(\'' + FS_MARKER + '\',\'OK\')\\n' +
+		'except Exception as e:\\n print(\'' + FS_MARKER + '\',\'ERR\',repr(e))")';
+
 	const VERSION_PROBE_CMD =
 		'exec("try:\\n from steami.version import VERSION as _v\\nexcept:\\n _v=None\\nprint(\'__STEAMI_V__\',_v)\\ndel _v")';
 
@@ -79,6 +87,7 @@
 			probeRetryMs: deps.probeRetryMs ?? PROBE_RETRY_MS,
 			probePostFlashMs: deps.probePostFlashMs ?? PROBE_POST_FLASH_MS,
 			versionTimeoutMs: deps.versionTimeoutMs ?? VERSION_TIMEOUT_MS,
+			fsCheckTimeoutMs: deps.fsCheckTimeoutMs ?? FS_CHECK_TIMEOUT_MS,
 			bootWaitMs: deps.bootWaitMs ?? BOOT_WAIT_MS,
 			pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
 			interruptDelayMs: deps.interruptDelayMs ?? 100
@@ -236,6 +245,56 @@
 				return { ok: true, version: parsed.version };
 			} catch (e) {
 				return { ok: false, version: null };
+			} finally {
+				if (this.repl && typeof origPrint === 'function') {
+					this.repl._printResponseOnConsole = origPrint;
+				}
+			}
+		};
+
+		/**
+		 * Move the board to /flash and check that main.py can be written there.
+		 * The upload uses paths relative to the current directory, which is not
+		 * /flash after e.g. an `mpremote mount` session. Returns { ok, error }.
+		 */
+		conn.prepareUploadFilesystem = async function () {
+			if (!this.serial?.isConnected || !this.repl?.isOpen) {
+				return { ok: false, error: 'REPL not open' };
+			}
+
+			let result = null;
+			const origPrint = this.repl._printResponseOnConsole;
+			if (typeof origPrint === 'function') {
+				this.repl._printResponseOnConsole = function (response) {
+					const str = String(response || '');
+					if (str.includes(FS_MARKER)) {
+						const match = str.match(new RegExp(FS_MARKER + ' (OK|ERR)(?: (.*))?'));
+						if (match) {
+							result = match[1] === 'OK'
+								? { ok: true, error: null }
+								: { ok: false, error: (match[2] || '').trim() };
+						} else {
+							// Echo of the command itself
+							this.isCommand = false;
+						}
+						return;
+					}
+					return origPrint.call(this, response);
+				};
+			}
+
+			try {
+				await this.repl.write(FS_PREPARE_CMD + this.repl.END_MPY_CMD);
+				const done = await this._waitUntil(
+					() => !this.serial?.isConnected || (result !== null && this.repl?.isOpen),
+					timings.fsCheckTimeoutMs
+				);
+				if (!done || !result) {
+					return { ok: false, error: 'no answer from the board' };
+				}
+				return result;
+			} catch (e) {
+				return { ok: false, error: String(e && e.message || e) };
 			} finally {
 				if (this.repl && typeof origPrint === 'function') {
 					this.repl._printResponseOnConsole = origPrint;
@@ -573,9 +632,22 @@
 				return;
 			}
 			const ready = await this.ensureMicropythonReady({ resumeUpload: true });
-			if (ready) {
-				await baseUploadPython();
+			if (!ready) {
+				return;
 			}
+			const fs = await this.prepareUploadFilesystem();
+			if (!fs.ok) {
+				this._writeConsole(
+					translate(
+						'modals.steamiFirmware.console.uploadFsError',
+						'The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again.',
+						{ error: fs.error }
+					),
+					'warning'
+				);
+				return;
+			}
+			await baseUploadPython();
 		};
 
 		conn.openRepl = async function (runningMain = true) {
