@@ -98,7 +98,7 @@ const STEAMI_HANDLE_EXTRA_METHODS = {
 	Screen: new Set([
 		'clear', 'show', 'title', 'subtitle', 'value', 'gauge', 'bar', 'graph',
 		'menu', 'compass', 'watch', 'face', 'text_height', 'text', 'pixel',
-		'line', 'circle', 'rect', 'triangle', 'arc', 'u',
+		'line', 'circle', 'rect', 'triangle', 'arc', 'u', 'text_width',
 	]),
 	UsbFile: new Set(['set_name', 'write_line', 'clear']),
 };
@@ -148,13 +148,13 @@ function reservedPythonWords() {
 	return new Set((Blockly?.Python?.RESERVED_WORDS_ || '').split(',').filter(Boolean));
 }
 
-function parseThreeAxisUnpackTargets(assignNode, declaredNames) {
+function parseThreeAxisUnpackTargets(assignNode, declaredNames, count = 3) {
 	if (!assignNode || assignNode.type !== 'assignment' || assignNode.children?.length !== 3) return null;
 	const [pattern, equals] = assignNode.children;
 	if (equals?.type !== '=') return null;
 	if (!['pattern_list', 'tuple_pattern', 'list_pattern'].includes(pattern?.type)) return null;
 	const targets = pattern.children.filter((c) => ![',', '(', ')', '[', ']', 'comment'].includes(c.type));
-	if (targets.length !== 3) return null;
+	if (targets.length !== count) return null;
 	const reserved = reservedPythonWords();
 	const ok = targets.every((target) => target.type === 'identifier'
 		&& target.text !== 'on_start'
@@ -868,6 +868,24 @@ for (const clsName of [
 utils.prototypeBlocks.steami_assignment = function (node, p2b) {
 	if (!node || node.children?.length !== 3 || node.children[1]?.type !== '=') return null;
 	const [left, , right] = node.children;
+
+	// `cx, cy = screen.center` unpacks the screen centre with a tuple block.
+	if (right?.type === 'attribute' && right.children?.length === 3
+		&& right.children[0]?.type === 'identifier' && right.children[2]?.text === 'center'
+		&& steamiClassInfo(right.children[0].text)?.shortName === 'Screen') {
+		const centerTargets = parseThreeAxisUnpackTargets(node, new Set(), 2);
+		if (!centerTargets || !Blockly.Blocks.variables_set_tuple
+			|| centerTargets.some((t) => Object.hasOwn(p2b._classes, t.text))) return null;
+		return {
+			type: 'variables_set_tuple',
+			fields: {},
+			values: { VALUE: null, ITEM0: null, ITEM1: null },
+			mutations: { items: 2 },
+			statementsNode: { VALUE: right, ITEM0: centerTargets[0], ITEM1: centerTargets[1] },
+			statement: null,
+		};
+	}
+
 	const analysis = getThreeAxisAnalysis(p2b);
 	if (!analysis) return null;
 
@@ -1489,6 +1507,52 @@ wrapPrototype('text_height', function (type, identifier, values, mutations, stat
 	return null;
 });
 
+// Screen properties read as attributes: `screen.width`, `screen.center`...
+const STEAMI_SCREEN_DIMENSIONS = new Set(['width', 'height', 'radius', 'max_chars']);
+
+utils.prototypeBlocks.steami_attribute = function (node) {
+	if (node?.children?.length !== 3 || node.children[0]?.type !== 'identifier') return null;
+	const identifier = node.children[0].text;
+	const property = node.children[2]?.text;
+	if (steamiClassInfo(identifier)?.shortName !== 'Screen') return null;
+	if (STEAMI_SCREEN_DIMENSIONS.has(property)) {
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_dimension', { PROP: property });
+	}
+	if (property === 'center') {
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_center');
+	}
+	return null;
+};
+
+wrapPrototype('text_width', function (type, identifier, values, mutations, statementsNode) {
+	const info = steamiClassInfo(identifier);
+	if (info?.shortName !== 'Screen') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (Object.keys(kwargs).some((k) => k !== 'scale' && k !== 'text')) return null;
+	if (positional.length > 2 || (positional.length >= 1 && kwargs.text) || (positional.length === 2 && kwargs.scale)) return null;
+	const text = positional[0] || kwargs.text;
+	const scale = positional[1] || kwargs.scale;
+	if (!text) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('display_steami_textWidth', {}, scale ? { TEXT: text, SCALE: scale } : { TEXT: text });
+});
+
+wrapPrototype('u', function (type, identifier, values, mutations, statementsNode) {
+	const info = steamiClassInfo(identifier);
+	if (info?.shortName !== 'Screen') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	const value = positional.length === 1 && kwKeys.length === 0 ? positional[0]
+		: positional.length === 0 && kwKeys.length === 1 ? kwargs.v : null;
+	if (!value) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('display_steami_toPixels', {}, { VALUE: value });
+});
+
 const STEAMI_CARDINAL_AT = {
 	N: [48, 12],
 	NE: [80, 24],
@@ -1511,6 +1575,15 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 	let y = numNode(0);
 	const atNode = kwargs.at || positional[1];
 	const atCoords = atNode ? tupleElements(atNode) : null;
+	// Coordinates that are not `screen.u(...)` are real pixels: the 128 grid block would
+	// scale them again, so they get the pixel block (and only for a plain text + at call).
+	const isScaled = (n) => unwrapScreenU(n, identifier) !== n;
+	if (atCoords && atCoords.length === 2 && !(isScaled(atCoords[0]) && isScaled(atCoords[1]))) {
+		const plain = !(statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')
+			&& positional.length === 1 && Object.keys(kwargs).length === 1;
+		if (!plain) return null;
+		return makeBlock('display_steami_textPixels', {}, { TEXT: text, X: atCoords[0], Y: atCoords[1] });
+	}
 	const atAnchor = atNode ? stringLiteralValue(atNode) : null;
 	if (atCoords && atCoords.length >= 2) {
 		x = unwrapScreenU(atCoords[0], identifier);

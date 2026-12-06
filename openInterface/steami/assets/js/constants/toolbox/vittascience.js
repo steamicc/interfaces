@@ -434,6 +434,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 {
                     "blocks": [
                         'display_steami_addOledText',
+                        'display_steami_textPixels',
                         'display_steami_setOledPixel',
                         'display_steami_drawOledLine',
                         'display_steami_setOledBackground',
@@ -451,6 +452,11 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'display_steami_compass',
                         'display_steami_watch',
                         'display_steami_face',
+                        'display_steami_textHeight',
+                        'display_steami_textWidth',
+                        'display_steami_dimension',
+                        'display_steami_center',
+                        'display_steami_toPixels',
                         'display_steami_triangle',
                         'display_steami_arc',
                         'display_steami_ledOn',
@@ -791,6 +797,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'math_constant',
                     'math_number_property',
                     'math_modulo',
+                    'math_steami_intDivide',
                     'math_atan2'
                 ]
             }]
