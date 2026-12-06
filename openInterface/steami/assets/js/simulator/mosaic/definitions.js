@@ -119,7 +119,6 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/steami_screen/__init__.py': Simulator.PATH_LIB + 'steami/steami_screen/__init__.py',
     'src/lib/steami_screen/const.py': Simulator.PATH_LIB + 'steami/steami_screen/const.py',
     'src/lib/ssd1327.js': Simulator.PATH_LIB + 'steami/ssd1327.js',
-    'src/lib/HTS221.js': Simulator.PATH_LIB + 'steami/HTS221.js',
     'src/lib/daplink_bridge/__init__.py': Simulator.PATH_LIB + 'steami/daplink_bridge/__init__.py',
     'src/lib/daplink_bridge/const.py': Simulator.PATH_LIB + 'steami/daplink_bridge/const.py',
     'src/lib/daplink_flash.py': Simulator.PATH_LIB + 'steami/daplink_flash.py',
@@ -730,7 +729,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /hts\.temperature\(\)|\b(?:Temperature|WSEN_HIDS|WSEN_PADS|BME280|ISM330DL|LIS2MDL)\s*\(|\.dew_point\s*\(/,
+            regex: /\b(?:Temperature|WSEN_HIDS|WSEN_PADS|BME280|ISM330DL|LIS2MDL)\s*\(|\.dew_point\s*\(/,
             id: "hts221-temp",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.temperature') },
@@ -751,7 +750,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /hts\.humidity\(\)|\b(?:Humidity|WSEN_HIDS|BME280)\s*\(/,
+            regex: /\b(?:Humidity|WSEN_HIDS|BME280)\s*\(/,
             id: "hts221-hum",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.humidity') },
