@@ -16,6 +16,9 @@ Blockly.Msg["DISPLAY_STEAMI_OLED_BLACK"] = "black";
 Blockly.Msg["DISPLAY_STEAMI_OLED_SETBACKGROUND_TOOLTIP"] = "Fills the screen with the selected color.";
 Blockly.Msg["DISPLAY_STEAMI_OLED_CLEARSCREEN_TITLE"] = "clear screen";
 Blockly.Msg["DISPLAY_STEAMI_OLED_CLEARSCREEN_TOOLTIP"] = "Clears and updates the screen.";
+Blockly.Msg["IO_STEAMI_TICKS_DIFF_TITLE"] = "tick difference between %1 and %2";
+Blockly.Msg["IO_STEAMI_TICKS_DIFF_TOOLTIP"] = "Subtracts the second tick value from the first, accounting for counter wraparound.";
+
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'if button %1 is %2 then';
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TOOLTIP'] = 'Allows executing instructions based on the state of the buttons integrated into the STeaMi board (A, B, Menu, Up, Down, Left, Right).';

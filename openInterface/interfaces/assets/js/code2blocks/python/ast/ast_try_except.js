@@ -63,6 +63,9 @@ utils.prototypeBlocks['try_statement'] = function (node, parent) {
                 tryBlock.mutations.exceptarg = 1;
                 tryBlock.statements['EXCEPTARG'] = body;
             }
+        } else if (child.type === 'finally_clause' && INTERFACE_NAME === 'steami') {
+            tryBlock.mutations.finally = 1;
+            tryBlock.statements.FINALLY = child.children.find(node => node.type === 'block');
         } else if (child.type === 'else_clause' || child.type === 'finally_clause') {
             return null;
         }

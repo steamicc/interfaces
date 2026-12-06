@@ -40,10 +40,29 @@ class TimeImportTests(unittest.TestCase):
         self.assertIn("import utime", out)
         self.assertIn("utime.sleep(1)", out)
 
-    def test_mixed_from_import_kept(self):
-        src = "from time import sleep, ticks_ms\nsleep(1)\nprint(ticks_ms())\n"
-        out = normalize(src)
-        self.assertIn("from time import sleep, ticks_ms", out)
+    def test_supported_mixed_import_is_qualified(self):
+        src = ("from time import sleep_ms, ticks_diff, ticks_ms\n"
+               "start = ticks_ms()\nsleep_ms(1)\n"
+               "print(ticks_diff(ticks_ms(), start))\n")
+        self.assertEqual(normalize(src), "import utime\nstart = utime.ticks_ms()\n"
+                         "utime.sleep_ms(1)\nprint(utime.ticks_diff(utime.ticks_ms(), start))\n")
+
+    def test_mixed_import_with_shadowed_tick_stays_bound(self):
+        src = ("from time import sleep_ms, ticks_ms\n"
+               "def run(ticks_ms):\n    return ticks_ms()\n"
+               "start = ticks_ms()\n")
+        self.assertIn("from time import sleep_ms, ticks_ms", normalize(src))
+
+    def test_ticks_import_is_preserved_when_utime_is_rebound(self):
+        src = "from time import ticks_ms\nutime = 5\nstart = ticks_ms()\n"
+        self.assertEqual(normalize(src), src)
+
+
+class ExceptionTests(unittest.TestCase):
+    def test_keyboard_interrupt_wrapper_with_cleanup_is_preserved(self):
+        src = ("try:\n    run()\nexcept KeyboardInterrupt:\n    pass\n"
+               "finally:\n    cleanup()\n")
+        self.assertEqual(normalize(src), src)
 
 
 class PercentFormatTests(unittest.TestCase):

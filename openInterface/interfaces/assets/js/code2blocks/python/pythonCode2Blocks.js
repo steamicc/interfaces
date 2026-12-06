@@ -653,6 +653,13 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineCallExpressionBlockType(node, parent = null) {
+		// Argument filtering below cannot represent unpacking in timing calls.
+		if (INTERFACE_NAME === 'steami'
+			&& /^(?:u?time\.)?(?:ticks_ms|ticks_diff|sleep(?:_ms|_us)?)$/.test(node.children[0]?.text)
+			&& node.children.find(child => child.type === 'argument_list')?.children
+				.some(child => child.type === 'list_splat' || child.type === 'dictionary_splat')) {
+			return this.untranslatableExpression(node);
+		}
 		let identifier = '';
 		let statementsNode;
 		let callEditable = true;
@@ -2349,6 +2356,10 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineTryStatementBlockType(node, parent) {
+		// The pin shortcut cannot represent a finally clause.
+		if (node.children.some(child => child.type === 'finally_clause')) {
+			return utils.prototypeBlocks['try_statement'](node, parent) || this.untranslatableBlock(node);
+		}
 		// check the statement inside the children block and return the appropriate block (try/except are also used in pin declaration)
 		for (const child of node.children) {
 			if (child.type === 'block') {

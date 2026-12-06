@@ -221,7 +221,7 @@ function cleanupSteamiBoilerplate(p2b) {
 			}
 		}
 		if ((code === 'import time' || code === 'import utime') && state.consumedTimeImport) {
-			if (!otherRawReferences(code.split(/\s+/)[1])) {
+			if (code === 'import utime' || !otherRawReferences('time')) {
 				toRemove.push(block);
 				continue;
 			}
@@ -1016,7 +1016,7 @@ for (const [fn, unit] of [
 	wrapPrototype(fn, function (type, identifier, values, mutations, statementsNode) {
 		if (identifier === null || identifier === 'utime' || identifier === 'time') {
 			const { positional } = splitArgs(statementsNode);
-			if (positional.length >= 1) {
+			if (positional.length === 1 && statementsNode.length === 1) {
 				markTimeUsed();
 				return makeBlock('io_pause', { UNIT: unit }, { TIME: positional[0] });
 			}
@@ -1024,3 +1024,23 @@ for (const [fn, unit] of [
 		return null;
 	});
 }
+
+// The existing chronometer only represents elapsed time from t0.
+for (const module of ['utime', 'time']) {
+	const name = `${module}.ticks_diff`;
+	const chronometer = utils.prototypeBlocks[name];
+	utils.prototypeBlocks[name] = function (type, identifier, values, mutations, args) {
+		if (args?.length !== 2 || args.some(arg => arg.type === 'keyword_argument')) return null;
+		markTimeUsed();
+		if (utils.rmSpaces(args[0].text) === `${module}.ticks_ms()` && args[1].text === 't0') {
+			return chronometer(type, identifier, values, mutations, args);
+		}
+		return makeBlock('io_steami_ticksDiff', {}, { END: args[0], START: args[1] });
+	};
+}
+
+utils.prototypeBlocks.ticks_ms = function (type, identifier, values, mutations, args) {
+	if ((identifier !== 'utime' && identifier !== 'time') || args?.length !== 0) return null;
+	markTimeUsed();
+	return makeBlock('io_initChronometer_simple');
+};
