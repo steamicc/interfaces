@@ -565,6 +565,41 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             "block_init_helpurl"
         ]
     },
+    {
+        "type": "display_steami_faceCustom",
+        "message0": "%{BKY_DISPLAY_STEAMI_FACECUSTOM_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "EXPRESSION"
+            },
+            {
+                "type": "input_value",
+                "name": "COMPACT",
+                "check": "Boolean"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null,
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_FACECUSTOM_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_textHeight",
+        "message0": "%{BKY_DISPLAY_STEAMI_TEXTHEIGHT_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "SCALE",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number",
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_TEXTHEIGHT_TOOLTIP}"
+    },
 
     {
         "type": "display_steami_triangle",

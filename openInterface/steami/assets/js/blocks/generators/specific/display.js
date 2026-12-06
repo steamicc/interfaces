@@ -151,6 +151,18 @@ Blockly.Python.display_steami_face = function (block) {
     return `${screen}.face("${expression}", compact=${compact})` + NEWLINE;
 };
 
+Blockly.Python.display_steami_faceCustom = function (block) {
+    const screen = steamiInstance("Screen");
+    const expression = steamiValue(block, "EXPRESSION", '"happy"');
+    const compact = steamiValue(block, "COMPACT", "False");
+    return `${screen}.face(${expression}, compact=${compact})` + NEWLINE;
+};
+
+Blockly.Python.display_steami_textHeight = function (block) {
+    const scale = steamiValue(block, "SCALE", "");
+    return steamiReading("Screen", scale ? `text_height(${scale})` : "text_height()");
+};
+
 Blockly.Python.display_steami_triangle = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "X0", "Y0", "X1", "Y1", "X2", "Y2");

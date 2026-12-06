@@ -214,6 +214,25 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Number"
     },
     {
+        "type": "sensors_steami_axes",
+        "message0": "%{BKY_SENSORS_STEAMI_AXES_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_AXES_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "SENSOR",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_AXES_ACCELEROMETER}", "Accelerometer"],
+                    ["%{BKY_SENSORS_STEAMI_AXES_GYROSCOPE}", "Gyroscope"],
+                    ["%{BKY_SENSORS_STEAMI_AXES_MAGNETOMETER}", "Magnetometer"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": "Array"
+    },
+    {
         "type": "sensors_steami_shaken",
         "message0": "%{BKY_SENSORS_STEAMI_SHAKEN_TITLE}",
         "style": "sensors_blocks",
@@ -297,6 +316,13 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Number"
     },
     {
+        "type": "sensors_steami_colorRgb",
+        "message0": "%{BKY_SENSORS_STEAMI_COLORRGB_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_COLORRGB_TOOLTIP}",
+        "style": "sensors_blocks",
+        "output": "Array"
+    },
+    {
         "type": "sensors_steami_gesture",
         "message0": "%{BKY_SENSORS_STEAMI_GESTURE_TITLE}",
         "style": "sensors_blocks",
@@ -304,6 +330,21 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "extensions": [
             "block_init_helpurl"
         ],
+        "output": "String"
+    },
+    {
+        "type": "sensors_steami_gestureTimeout",
+        "message0": "%{BKY_SENSORS_STEAMI_GESTURETIMEOUT_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_GESTURETIMEOUT_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TIMEOUT",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
         "output": "String"
     },
     {
@@ -335,6 +376,51 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             "block_init_helpurl"
         ],
         "output": "Number"
+    },
+    {
+        "type": "sensors_steami_microphoneWindow",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEWINDOW_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEWINDOW_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "MS",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "sensors_steami_microphoneReady",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEREADY_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEREADY_TOOLTIP}",
+        "style": "sensors_blocks",
+        "output": "Boolean"
+    },
+    {
+        "type": "sensors_steami_microphonePeak",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEPEAK_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEPEAK_TOOLTIP}",
+        "style": "sensors_blocks",
+        "output": "Number"
+    },
+    {
+        "type": "sensors_steami_microphoneLoudThreshold",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONELOUDTHRESHOLD_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONELOUDTHRESHOLD_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "THRESHOLD",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
     },
 
     {
@@ -396,6 +482,38 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                         "%{BKY_STEAMI_CALIBRATION_PERSIST}",
                         "True"
                     ]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "sensors_steami_calibrateDuration",
+        "message0": "%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "SENSOR",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_COMPASS}", "Compass"],
+                    ["%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_MAGNETOMETER}", "Magnetometer"]
+                ]
+            },
+            {
+                "type": "input_value",
+                "name": "SECONDS",
+                "check": "Number"
+            },
+            {
+                "type": "field_dropdown",
+                "name": "SAVE",
+                "options": [
+                    ["%{BKY_STEAMI_CALIBRATION_TEMPORARY}", "False"],
+                    ["%{BKY_STEAMI_CALIBRATION_PERSIST}", "True"]
                 ]
             }
         ],

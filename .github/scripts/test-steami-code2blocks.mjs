@@ -74,6 +74,470 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'handle-chip-error-and-usb-set-name-expr',
+    code: `from steami import Screen, Humidity, UsbFile
+screen = Screen()
+humidite = Humidity()
+fichier = UsbFile()
+print(screen.chip())
+print(humidite.chip())
+if fichier.set_name('TEMP', 'CSV'):
+    fichier.write_line('ok')
+else:
+    print(fichier.error())
+`,
+    expectTypes: ['io_steami_handleInfo', 'communication_steami_usb_nameOk', 'communication_steami_usb_write'],
+    regenMustInclude: [
+      'steami_screen.chip()',
+      'steami_humidity.chip()',
+      "steami_usbfile.set_name('TEMP', 'CSV')",
+      'steami_usbfile.error()',
+    ],
+  },
+  {
+    name: 'handle-error-stays-raw-when-instance-has-raw-method',
+    code: `from steami import Microphone
+micro = Microphone()
+n = micro.readinto(buf)
+if n == 0:
+    print(micro.error())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_handleInfo'],
+    regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
+  },
+  {
+    name: 'board-begin-is-v1c-claim-chip-and-status',
+    code: `from steami import Steami, Chip, Status
+Steami.begin()
+if Steami.is_v1c():
+    for chip in [Chip.BME280, Chip.LIS2MDL]:
+        Steami.claim(chip)
+    if Steami.claim(Chip.BME280) == Status.OK:
+        print('ok')
+`,
+    expectTypes: [
+      'io_steami_boardBegin',
+      'io_steami_boardIsV1c',
+      'io_steami_chip',
+      'io_steami_status',
+      'io_steami_boardClaim',
+      'io_steami_boardClaimStatus',
+    ],
+    regenMustInclude: [
+      'Steami.begin()',
+      'Steami.is_v1c()',
+      'Chip.BME280',
+      'Chip.LIS2MDL',
+      'Steami.claim(chip)',
+      'Steami.claim(Chip.BME280) == Status.OK',
+    ],
+  },
+  {
+    name: 'board-begin-with-release-arg-stays-raw',
+    code: `from steami import Steami
+Steami.begin('V1c')
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_boardBegin'],
+    regenMustInclude: ["Steami.begin('V1c')"],
+  },
+  {
+    name: 'buttons-dynamic-name-converts-to-block',
+    code: `from steami import Buttons
+buttons = Buttons()
+for name in ['A', 'B']:
+    if buttons.is_pressed(name):
+        print(buttons.get_presses(name))
+    if buttons.was_pressed(name) or buttons.was_released(name):
+        print(name)
+`,
+    expectTypes: ['io_steami_buttonStateDynamic', 'io_steami_buttonPressCountDynamic'],
+    regenMustInclude: [
+      'steami_buttons.is_pressed(name)',
+      'steami_buttons.get_presses(name)',
+      'steami_buttons.was_pressed(name)',
+      'steami_buttons.was_released(name)',
+    ],
+  },
+  {
+    name: 'buttons-dynamic-invalid-args-stay-raw',
+    code: `from steami import Buttons
+buttons = Buttons()
+print(buttons.get_presses(name, 1))
+print(buttons.was_released())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_buttonStateDynamic', 'io_steami_buttonPressCountDynamic'],
+    regenMustInclude: ['buttons.get_presses(name, 1)', 'buttons.was_released()'],
+  },
+  {
+    name: 'microphone-window-ready-peak-and-loud-threshold',
+    code: `from steami import Microphone
+mic = Microphone()
+mic.set_window(200)
+while True:
+    if mic.level_ready():
+        print(mic.read(), mic.peak(), mic.is_loud(70))
+`,
+    expectTypes: [
+      'sensors_steami_microphoneWindow',
+      'sensors_steami_microphoneReady',
+      'sensors_steami_microphonePeak',
+      'sensors_steami_microphoneLoudThreshold',
+    ],
+    regenMustInclude: [
+      'steami_microphone.set_window(200)',
+      'steami_microphone.level_ready()',
+      'steami_microphone.peak()',
+      'steami_microphone.is_loud(70)',
+    ],
+  },
+  {
+    name: 'microphone-invalid-args-stay-raw',
+    code: `from steami import Microphone
+mic = Microphone()
+mic.set_window(200, 1)
+print(mic.level_ready(1))
+print(mic.peak(1))
+print(mic.is_loud(70, 1))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: [
+      'sensors_steami_microphoneWindow',
+      'sensors_steami_microphoneReady',
+      'sensors_steami_microphonePeak',
+      'sensors_steami_microphoneLoudThreshold',
+    ],
+    regenMustInclude: ['mic.set_window(200, 1)', 'mic.level_ready(1)', 'mic.peak(1)', 'mic.is_loud(70, 1)'],
+  },
+  {
+    name: 'screen-text-height-default-and-scaled',
+    code: `from steami import Screen
+screen = Screen()
+h1 = screen.text_height()
+h2 = screen.text_height(2)
+h3 = screen.text_height(scale=3)
+print(h1, h2, h3)
+`,
+    expectTypes: ['display_steami_textHeight'],
+    regenMustInclude: ['steami_screen.text_height()', 'steami_screen.text_height(2)', 'steami_screen.text_height(3)'],
+  },
+  {
+    name: 'screen-text-height-invalid-args-stays-raw',
+    code: `from steami import Screen
+screen = Screen()
+print(screen.text_height(1, 2))
+print(screen.text_height(other=2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_textHeight'],
+    regenMustInclude: ['screen.text_height(1, 2)', 'screen.text_height(other=2)'],
+  },
+  {
+    name: 'screen-face-custom-bitmap-and-dynamic-compact',
+    code: `from steami import Screen
+CLIN_D_OEIL = [0, 4, 100, 0, 0, 66, 60, 0]
+compact = True
+screen = Screen()
+screen.clear()
+screen.face(CLIN_D_OEIL, compact=True)
+screen.face('happy', compact=compact)
+screen.show()
+`,
+    expectTypes: ['display_steami_faceCustom'],
+    forbiddenTypes: ['display_steami_face'],
+    regenMustInclude: [
+      'steami_screen.face(CLIN_D_OEIL, compact=True)',
+      "steami_screen.face('happy', compact=compact)",
+    ],
+  },
+  {
+    name: 'screen-face-with-explicit-color-stays-raw',
+    code: `from steami import Screen
+screen = Screen()
+screen.face('happy', compact=True, color=1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_face', 'display_steami_faceCustom'],
+    regenMustInclude: ["screen.face('happy', compact=True, color=1)"],
+  },
+  {
+    name: 'calibrate-seconds-statement-converts-to-block',
+    code: `from steami import Compass, Magnetometer
+boussole = Compass()
+champ = Magnetometer()
+boussole.calibrate(12)
+champ.calibrate(8, save=True)
+`,
+    expectTypes: ['sensors_steami_calibrateDuration'],
+    forbiddenTypes: ['sensors_steami_compassCalibrate', 'sensors_steami_magnetometerCalibrate'],
+    regenMustInclude: ['steami_compass.calibrate(12)', 'steami_magnetometer.calibrate(8, save=True)'],
+  },
+  {
+    name: 'calibrate-invalid-kwargs-stays-raw',
+    code: `from steami import Compass
+boussole = Compass()
+boussole.calibrate(12, flag)
+boussole.calibrate(12, extra=1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_calibrateDuration', 'sensors_steami_compassCalibrate'],
+    regenMustInclude: ['boussole.calibrate(12, flag)', 'boussole.calibrate(12, extra=1)'],
+  },
+  {
+    name: 'with-open-file-write-converts-to-block',
+    code: `with open('/flash/mesures.csv', 'a') as fichier:
+    for seconde in range(10):
+        fichier.write(str(seconde) + ';ok\\n')
+`,
+    expectTypes: ['communication_steami_withOpen', 'communication_steami_fileWrite'],
+    regenMustInclude: ["with open('/flash/mesures.csv', 'a') as fichier:", 'fichier.write('],
+  },
+  {
+    name: 'file-write-outside-with-open-or-as-expr-stays-raw',
+    code: `with open('/flash/mesures.csv', 'a') as fichier:
+    written = fichier.write('x')
+other.write('y')
+`,
+    expectTypes: ['communication_steami_withOpen'],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_fileWrite'],
+    regenMustInclude: ["written = fichier.write('x')", "other.write('y')"],
+  },
+  {
+    name: 'gesture-read-with-timeout-converts-to-block',
+    code: `from steami import Gesture
+geste = Gesture()
+while True:
+    direction = geste.read(200)
+    if direction != 'NONE':
+        print(direction)
+`,
+    expectTypes: ['sensors_steami_gestureTimeout'],
+    forbiddenTypes: ['sensors_steami_gesture'],
+    regenMustInclude: ['steami_gesture.read(200)'],
+  },
+  {
+    name: 'gesture-read-with-keyword-timeout-converts-to-block',
+    code: `from steami import Gesture
+geste = Gesture()
+direction = geste.read(timeout_ms=150)
+print(direction)
+`,
+    expectTypes: ['sensors_steami_gestureTimeout'],
+    forbiddenTypes: ['sensors_steami_gesture'],
+    regenMustInclude: ['steami_gesture.read(150)'],
+  },
+  {
+    name: 'gesture-read-invalid-args-stays-raw',
+    code: `from steami import Gesture
+geste = Gesture()
+print(geste.read(200, 1))
+print(geste.read(other=200))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_gestureTimeout', 'sensors_steami_gesture'],
+    regenMustInclude: ['geste.read(200, 1)', 'geste.read(other=200)'],
+  },
+  {
+    name: 'color-read-unpacking-preserves-single-read',
+    code: `from steami import Color
+couleur = Color()
+while True:
+    rouge, vert, bleu = couleur.read()
+    print(rouge, vert, bleu)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    forbiddenTypes: ['sensors_steami_color'],
+    regenMustInclude: ['(rouge,vert,bleu) = steami_color.read()'],
+  },
+  {
+    name: 'color-read-preserves-constructor-arguments',
+    code: `from steami import Color
+couleur = Color(custom_bus)
+r, g, b = couleur.read()
+print(r, g, b)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['couleur = Color(custom_bus)', 'r, g, b = couleur.read()'],
+  },
+  {
+    name: 'color-read-preserves-instance-with-raw-method',
+    code: `from steami import Color
+couleur = Color()
+print(couleur.rgb())
+r, g, b = couleur.read()
+print(r, g, b)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['couleur = Color()', 'r, g, b = couleur.read()'],
+  },
+  {
+    name: 'three-axis-unpacking-accelerometer-magnetometer-gyroscope',
+    code: `from steami import Accelerometer, Magnetometer, Gyroscope
+acc = Accelerometer()
+champ = Magnetometer()
+gyro = Gyroscope()
+while True:
+    ax, ay, az = acc.read()
+    mx, my, mz = champ.read()
+    gx, gy, gz = gyro.read()
+    print(ax, ay, az, mx, my, mz, gx, gy, gz)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['sensors_steami_acceleration', 'sensors_steami_magneticField', 'sensors_steami_rotation'],
+    regenMustInclude: [
+      '(ax,ay,az) = steami_accelerometer.read()',
+      '(mx,my,mz) = steami_magnetometer.read()',
+      '(gx,gy,gz) = steami_gyroscope.read()',
+    ],
+  },
+  {
+    name: 'three-axis-unpacking-parenthesized-and-qualified-steami',
+    code: `import steami
+acc = steami.Accelerometer()
+(x, y, z) = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['sensors_steami_acceleration'],
+    regenMustInclude: ['(x,y,z) = steami_accelerometer.read()'],
+  },
+  {
+    name: 'three-axis-read-to-single-variable',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+vec = acc.read()
+print(vec)
+`,
+    expectTypes: ['variables_set', 'sensors_steami_axes'],
+    forbiddenTypes: ['sensors_steami_acceleration'],
+    regenMustInclude: ['vec = steami_accelerometer.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-constructor-arguments',
+    code: `from steami import Accelerometer
+acc = Accelerometer(custom_bus)
+x, y, z = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['acc = Accelerometer(custom_bus)', 'x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-rebound-instance',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+acc = other_sensor
+x, y, z = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-shadowed-parameter',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+def read_axes(acc):
+    x, y, z = acc.read()
+    return x
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-instance-with-raw-method',
+    code: `from steami import Magnetometer
+mag = Magnetometer()
+print(mag.status())
+x, y, z = mag.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['mag = Magnetometer()', 'x, y, z = mag.read()'],
+  },
+  {
+    name: 'three-axis-read-preserves-multiple-instances',
+    code: `from steami import Accelerometer
+a1 = Accelerometer()
+a2 = Accelerometer()
+x, y, z = a1.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = a1.read()'],
+  },
+  {
+    name: 'three-axis-read-ignores-non-steami-class',
+    code: `class Accelerometer:
+    def read(self):
+        return (1, 2, 3)
+acc = Accelerometer()
+x, y, z = acc.read()
+print(x, y, z)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    name: 'three-axis-read-with-args-and-bad-unpack-stays-raw',
+    code: `from steami import Gyroscope
+gyro = Gyroscope()
+x, y, z = gyro.read(1)
+a, b = gyro.read()
+head, *rest = gyro.read()
+_, ny, nz = gyro.read()
+print(x, a, head, ny, nz)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    regenMustInclude: [
+      'x, y, z = gyro.read(1)',
+      'a, b = gyro.read()',
+      'head, *rest = gyro.read()',
+      '_, ny, nz = gyro.read()',
+    ],
+  },
+  {
+    name: 'non-three-axis-tuple-unpacking-stays-raw',
+    code: `def comfort_label(temp, hum, pres):
+    return 'OK', 1
+label, color = comfort_label(20, 50, 1013)
+print(label, color)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple'],
+    regenMustInclude: ['label, color = comfort_label(20, 50, 1013)'],
+  },
+  {
     name: 'chained-comparison-keeps-all-bounds-and-one-read',
     code: `def read_value():
     return 3

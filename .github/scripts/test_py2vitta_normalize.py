@@ -198,6 +198,56 @@ class ForLoopRewriteTests(unittest.TestCase):
         out = normalize(src)
         self.assertIn("for i in range(3)", out)
 
+    def test_zip_over_indexable_sequences_rewrites_with_min_len(self):
+        src = (
+            "notes = (262, 294)\n"
+            "beats = (1, 2)\n"
+            "for note, beat in zip(notes, beats):\n"
+            "    print(note, beat)\n"
+        )
+        out = normalize(src)
+        self.assertNotIn("zip(", out)
+        self.assertIn("for i in range(min([len(notes), len(beats)])):", out)
+        self.assertIn("note = notes[i]", out)
+        self.assertIn("beat = beats[i]", out)
+
+    def test_zip_avoids_existing_index_name(self):
+        src = (
+            "i = 99\n"
+            "a = [1, 2]\n"
+            "b = [3, 4]\n"
+            "for x, y in zip(a, b):\n"
+            "    print(i, x, y)\n"
+        )
+        out = normalize(src)
+        self.assertNotIn("for i in range(", out)
+        self.assertIn("for j in range(min([len(a), len(b)])):", out)
+
+    def test_zip_leaves_non_indexable_or_shadowed_zip_unchanged(self):
+        src_unknown = "def f(xs, ys):\n    for a, b in zip(xs, ys):\n        print(a, b)\n"
+        self.assertIn("zip(xs, ys)", normalize(src_unknown))
+        src_shadowed = (
+            "def zip(a, b):\n    return []\n"
+            "xs = [1]\nys = [2]\n"
+            "for a, b in zip(xs, ys):\n    print(a, b)\n"
+        )
+        self.assertIn("zip(xs, ys)", normalize(src_shadowed))
+
+    def test_zip_leaves_target_shadowing_sequence_unchanged(self):
+        src = "xs = [1, 2]\nys = [3, 4]\nfor xs, y in zip(xs, ys):\n    print(xs, y)\n"
+        self.assertIn("zip(xs, ys)", normalize(src))
+
+    def test_list_subscript_augassign_rewrites_to_assign(self):
+        src = "totals = [0] * 3\nk = 0\npresses = 2\ntotals[k] += presses\n"
+        out = normalize(src)
+        self.assertIn("totals[k] = totals[k] + presses", out)
+        self.assertNotIn("+=", out)
+
+    def test_subscript_augassign_with_call_index_untouched(self):
+        src = "totals = [0] * 3\ntotals[next_idx()] += 1\n"
+        out = normalize(src)
+        self.assertIn("totals[next_idx()] += 1", out)
+
 
 if __name__ == "__main__":
     unittest.main()

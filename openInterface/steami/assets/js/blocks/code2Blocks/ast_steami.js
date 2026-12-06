@@ -69,6 +69,8 @@ const STEAMI_SENSOR_ZERO_ARG = {
 		read: { type: 'sensors_steami_microphoneLevel', fields: {} },
 		is_loud: { type: 'sensors_steami_microphoneLoud', fields: {} },
 		frequency: { type: 'sensors_steami_microphoneFrequency', fields: {} },
+		level_ready: { type: 'sensors_steami_microphoneReady', fields: {} },
+		peak: { type: 'sensors_steami_microphonePeak', fields: {} },
 	},
 };
 
@@ -82,6 +84,373 @@ const STEAMI_FUNCTIONS = new Set([
 	'LIGHT', 'COLOR', 'GESTURE', 'BATTERY', 'BUTTONS',
 	'PADS', 'USB_FILE', 'SCREEN', 'MICROPHONE',
 ]);
+const STEAMI_HANDLE_CLASSES = new Set([
+	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
+	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
+	'Gesture', 'Buttons', 'Microphone', 'Screen', 'UsbFile',
+]);
+const STEAMI_HANDLE_EXTRA_METHODS = {
+	Proximity: new Set(['is_near']),
+	Compass: new Set(['calibrate']),
+	Magnetometer: new Set(['calibrate']),
+	Buttons: new Set(['is_pressed', 'was_pressed', 'was_released', 'get_presses', 'wait_for_press']),
+	Microphone: new Set(['set_window']),
+	Screen: new Set([
+		'clear', 'show', 'title', 'subtitle', 'value', 'gauge', 'bar', 'graph',
+		'menu', 'compass', 'watch', 'face', 'text_height', 'text', 'pixel',
+		'line', 'circle', 'rect', 'triangle', 'arc', 'u',
+	]),
+	UsbFile: new Set(['set_name', 'write_line', 'clear']),
+};
+const STEAMI_CHIPS = new Set([
+	'BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL',
+	'LIS2MDL', 'BQ27441', 'MCP23009E', 'SSD1327', 'GC9A01', 'IMP34DT05', 'DAPLINK',
+]);
+const STEAMI_STATUSES = new Set([
+	'OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY',
+]);
+const TRIPLE_READ_CLASSES = new Set(['Accelerometer', 'Gyroscope', 'Magnetometer', 'Color']);
+
+function callArgs(callNode) {
+	const argList = callNode?.children?.find((c) => c.type === 'argument_list');
+	if (!argList) return [];
+	return argList.children.filter((c) => !['(', ')', ',', 'comment'].includes(c.type));
+}
+
+function getTargetIdentifiers(node, out) {
+	if (!node) return;
+	if (node.type === 'identifier') {
+		out.push(node.text);
+		return;
+	}
+	if (['pattern_list', 'tuple_pattern', 'list_pattern', 'list_splat_pattern', 'dictionary_splat_pattern', 'as_pattern_target'].includes(node.type)) {
+		for (const child of node.children || []) {
+			getTargetIdentifiers(child, out);
+		}
+	}
+}
+
+function getParamIdentifiers(paramsNode, out) {
+	if (!paramsNode) return;
+	for (const child of paramsNode.children || []) {
+		if (child.type === 'identifier') {
+			out.push(child.text);
+		} else if (['default_parameter', 'typed_parameter', 'typed_default_parameter'].includes(child.type)) {
+			const name = child.children?.find((c) => c.type === 'identifier');
+			if (name) out.push(name.text);
+		} else if (['list_splat_pattern', 'dictionary_splat_pattern'].includes(child.type)) {
+			getTargetIdentifiers(child, out);
+		}
+	}
+}
+
+function reservedPythonWords() {
+	return new Set((Blockly?.Python?.RESERVED_WORDS_ || '').split(',').filter(Boolean));
+}
+
+function parseThreeAxisUnpackTargets(assignNode, declaredNames) {
+	if (!assignNode || assignNode.type !== 'assignment' || assignNode.children?.length !== 3) return null;
+	const [pattern, equals] = assignNode.children;
+	if (equals?.type !== '=') return null;
+	if (!['pattern_list', 'tuple_pattern', 'list_pattern'].includes(pattern?.type)) return null;
+	const targets = pattern.children.filter((c) => ![',', '(', ')', '[', ']', 'comment'].includes(c.type));
+	if (targets.length !== 3) return null;
+	const reserved = reservedPythonWords();
+	const ok = targets.every((target) => target.type === 'identifier'
+		&& target.text !== 'on_start'
+		&& !reserved.has(target.text)
+		&& !declaredNames.has(target.text));
+	return ok ? targets : null;
+}
+
+function isSupportedThreeAxisMethodCall(clsName, callNode, parentNode, declaredNames) {
+	const attr = callNode.children?.[0];
+	if (attr?.type !== 'attribute' || attr.children?.length < 3) return false;
+	const method = attr.children[2].text;
+	const args = callArgs(callNode);
+	if (method === 'begin') {
+		return args.length === 0 && parentNode?.type === 'expression_statement';
+	}
+	if (method === 'read') {
+		if (args.length !== 0) return false;
+		if (parentNode?.type === 'assignment' && parentNode.children?.[2] === callNode) {
+			const lhs = parentNode.children[0];
+			if (['pattern_list', 'tuple_pattern', 'list_pattern'].includes(lhs?.type)) {
+				return parseThreeAxisUnpackTargets(parentNode, declaredNames) !== null;
+			}
+		}
+		return true;
+	}
+	if (STEAMI_SENSOR_ZERO_ARG[clsName]?.[method]) {
+		return args.length === 0;
+	}
+	if (method === 'chip' || method === 'error') {
+		return args.length === 0;
+	}
+	if (clsName === 'Magnetometer' && method === 'calibrate') {
+		if (args.some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return false;
+		const { positional, kwargs } = splitArgs(args);
+		const kwKeys = Object.keys(kwargs);
+		if (positional.length > 2 || kwKeys.some((k) => k !== 'seconds' && k !== 'save')) return false;
+		if (positional.length >= 1 && kwargs.seconds) return false;
+		if (positional.length >= 2 && kwargs.save) return false;
+		const saveArg = kwargs.save || positional[1];
+		return !saveArg || boolLiteralValue(saveArg) !== null;
+	}
+	return false;
+}
+
+function analyzeThreeAxisSensors(p2b) {
+	const result = {
+		importedClasses: new Set(),
+		steamiModuleImported: false,
+		safeVars: new Map(),
+		declaredNames: new Set(),
+	};
+	const topLevel = p2b?._steamiModuleChildren;
+	if (!Array.isArray(topLevel)) return result;
+
+	const shadowedNames = new Set();
+	const bindingCounts = new Map();
+	const countBinding = (name) => {
+		if (!name) return;
+		bindingCounts.set(name, (bindingCounts.get(name) || 0) + 1);
+	};
+
+	const walkImportsAndBindings = (node, isTopLevel = false) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'import_statement') {
+			for (const child of node.children || []) {
+				if (child.type === 'dotted_name') {
+					const root = child.text.split('.')[0];
+					countBinding(root);
+					if (isTopLevel && child.text === 'steami') {
+						result.steamiModuleImported = true;
+					} else if (root === 'steami' || TRIPLE_READ_CLASSES.has(root)) {
+						shadowedNames.add(root);
+					}
+				} else if (child.type === 'aliased_import') {
+					const alias = child.children?.[child.children.length - 1]?.text;
+					countBinding(alias);
+					if (alias === 'steami' || TRIPLE_READ_CLASSES.has(alias)) shadowedNames.add(alias);
+				}
+			}
+			return;
+		}
+		if (node.type === 'import_from_statement') {
+			const hasRelative = node.children?.some((c) => c.type === 'relative_import');
+			const dotted = (node.children || []).filter((c) => c.type === 'dotted_name');
+			const moduleName = hasRelative ? null : dotted[0]?.text;
+			const importedNodes = hasRelative ? dotted : dotted.slice(1);
+			const isSteamiMod = isTopLevel && moduleName === 'steami';
+			for (const child of node.children || []) {
+				if (child.type === 'wildcard_import') {
+					if (isSteamiMod) {
+						for (const cls of TRIPLE_READ_CLASSES) result.importedClasses.add(cls);
+					}
+				} else if (child.type === 'aliased_import') {
+					const alias = child.children?.[child.children.length - 1]?.text;
+					countBinding(alias);
+					if (alias === 'steami' || TRIPLE_READ_CLASSES.has(alias)) shadowedNames.add(alias);
+				}
+			}
+			for (const imp of importedNodes) {
+				const name = imp.text;
+				countBinding(name);
+				if (isSteamiMod && TRIPLE_READ_CLASSES.has(name)) {
+					result.importedClasses.add(name);
+				} else if (name === 'steami' || TRIPLE_READ_CLASSES.has(name)) {
+					shadowedNames.add(name);
+				}
+			}
+			return;
+		}
+		if (node.type === 'class_definition') {
+			const name = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (name) {
+				countBinding(name);
+				result.declaredNames.add(name);
+				if (name === 'steami' || TRIPLE_READ_CLASSES.has(name)) shadowedNames.add(name);
+			}
+		} else if (node.type === 'function_definition') {
+			const name = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (name) {
+				countBinding(name);
+				result.declaredNames.add(name);
+				if (name === 'steami' || TRIPLE_READ_CLASSES.has(name)) shadowedNames.add(name);
+			}
+			const params = node.children?.find((c) => c.type === 'parameters');
+			const paramNames = [];
+			getParamIdentifiers(params, paramNames);
+			for (const p of paramNames) {
+				countBinding(p);
+				if (p === 'steami' || TRIPLE_READ_CLASSES.has(p)) shadowedNames.add(p);
+			}
+		} else if (node.type === 'lambda') {
+			const params = node.children?.find((c) => c.type === 'lambda_parameters');
+			const paramNames = [];
+			getParamIdentifiers(params, paramNames);
+			for (const p of paramNames) {
+				countBinding(p);
+				if (p === 'steami' || TRIPLE_READ_CLASSES.has(p)) shadowedNames.add(p);
+			}
+		} else if (node.type === 'assignment') {
+			const targets = [];
+			getTargetIdentifiers(node.children?.[0], targets);
+			for (const t of targets) {
+				countBinding(t);
+				if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
+			}
+		} else if (node.type === 'augmented_assignment' || node.type === 'named_expression') {
+			const targets = [];
+			getTargetIdentifiers(node.children?.[0], targets);
+			for (const t of targets) {
+				countBinding(t);
+				if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
+			}
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			if (forIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[forIdx + 1], targets);
+				for (const t of targets) {
+					countBinding(t);
+					if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
+				}
+			}
+		} else if (node.type === 'as_pattern') {
+			const target = node.children?.find((c) => c.type === 'as_pattern_target');
+			const targets = [];
+			getTargetIdentifiers(target, targets);
+			for (const t of targets) {
+				countBinding(t);
+				if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
+			}
+		} else if (node.type === 'except_clause') {
+			const asIdx = node.children?.findIndex((c) => c.type === 'as');
+			if (asIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[asIdx + 1], targets);
+				for (const t of targets) {
+					countBinding(t);
+					if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
+				}
+			}
+		} else if (node.type === 'delete_statement') {
+			for (const child of (node.children || []).slice(1)) {
+				const targets = [];
+				getTargetIdentifiers(child, targets);
+				for (const t of targets) countBinding(t);
+			}
+		}
+		for (const child of node.children || []) {
+			walkImportsAndBindings(child, false);
+		}
+	};
+
+	for (const stmt of topLevel) {
+		walkImportsAndBindings(stmt, true);
+	}
+	for (const name of shadowedNames) {
+		result.importedClasses.delete(name);
+	}
+	if (shadowedNames.has('steami')) {
+		result.steamiModuleImported = false;
+	}
+
+	const matchThreeAxisCtor = (callNode) => {
+		if (!callNode || callNode.type !== 'call') return null;
+		const callee = callNode.children?.[0];
+		if (callee?.type === 'identifier' && result.importedClasses.has(callee.text)) {
+			return callee.text;
+		}
+		if (callee?.type === 'attribute' && result.steamiModuleImported
+			&& callee.children?.[0]?.type === 'identifier' && callee.children[0].text === 'steami'
+			&& TRIPLE_READ_CLASSES.has(callee.children?.[2]?.text)) {
+			return callee.children[2].text;
+		}
+		return null;
+	};
+
+	const ctorCounts = new Map();
+	const countCtors = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'call') {
+			const cls = matchThreeAxisCtor(node);
+			if (cls) ctorCounts.set(cls, (ctorCounts.get(cls) || 0) + 1);
+		}
+		for (const child of node.children || []) countCtors(child);
+	};
+	for (const stmt of topLevel) countCtors(stmt);
+
+	// Find candidate top-level unconditional zero-arg initializations.
+	const candidates = new Map();
+	topLevel.forEach((stmt, stmtIndex) => {
+		if (stmt.type !== 'expression_statement' || stmt.children?.length !== 1) return;
+		const assign = stmt.children[0];
+		if (assign.type !== 'assignment' || assign.children?.length !== 3) return;
+		const [lhs, eq, rhs] = assign.children;
+		if (lhs.type !== 'identifier' || eq.type !== '=' || rhs.type !== 'call') return;
+		const cls = matchThreeAxisCtor(rhs);
+		if (!cls) return;
+		if (callArgs(rhs).length !== 0) return;
+		if (bindingCounts.get(lhs.text) !== 1) return;
+		if (ctorCounts.get(cls) !== 1) return;
+		candidates.set(lhs.text, { cls, assign, stmtIndex });
+		result.declaredNames.add(lhs.text);
+	});
+
+	if (candidates.size === 0) return result;
+
+	// Verify every reference to each candidate across the full module is a supported call.
+	const invalid = new Set();
+	const checkRefs = (node, ancestors, topIndex) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'identifier' && candidates.has(node.text)) {
+			const info = candidates.get(node.text);
+			const parent = ancestors[ancestors.length - 1];
+			const grandParent = ancestors[ancestors.length - 2];
+			const greatGrandParent = ancestors[ancestors.length - 3];
+			// Ignore the init LHS itself, attribute property names, and keyword argument names.
+			if (parent === info.assign && parent.children[0] === node) return;
+			if (parent?.type === 'attribute' && parent.children[2] === node) return;
+			if (parent?.type === 'keyword_argument' && parent.children[0] === node) return;
+			if (topIndex < info.stmtIndex) {
+				invalid.add(node.text);
+				return;
+			}
+			const isMethodCall = parent?.type === 'attribute' && parent.children[0] === node
+				&& grandParent?.type === 'call' && grandParent.children[0] === parent;
+			if (!isMethodCall || !isSupportedThreeAxisMethodCall(info.cls, grandParent, greatGrandParent, result.declaredNames)) {
+				invalid.add(node.text);
+			}
+			return;
+		}
+		ancestors.push(node);
+		for (const child of node.children || []) {
+			checkRefs(child, ancestors, topIndex);
+		}
+		ancestors.pop();
+	};
+
+	topLevel.forEach((stmt, idx) => checkRefs(stmt, [], idx));
+
+	for (const [varName, info] of candidates.entries()) {
+		if (!invalid.has(varName)) {
+			result.safeVars.set(varName, info.cls);
+		}
+	}
+	return result;
+}
+
+function getThreeAxisAnalysis(p2b) {
+	const state = getSteamiState();
+	if (!state) return null;
+	if (!state.threeAxisAnalysis) {
+		state.threeAxisAnalysis = analyzeThreeAxisSensors(p2b);
+	}
+	return state.threeAxisAnalysis;
+}
 
 function normalizeClassName(className) {
 	if (!className) return null;
@@ -134,7 +503,7 @@ const STEAMI_EXPORT_NAMES = new Set([
 	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
 	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
 	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad',
-	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'tone', 'no_tone',
+	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'Chip', 'Status', 'tone', 'no_tone',
 	'BLACK', 'WHITE', 'RED', 'GREEN', 'BLUE', 'YELLOW', 'CYAN', 'MAGENTA', 'ORANGE',
 	'GRAY', 'LIGHT', 'DARK', 'GRID_DARK', '*',
 ]);
@@ -465,9 +834,9 @@ function unwrapSubtitleText(args) {
 // and records Pad pin for `pad = Pad(PAD_P24)`.
 utils.prototypeBlocks['steami_class_init'] = function (rightNode, varName) {
 	const info = utils.python2Blocks?._classes?.[varName];
-	if (info && normalizeClassName(info.className) === 'Pad') {
-		const argList = rightNode?.children?.find((c) => c.type === 'argument_list');
-		const args = argList ? utils.getArgumentList(argList.children, true) : [];
+	const cls = normalizeClassName(info?.className);
+	if (info && cls === 'Pad') {
+		const args = callArgs(rightNode);
 		const pad = extractPadName(args[0]);
 		if (pad) info.pad = pad;
 	}
@@ -493,10 +862,76 @@ for (const clsName of [
 	};
 }
 
+// Guard three-axis constructor calls with arguments or shadowed classes, and
+// convert `x, y, z = sensor.read()` via `variables_set_tuple` only when the
+// single-instance, zero-arg, single-read fidelity checks succeed.
+utils.prototypeBlocks.steami_assignment = function (node, p2b) {
+	if (!node || node.children?.length !== 3 || node.children[1]?.type !== '=') return null;
+	const [left, , right] = node.children;
+	const analysis = getThreeAxisAnalysis(p2b);
+	if (!analysis) return null;
+
+	// Preserve 3-axis constructor calls that pass arguments or refer to a non-steami class.
+	if (left.type === 'identifier' && right?.type === 'call') {
+		const callee = right.children?.[0];
+		let ctorCls = null;
+		let isQualified = false;
+		if (callee?.type === 'identifier' && TRIPLE_READ_CLASSES.has(callee.text)) {
+			ctorCls = callee.text;
+		} else if (callee?.type === 'attribute'
+			&& callee.children?.[0]?.type === 'identifier' && callee.children[0].text === 'steami'
+			&& TRIPLE_READ_CLASSES.has(callee.children?.[2]?.text)) {
+			ctorCls = callee.children[2].text;
+			isQualified = true;
+		}
+		if (ctorCls) {
+			const validImport = isQualified ? analysis.steamiModuleImported : analysis.importedClasses.has(ctorCls);
+			if (!validImport || callArgs(right).length > 0) {
+				return p2b.untranslatableBlock(node);
+			}
+		}
+	}
+
+	// Unpack `x, y, z = sensor.read()` with a single `.read()` call.
+	if (!Blockly.Blocks.variables_set_tuple || right?.type !== 'call') return null;
+	const callee = right.children?.[0];
+	if (callee?.type !== 'attribute' || callee.children?.length < 3) return null;
+	if (callee.children[0]?.type !== 'identifier' || callee.children[2]?.text !== 'read') return null;
+	if (callArgs(right).length !== 0) return null;
+	const varName = callee.children[0].text;
+	if (!analysis.safeVars.has(varName)) return null;
+
+	const targets = parseThreeAxisUnpackTargets(node, analysis.declaredNames);
+	if (!targets || targets.some((t) => Object.hasOwn(p2b._classes, t.text))) return null;
+
+	const values = { VALUE: null };
+	const statementsNode = { VALUE: right };
+	targets.forEach((target, index) => {
+		values['ITEM' + index] = null;
+		statementsNode['ITEM' + index] = target;
+	});
+	return {
+		type: 'variables_set_tuple',
+		fields: {},
+		values,
+		mutations: { items: targets.length },
+		statementsNode,
+		statement: null,
+	};
+};
+
 // Suppress standalone `sensor.begin()` / `screen.begin()` calls.
 // Returning `{ type: '' }` is truthy (so addNestedFieldExpression accepts it)
 // and dropped by getBlockType, then removed by cleanupSteamiBoilerplate.
 wrapPrototype('begin', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if ((identifier === 'Steami' || identifier === 'steami.Steami') && isStatementContext(parent)) {
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length === 0 && Object.keys(kwargs).length === 0) {
+			markSteamiUsed();
+			return makeBlock('io_steami_boardBegin');
+		}
+		return null;
+	}
 	const info = steamiClassInfo(identifier);
 	if (info && isStatementContext(parent)) {
 		markInstanceUsed(identifier);
@@ -504,6 +939,57 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 	}
 	return null;
 });
+
+function isHandleSafeForError(p2b, identifier, clsName) {
+	const topLevel = p2b?._steamiModuleChildren;
+	if (!Array.isArray(topLevel)) return true;
+	const isKnownMethod = (method) => method === 'begin' || method === 'chip' || method === 'error'
+		|| Boolean(STEAMI_SENSOR_ZERO_ARG[clsName]?.[method])
+		|| (method === 'read' && TRIPLE_READ_CLASSES.has(clsName))
+		|| Boolean(STEAMI_HANDLE_EXTRA_METHODS[clsName]?.has(method));
+	let safe = true;
+	const walk = (node, ancestors) => {
+		if (!safe || !node || typeof node !== 'object') return;
+		if (node.type === 'identifier' && node.text === identifier) {
+			const parent = ancestors[ancestors.length - 1];
+			const grandParent = ancestors[ancestors.length - 2];
+			if (parent?.type === 'attribute' && parent.children[2] === node) return;
+			if (parent?.type === 'keyword_argument' && parent.children[0] === node) return;
+			if (parent?.type === 'assignment' && parent.children[0] === node) {
+				const rhs = parent.children[2];
+				if (rhs?.type !== 'call' || callArgs(rhs).length !== 0) {
+					safe = false;
+				}
+				return;
+			}
+			const isMethodCall = parent?.type === 'attribute' && parent.children[0] === node
+				&& grandParent?.type === 'call' && grandParent.children[0] === parent;
+			if (!isMethodCall || !isKnownMethod(parent.children[2]?.text)) {
+				safe = false;
+			}
+			return;
+		}
+		ancestors.push(node);
+		for (const child of node.children || []) walk(child, ancestors);
+		ancestors.pop();
+	};
+	for (const stmt of topLevel) walk(stmt, []);
+	return safe;
+}
+
+for (const method of ['chip', 'error']) {
+	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
+		const info = steamiClassInfo(identifier);
+		if (!info || !STEAMI_HANDLE_CLASSES.has(info.shortName)) return null;
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
+		if (method === 'error' && !isHandleSafeForError(utils.python2Blocks, identifier, info.shortName)) {
+			return null;
+		}
+		markInstanceUsed(identifier);
+		return makeBlock('io_steami_handleInfo', { HANDLE: info.shortName, INFO: method });
+	});
+}
 
 // Zero-argument sensor readings and multi-class methods (`read`, `x`, `y`, `z`, `strength`, ...).
 const ZERO_ARG_METHODS = new Set();
@@ -517,15 +1003,45 @@ for (const method of ZERO_ARG_METHODS) {
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
 		const info = steamiClassInfo(identifier);
 		if (!info) return null;
+		const cls = info.shortName;
+		const { positional, kwargs } = splitArgs(statementsNode);
+		const kwKeys = Object.keys(kwargs);
+		if (cls === 'Gesture' && method === 'read' && (positional.length > 0 || kwKeys.length > 0)) {
+			if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+			const singlePos = positional.length === 1 && kwKeys.length === 0;
+			const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.timeout_ms);
+			if (singlePos || singleKw) {
+				markInstanceUsed(identifier);
+				return makeBlock('sensors_steami_gestureTimeout', {}, { TIMEOUT: positional[0] || kwargs.timeout_ms });
+			}
+			return null;
+		}
+		if (cls === 'Microphone' && method === 'is_loud' && (positional.length > 0 || kwKeys.length > 0)) {
+			if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+			const singlePos = positional.length === 1 && kwKeys.length === 0;
+			const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.threshold_db);
+			if (singlePos || singleKw) {
+				markInstanceUsed(identifier);
+				return makeBlock('sensors_steami_microphoneLoudThreshold', {}, { THRESHOLD: positional[0] || kwargs.threshold_db });
+			}
+			return null;
+		}
 		// These blocks have no input for method arguments: an explicit argument
 		// (altitude(sea_level), is_shaken(threshold), read(timeout)...) must stay
 		// raw rather than be silently dropped.
-		const { positional, kwargs } = splitArgs(statementsNode);
-		if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
-		const cls = info.shortName;
+		if (positional.length > 0 || kwKeys.length > 0) return null;
 		if (cls === 'Pad' && method === 'read' && info.pad) {
 			markInstanceUsed(identifier);
 			return makeBlock('io_steami_padRead', { PAD: info.pad });
+		}
+		if (method === 'read' && TRIPLE_READ_CLASSES.has(cls)) {
+			const analysis = getThreeAxisAnalysis(utils.python2Blocks);
+			if (analysis?.safeVars.get(identifier) === cls) {
+				markInstanceUsed(identifier);
+				if (cls === 'Color') return makeBlock('sensors_steami_colorRgb');
+				return makeBlock('sensors_steami_axes', { SENSOR: cls });
+			}
+			return null;
 		}
 		const spec = STEAMI_SENSOR_ZERO_ARG[cls]?.[method];
 		if (spec) {
@@ -565,6 +1081,20 @@ utils.binaryInterceptors['_/'] = function (left, operator, right) {
 	return typeof prevDivInterceptor === 'function' ? prevDivInterceptor(left, operator, right) : null;
 };
 
+// Microphone: `mic.set_window(ms)`
+wrapPrototype('set_window', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const info = steamiClassInfo(identifier);
+	if (info?.shortName !== 'Microphone' || !isStatementContext(parent)) return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	const singlePos = positional.length === 1 && kwKeys.length === 0;
+	const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.ms);
+	if (!singlePos && !singleKw) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('sensors_steami_microphoneWindow', {}, { MS: positional[0] || kwargs.ms });
+});
+
 // Proximity: `proximity.is_near(threshold)`
 wrapPrototype('is_near', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
@@ -579,21 +1109,32 @@ wrapPrototype('is_near', function (type, identifier, values, mutations, statemen
 wrapPrototype('calibrate', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier);
 	if (!info || (info.shortName !== 'Compass' && info.shortName !== 'Magnetometer')) return null;
-	markInstanceUsed(identifier);
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
-	const save = boolLiteralValue(kwargs.save || positional[1], 'False');
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length > 2 || kwKeys.some((k) => k !== 'seconds' && k !== 'save')) return null;
+	if (positional.length >= 1 && kwargs.seconds) return null;
+	if (positional.length >= 2 && kwargs.save) return null;
+	const saveArg = kwargs.save || positional[1];
+	const save = saveArg ? boolLiteralValue(saveArg) : 'False';
+	if (save === null) return null;
 	const isCompass = info.shortName === 'Compass';
+	const explicitSeconds = positional[0] || kwargs.seconds;
+	markInstanceUsed(identifier);
 	if (isStatementContext(parent)) {
-		// The statement block has no SECONDS input: keep an explicit duration
-		// raw rather than silently dropping it.
-		if (positional.length > 0 || kwargs.seconds) return null;
+		if (explicitSeconds) {
+			return makeBlock(
+				'sensors_steami_calibrateDuration',
+				{ SENSOR: info.shortName, SAVE: save },
+				{ SECONDS: explicitSeconds },
+			);
+		}
 		return makeBlock(isCompass ? 'sensors_steami_compassCalibrate' : 'sensors_steami_magnetometerCalibrate', { SAVE: save });
 	}
-	const seconds = positional[0] || kwargs.seconds || numNode(12);
 	return makeBlock(
 		isCompass ? 'sensors_steami_compassCalibrationOk' : 'sensors_steami_magnetometerCalibrationOk',
 		{ SAVE: save },
-		{ SECONDS: seconds },
+		{ SECONDS: explicitSeconds || numNode(12) },
 	);
 });
 
@@ -607,11 +1148,18 @@ for (const [method, blockType] of [
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
 		const info = steamiClassInfo(identifier);
 		if (info?.shortName !== 'Buttons') return null;
-		const { positional } = splitArgs(statementsNode);
+		if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length !== 1 || Object.keys(kwargs).length > 0) return null;
 		const btn = stringLiteralValue(positional[0]);
-		if (!btn || !STEAMI_BUTTONS.has(btn)) return null;
 		markInstanceUsed(identifier);
-		return makeBlock(blockType, { BUTTON: btn });
+		if (btn && STEAMI_BUTTONS.has(btn)) {
+			return makeBlock(blockType, { BUTTON: btn });
+		}
+		if (method === 'get_presses') {
+			return makeBlock('io_steami_buttonPressCountDynamic', {}, { BUTTON: positional[0] });
+		}
+		return makeBlock('io_steami_buttonStateDynamic', { METHOD: method }, { BUTTON: positional[0] });
 	});
 }
 
@@ -658,6 +1206,45 @@ wrapPrototype('has', function (type, identifier, values, mutations, statementsNo
 	return makeBlock('io_steami_hasFunction', { FUNCTION: fn });
 });
 
+wrapPrototype('is_v1c', function (type, identifier, values, mutations, statementsNode) {
+	if (identifier !== 'Steami' && identifier !== 'steami.Steami') return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
+	markSteamiUsed();
+	return makeBlock('io_steami_boardIsV1c');
+});
+
+wrapPrototype('claim', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (identifier !== 'Steami' && identifier !== 'steami.Steami') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length !== 1 || Object.keys(kwargs).length > 0) return null;
+	markSteamiUsed();
+	return makeBlock(
+		isStatementContext(parent) ? 'io_steami_boardClaim' : 'io_steami_boardClaimStatus',
+		{},
+		{ CHIP: positional[0] },
+	);
+});
+
+for (const chip of STEAMI_CHIPS) {
+	const handler = function () {
+		markSteamiUsed();
+		return makeBlock('io_steami_chip', { CHIP: chip });
+	};
+	utils.prototypeBlocks[`Chip.${chip}`] = handler;
+	utils.prototypeBlocks[`steami.Chip.${chip}`] = handler;
+}
+
+for (const status of STEAMI_STATUSES) {
+	const handler = function () {
+		markSteamiUsed();
+		return makeBlock('io_steami_status', { STATUS: status });
+	};
+	utils.prototypeBlocks[`Status.${status}`] = handler;
+	utils.prototypeBlocks[`steami.Status.${status}`] = handler;
+}
+
 // Pads: set_input, set_output, write (read is handled above)
 wrapPrototype('set_input', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
@@ -675,12 +1262,25 @@ wrapPrototype('set_output', function (type, identifier) {
 	return makeBlock('io_steami_padOutput', { PAD: info.pad });
 });
 
-wrapPrototype('write', function (type, identifier, values, mutations, statementsNode) {
+wrapPrototype('write', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier);
-	if (info?.shortName !== 'Pad' || !info.pad) return null;
-	markInstanceUsed(identifier);
-	const { positional } = splitArgs(statementsNode);
-	return makeBlock('io_steami_padWrite', { PAD: info.pad }, { VALUE: positional[0] || numNode(0) });
+	if (info?.shortName === 'Pad' && info.pad) {
+		markInstanceUsed(identifier);
+		const { positional } = splitArgs(statementsNode);
+		return makeBlock('io_steami_padWrite', { PAD: info.pad }, { VALUE: positional[0] || numNode(0) });
+	}
+	if (!info && identifier && isStatementContext(parent)) {
+		const p2b = utils.python2Blocks;
+		const positions = getOpenFileWritePositions(p2b);
+		const { positional, kwargs } = splitArgs(statementsNode);
+		const hasSplat = (statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat');
+		const key = positional[0]?.start ? `${positional[0].start.row}:${positional[0].start.column}:${identifier}` : null;
+		if (key && positions.has(key) && !hasSplat && positional.length === 1 && Object.keys(kwargs).length === 0) {
+			const id = p2b.getVariableID(identifier) || p2b.declareBlocklyVariable(identifier, null);
+			return makeBlock('communication_steami_fileWrite', { VAR: { name: 'VAR', id, value: identifier } }, { TEXT: positional[0] });
+		}
+	}
+	return null;
 });
 
 // RGB LED: on / off / toggle
@@ -852,12 +1452,41 @@ wrapPrototype('watch', function (type, identifier, values, mutations, statements
 wrapPrototype('face', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'Screen') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length < 1 || positional.length > 2 || kwKeys.some((k) => k !== 'compact')) return null;
+	if (positional.length === 2 && kwargs.compact) return null;
+	const compactArg = kwargs.compact || positional[1];
+	const compactLit = compactArg ? boolLiteralValue(compactArg) : 'False';
 	const expr = stringLiteralValue(positional[0]);
-	if (!expr || !STEAMI_FACES.has(expr)) return null;
 	markInstanceUsed(identifier);
-	const compact = boolLiteralValue(kwargs.compact || positional[1], 'False');
-	return makeBlock('display_steami_face', { EXPRESSION: expr, SIZE: compact });
+	if (expr && STEAMI_FACES.has(expr) && compactLit !== null) {
+		return makeBlock('display_steami_face', { EXPRESSION: expr, SIZE: compactLit });
+	}
+	return makeBlock('display_steami_faceCustom', {}, {
+		EXPRESSION: positional[0],
+		COMPACT: compactArg || boolNode(false),
+	});
+});
+
+wrapPrototype('text_height', function (type, identifier, values, mutations, statementsNode) {
+	const info = steamiClassInfo(identifier);
+	if (info?.shortName !== 'Screen') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length === 0 && kwKeys.length === 0) {
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_textHeight');
+	}
+	const singlePos = positional.length === 1 && kwKeys.length === 0;
+	const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.scale);
+	if (singlePos || singleKw) {
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_textHeight', {}, { SCALE: positional[0] || kwargs.scale });
+	}
+	return null;
 });
 
 const STEAMI_CARDINAL_AT = {
@@ -989,15 +1618,19 @@ wrapPrototype('arc', function (type, identifier, values, mutations, statementsNo
 });
 
 // UsbFile: set_name & write_line (clear is handled above)
-wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode) {
+wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'UsbFile') return null;
 	markInstanceUsed(identifier);
 	const { positional, kwargs } = splitArgs(statementsNode);
-	return makeBlock('communication_steami_usb_name', {}, {
-		NAME: positional[0] || strNode('DATA'),
-		EXT: positional[1] || kwargs.ext || strNode('CSV'),
-	});
+	return makeBlock(
+		isStatementContext(parent) ? 'communication_steami_usb_name' : 'communication_steami_usb_nameOk',
+		{},
+		{
+			NAME: positional[0] || strNode('DATA'),
+			EXT: positional[1] || kwargs.ext || strNode('CSV'),
+		},
+	);
 });
 
 wrapPrototype('write_line', function (type, identifier, values, mutations, statementsNode) {
@@ -1010,12 +1643,11 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 	});
 });
 
-// A single synchronous file context with a plain variable alias.
-utils.prototypeBlocks.with_statement = function (node, p2b) {
-	const [keyword, clause, colon, body] = node.children;
+function parseConvertibleWithOpen(node) {
+	const [keyword, clause, colon, body] = node?.children || [];
 	if (keyword?.type !== 'with' || clause?.type !== 'with_clause'
 		|| colon?.type !== ':' || body?.type !== 'block') return null;
-	const items = clause.children.filter(child => child.type === 'with_item');
+	const items = clause.children.filter((child) => child.type === 'with_item');
 	if (items.length !== 1) return null;
 	const pattern = items[0].children[0];
 	if (pattern?.type !== 'as_pattern') return null;
@@ -1024,11 +1656,94 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
 	if (call?.type !== 'call' || call.children[0]?.type !== 'identifier'
 		|| call.children[0].text !== 'open' || alias?.type !== 'identifier') return null;
 	const argumentsNode = call.children[1];
-	const args = argumentsNode.children.filter(child => !['(', ')', ','].includes(child.type));
+	const args = argumentsNode.children.filter((child) => !['(', ')', ','].includes(child.type));
 	if (args.length < 1 || args.length > 2
-		|| !args.every(arg => ['string', 'identifier'].includes(arg.type))) return null;
+		|| !args.every((arg) => ['string', 'identifier'].includes(arg.type))) return null;
+	return { alias: alias.text, args, body };
+}
 
-	const name = alias.text;
+function getOpenFileWritePositions(p2b) {
+	const state = getSteamiState();
+	if (!state) return new Set();
+	if (state.openFileWritePositions) return state.openFileWritePositions;
+	const positions = new Set();
+	const topLevel = p2b?._steamiModuleChildren;
+	if (!Array.isArray(topLevel)) {
+		state.openFileWritePositions = positions;
+		return positions;
+	}
+	const isReboundIn = (node, name) => {
+		if (!node || typeof node !== 'object') return false;
+		if (['assignment', 'augmented_assignment', 'named_expression'].includes(node.type)) {
+			const targets = [];
+			getTargetIdentifiers(node.children?.[0], targets);
+			if (targets.includes(name)) return true;
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			if (forIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[forIdx + 1], targets);
+				if (targets.includes(name)) return true;
+			}
+		} else if (node.type === 'as_pattern') {
+			const target = node.children?.find((c) => c.type === 'as_pattern_target');
+			const targets = [];
+			getTargetIdentifiers(target, targets);
+			if (targets.includes(name)) return true;
+		} else if (node.type === 'function_definition' || node.type === 'class_definition') {
+			const defName = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (defName === name) return true;
+			const params = node.children?.find((c) => c.type === 'parameters');
+			const paramNames = [];
+			getParamIdentifiers(params, paramNames);
+			if (paramNames.includes(name)) return true;
+		} else if (node.type === 'delete_statement') {
+			for (const child of (node.children || []).slice(1)) {
+				const targets = [];
+				getTargetIdentifiers(child, targets);
+				if (targets.includes(name)) return true;
+			}
+		}
+		return (node.children || []).some((child) => isReboundIn(child, name));
+	};
+	const walk = (node, activeFiles) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'with_statement') {
+			const parsed = parseConvertibleWithOpen(node);
+			if (parsed && !isReboundIn(parsed.body, parsed.alias)) {
+				const nextFiles = new Set(activeFiles);
+				nextFiles.add(parsed.alias);
+				walk(parsed.body, nextFiles);
+				return;
+			}
+		}
+		if (node.type === 'expression_statement' && node.children?.length === 1 && node.children[0]?.type === 'call') {
+			const call = node.children[0];
+			const callee = call.children?.[0];
+			const args = callArgs(call);
+			if (callee?.type === 'attribute' && callee.children?.length >= 3
+				&& callee.children[0]?.type === 'identifier' && callee.children[2]?.text === 'write'
+				&& activeFiles.has(callee.children[0].text) && args.length === 1 && args[0]?.start) {
+				positions.add(`${args[0].start.row}:${args[0].start.column}:${callee.children[0].text}`);
+			}
+		}
+		if (node.type === 'function_definition' || node.type === 'class_definition') {
+			// Do not leak outer `with` aliases across nested function/class definitions.
+			for (const child of node.children || []) walk(child, new Set());
+			return;
+		}
+		for (const child of node.children || []) walk(child, activeFiles);
+	};
+	for (const stmt of topLevel) walk(stmt, new Set());
+	state.openFileWritePositions = positions;
+	return positions;
+}
+
+// A single synchronous file context with a plain variable alias.
+utils.prototypeBlocks.with_statement = function (node, p2b) {
+	const parsed = parseConvertibleWithOpen(node);
+	if (!parsed) return null;
+	const { alias: name, args, body } = parsed;
 	const id = p2b.getVariableID(name) || p2b.declareBlocklyVariable(name, null);
 	const inputs = { PATH: args[0] };
 	if (args.length === 2) inputs.MODE = args[1];

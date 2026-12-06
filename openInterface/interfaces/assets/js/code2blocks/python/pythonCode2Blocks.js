@@ -1617,6 +1617,10 @@ export default class Python2Blocks {
 				statement: null,
 			};
 		}
+		if (INTERFACE_NAME === 'steami' && utils.prototypeBlocks.steami_assignment) {
+			const steamiAssignment = utils.prototypeBlocks.steami_assignment(node, this);
+			if (steamiAssignment) return steamiAssignment;
+		}
 		// attribute assignment ("self.x = 1"): kept as code
 		if (!left || node.children[0]?.type === 'attribute' || node.children[0]?.type === 'tuple_pattern') {
 			return this.untranslatableBlock(node);
@@ -2880,6 +2884,9 @@ export default class Python2Blocks {
 			this.serializeMultipleNodes(statements, { type: 'statement', parent: script });
 			if (script.firstElementChild) this.xml.append(script.firstElementChild);
 		} else {
+			if (INTERFACE_NAME === 'steami') {
+				this._steamiModuleChildren = [...astJson.children];
+			}
 			reworkAst(astJson);
 			this.debug && console.log('final ast', astJson);
 			astJson.children.forEach((node) => {
@@ -2951,6 +2958,7 @@ export default class Python2Blocks {
 		this.interface_specific = { ...utils.SPECIFIC_INIT };
 		this.interface_specific_end = {};
 		this.droppedStatements = [];
+		this._steamiModuleChildren = null;
 	}
 
 	/**

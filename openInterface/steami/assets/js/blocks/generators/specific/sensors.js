@@ -9,7 +9,7 @@ const STEAMI_CLASSES = [
 Blockly.Python.addReservedWords([
     ...STEAMI_CLASSES,
     ...STEAMI_CLASSES.map((name) => "steami_" + name.toLowerCase()),
-    "Steami", "Function", "tone", "no_tone", "Pad", "PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29",
+    "Steami", "Function", "Chip", "Status", "tone", "no_tone", "Pad", "PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29",
     "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
 ].join(","));
 
@@ -21,16 +21,32 @@ Blockly.Python.sensors_steami_batteryCharging = () => steamiReading("Battery", "
 Blockly.Python.sensors_steami_acceleration = (block) => steamiReading("Accelerometer", block.getFieldValue("DATA_TYPE") + "()");
 Blockly.Python.sensors_steami_rotation = (block) => steamiReading("Gyroscope", block.getFieldValue("DATA_TYPE") + "()");
 Blockly.Python.sensors_steami_magneticField = (block) => steamiReading("Magnetometer", block.getFieldValue("DATA_TYPE") + "()");
+
+const STEAMI_AXES_SENSORS = new Set(["Accelerometer", "Gyroscope", "Magnetometer"]);
+
+Blockly.Python.sensors_steami_axes = (block) => {
+    const sensor = block.getFieldValue("SENSOR");
+    return steamiReading(STEAMI_AXES_SENSORS.has(sensor) ? sensor : "Accelerometer", "read()");
+};
 Blockly.Python.sensors_steami_shaken = () => steamiReading("Accelerometer", "is_shaken()");
 Blockly.Python.sensors_steami_compassHeading = () => steamiReading("Compass", "heading()");
 Blockly.Python.sensors_steami_compassDirection = () => steamiReading("Compass", "direction()");
 Blockly.Python.sensors_steami_compassCalibrate = (block) => steamiCalibration(block, "Compass");
 Blockly.Python.sensors_steami_light = () => steamiReading("Light", "read()");
 Blockly.Python.sensors_steami_color = (block) => steamiReading("Color", block.getFieldValue("DATA_TYPE") + "()");
+Blockly.Python.sensors_steami_colorRgb = () => steamiReading("Color", "read()");
 Blockly.Python.sensors_steami_gesture = () => steamiReading("Gesture", "read()");
+Blockly.Python.sensors_steami_gestureTimeout = (block) =>
+    steamiReading("Gesture", `read(${steamiValue(block, "TIMEOUT", "0")})`);
 Blockly.Python.sensors_steami_microphoneLevel = () => steamiReading("Microphone", "read()");
 Blockly.Python.sensors_steami_microphoneLoud = () => steamiReading("Microphone", "is_loud()");
 Blockly.Python.sensors_steami_microphoneFrequency = () => steamiReading("Microphone", "frequency()");
+Blockly.Python.sensors_steami_microphoneWindow = (block) =>
+    steamiInstance("Microphone") + `.set_window(${steamiValue(block, "MS", "200")})` + NEWLINE;
+Blockly.Python.sensors_steami_microphoneReady = () => steamiReading("Microphone", "level_ready()");
+Blockly.Python.sensors_steami_microphonePeak = () => steamiReading("Microphone", "peak()");
+Blockly.Python.sensors_steami_microphoneLoudThreshold = (block) =>
+    steamiReading("Microphone", `is_loud(${steamiValue(block, "THRESHOLD", "70")})`);
 
 Blockly.Python.sensors_steami_distance = function (block) {
     switch (block.getFieldValue("UNIT")) {
@@ -64,6 +80,16 @@ function steamiCalibrationResult(block, name) {
 
 Blockly.Python.sensors_steami_compassCalibrationOk = (block) => steamiCalibrationResult(block, "Compass");
 Blockly.Python.sensors_steami_magnetometerCalibrationOk = (block) => steamiCalibrationResult(block, "Magnetometer");
+
+const STEAMI_CALIBRATE_SENSORS = new Set(["Compass", "Magnetometer"]);
+
+Blockly.Python.sensors_steami_calibrateDuration = function (block) {
+    const sensor = block.getFieldValue("SENSOR");
+    const name = STEAMI_CALIBRATE_SENSORS.has(sensor) ? sensor : "Compass";
+    const seconds = steamiValue(block, "SECONDS", "12");
+    const save = block.getFieldValue("SAVE") === "True";
+    return steamiInstance(name) + (save ? `.calibrate(${seconds}, save=True)` : `.calibrate(${seconds})`) + NEWLINE;
+};
 
 /** Initialize an external Grove sensor on the edge/STEMMA/Qwiic I2C bus. */
 function steamiGroveI2cSensor(name, module, importStatement, constructor, extraArgs = '') {

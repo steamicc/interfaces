@@ -11,6 +11,12 @@ Blockly.Python.communication_steami_withOpen = function (block) {
     return `with open(${args}) as ${file}:` + NEWLINE + body;
 };
 
+Blockly.Python.communication_steami_fileWrite = function (block) {
+    const file = Blockly.Python.nameDB_.getName(block.getFieldValue('VAR'), Blockly.VARIABLE_CATEGORY_NAME);
+    const text = steamiValue(block, 'TEXT', "''");
+    return `${file}.write(${text})` + NEWLINE;
+};
+
 Blockly.Python.communication_setup_logs = function () {
     Blockly.Python.addImport('daplink_bridge', IMPORT_DAPLINK_BRIDGE);
     Blockly.Python.addImport('daplink_flash', IMPORT_DAPLINK_FLASH);
@@ -48,6 +54,12 @@ Blockly.Python.communication_steami_usb_name = function (block) {
     const name = steamiValue(block, "NAME", "'DATA'");
     const ext = steamiValue(block, "EXT", "'CSV'");
     return `${file}.set_name(${name}, ${ext})` + NEWLINE;
+};
+
+Blockly.Python.communication_steami_usb_nameOk = function (block) {
+    const name = steamiValue(block, "NAME", "'DATA'");
+    const ext = steamiValue(block, "EXT", "'CSV'");
+    return steamiReading("UsbFile", `set_name(${name}, ${ext})`);
 };
 
 Blockly.Python.communication_steami_usb_write = function (block) {
