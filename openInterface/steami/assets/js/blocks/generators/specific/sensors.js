@@ -9,7 +9,7 @@ const STEAMI_CLASSES = [
 Blockly.Python.addReservedWords([
     ...STEAMI_CLASSES,
     ...STEAMI_CLASSES.map((name) => "steami_" + name.toLowerCase()),
-    "Steami", "Function", "tone", "no_tone", "Pad", "PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29",
+    "Steami", "Function", "Chip", "Status", "tone", "no_tone", "Pad", "PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29",
     "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
 ].join(","));
 

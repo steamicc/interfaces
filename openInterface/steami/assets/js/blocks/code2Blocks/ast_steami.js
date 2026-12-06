@@ -84,6 +84,31 @@ const STEAMI_FUNCTIONS = new Set([
 	'LIGHT', 'COLOR', 'GESTURE', 'BATTERY', 'BUTTONS',
 	'PADS', 'USB_FILE', 'SCREEN', 'MICROPHONE',
 ]);
+const STEAMI_HANDLE_CLASSES = new Set([
+	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
+	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
+	'Gesture', 'Buttons', 'Microphone', 'Screen', 'UsbFile',
+]);
+const STEAMI_HANDLE_EXTRA_METHODS = {
+	Proximity: new Set(['is_near']),
+	Compass: new Set(['calibrate']),
+	Magnetometer: new Set(['calibrate']),
+	Buttons: new Set(['is_pressed', 'was_pressed', 'was_released', 'get_presses', 'wait_for_press']),
+	Microphone: new Set(['set_window']),
+	Screen: new Set([
+		'clear', 'show', 'title', 'subtitle', 'value', 'gauge', 'bar', 'graph',
+		'menu', 'compass', 'watch', 'face', 'text_height', 'text', 'pixel',
+		'line', 'circle', 'rect', 'triangle', 'arc', 'u',
+	]),
+	UsbFile: new Set(['set_name', 'write_line', 'clear']),
+};
+const STEAMI_CHIPS = new Set([
+	'BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL',
+	'LIS2MDL', 'BQ27441', 'MCP23009E', 'SSD1327', 'GC9A01', 'IMP34DT05', 'DAPLINK',
+]);
+const STEAMI_STATUSES = new Set([
+	'OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY',
+]);
 const TRIPLE_READ_CLASSES = new Set(['Accelerometer', 'Gyroscope', 'Magnetometer', 'Color']);
 
 function callArgs(callNode) {
@@ -157,6 +182,9 @@ function isSupportedThreeAxisMethodCall(clsName, callNode, parentNode, declaredN
 		return true;
 	}
 	if (STEAMI_SENSOR_ZERO_ARG[clsName]?.[method]) {
+		return args.length === 0;
+	}
+	if (method === 'chip' || method === 'error') {
 		return args.length === 0;
 	}
 	if (clsName === 'Magnetometer' && method === 'calibrate') {
@@ -475,7 +503,7 @@ const STEAMI_EXPORT_NAMES = new Set([
 	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
 	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
 	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad',
-	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'tone', 'no_tone',
+	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'Chip', 'Status', 'tone', 'no_tone',
 	'BLACK', 'WHITE', 'RED', 'GREEN', 'BLUE', 'YELLOW', 'CYAN', 'MAGENTA', 'ORANGE',
 	'GRAY', 'LIGHT', 'DARK', 'GRID_DARK', '*',
 ]);
@@ -896,6 +924,14 @@ utils.prototypeBlocks.steami_assignment = function (node, p2b) {
 // Returning `{ type: '' }` is truthy (so addNestedFieldExpression accepts it)
 // and dropped by getBlockType, then removed by cleanupSteamiBoilerplate.
 wrapPrototype('begin', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if ((identifier === 'Steami' || identifier === 'steami.Steami') && isStatementContext(parent)) {
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length === 0 && Object.keys(kwargs).length === 0) {
+			markSteamiUsed();
+			return makeBlock('io_steami_boardBegin');
+		}
+		return null;
+	}
 	const info = steamiClassInfo(identifier);
 	if (info && isStatementContext(parent)) {
 		markInstanceUsed(identifier);
@@ -903,6 +939,57 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 	}
 	return null;
 });
+
+function isHandleSafeForError(p2b, identifier, clsName) {
+	const topLevel = p2b?._steamiModuleChildren;
+	if (!Array.isArray(topLevel)) return true;
+	const isKnownMethod = (method) => method === 'begin' || method === 'chip' || method === 'error'
+		|| Boolean(STEAMI_SENSOR_ZERO_ARG[clsName]?.[method])
+		|| (method === 'read' && TRIPLE_READ_CLASSES.has(clsName))
+		|| Boolean(STEAMI_HANDLE_EXTRA_METHODS[clsName]?.has(method));
+	let safe = true;
+	const walk = (node, ancestors) => {
+		if (!safe || !node || typeof node !== 'object') return;
+		if (node.type === 'identifier' && node.text === identifier) {
+			const parent = ancestors[ancestors.length - 1];
+			const grandParent = ancestors[ancestors.length - 2];
+			if (parent?.type === 'attribute' && parent.children[2] === node) return;
+			if (parent?.type === 'keyword_argument' && parent.children[0] === node) return;
+			if (parent?.type === 'assignment' && parent.children[0] === node) {
+				const rhs = parent.children[2];
+				if (rhs?.type !== 'call' || callArgs(rhs).length !== 0) {
+					safe = false;
+				}
+				return;
+			}
+			const isMethodCall = parent?.type === 'attribute' && parent.children[0] === node
+				&& grandParent?.type === 'call' && grandParent.children[0] === parent;
+			if (!isMethodCall || !isKnownMethod(parent.children[2]?.text)) {
+				safe = false;
+			}
+			return;
+		}
+		ancestors.push(node);
+		for (const child of node.children || []) walk(child, ancestors);
+		ancestors.pop();
+	};
+	for (const stmt of topLevel) walk(stmt, []);
+	return safe;
+}
+
+for (const method of ['chip', 'error']) {
+	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
+		const info = steamiClassInfo(identifier);
+		if (!info || !STEAMI_HANDLE_CLASSES.has(info.shortName)) return null;
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
+		if (method === 'error' && !isHandleSafeForError(utils.python2Blocks, identifier, info.shortName)) {
+			return null;
+		}
+		markInstanceUsed(identifier);
+		return makeBlock('io_steami_handleInfo', { HANDLE: info.shortName, INFO: method });
+	});
+}
 
 // Zero-argument sensor readings and multi-class methods (`read`, `x`, `y`, `z`, `strength`, ...).
 const ZERO_ARG_METHODS = new Set();
@@ -1118,6 +1205,45 @@ wrapPrototype('has', function (type, identifier, values, mutations, statementsNo
 	markSteamiUsed();
 	return makeBlock('io_steami_hasFunction', { FUNCTION: fn });
 });
+
+wrapPrototype('is_v1c', function (type, identifier, values, mutations, statementsNode) {
+	if (identifier !== 'Steami' && identifier !== 'steami.Steami') return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
+	markSteamiUsed();
+	return makeBlock('io_steami_boardIsV1c');
+});
+
+wrapPrototype('claim', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (identifier !== 'Steami' && identifier !== 'steami.Steami') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length !== 1 || Object.keys(kwargs).length > 0) return null;
+	markSteamiUsed();
+	return makeBlock(
+		isStatementContext(parent) ? 'io_steami_boardClaim' : 'io_steami_boardClaimStatus',
+		{},
+		{ CHIP: positional[0] },
+	);
+});
+
+for (const chip of STEAMI_CHIPS) {
+	const handler = function () {
+		markSteamiUsed();
+		return makeBlock('io_steami_chip', { CHIP: chip });
+	};
+	utils.prototypeBlocks[`Chip.${chip}`] = handler;
+	utils.prototypeBlocks[`steami.Chip.${chip}`] = handler;
+}
+
+for (const status of STEAMI_STATUSES) {
+	const handler = function () {
+		markSteamiUsed();
+		return makeBlock('io_steami_status', { STATUS: status });
+	};
+	utils.prototypeBlocks[`Status.${status}`] = handler;
+	utils.prototypeBlocks[`steami.Status.${status}`] = handler;
+}
 
 // Pads: set_input, set_output, write (read is handled above)
 wrapPrototype('set_input', function (type, identifier, values, mutations, statementsNode) {
@@ -1492,15 +1618,19 @@ wrapPrototype('arc', function (type, identifier, values, mutations, statementsNo
 });
 
 // UsbFile: set_name & write_line (clear is handled above)
-wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode) {
+wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'UsbFile') return null;
 	markInstanceUsed(identifier);
 	const { positional, kwargs } = splitArgs(statementsNode);
-	return makeBlock('communication_steami_usb_name', {}, {
-		NAME: positional[0] || strNode('DATA'),
-		EXT: positional[1] || kwargs.ext || strNode('CSV'),
-	});
+	return makeBlock(
+		isStatementContext(parent) ? 'communication_steami_usb_name' : 'communication_steami_usb_nameOk',
+		{},
+		{
+			NAME: positional[0] || strNode('DATA'),
+			EXT: positional[1] || kwargs.ext || strNode('CSV'),
+		},
+	);
 });
 
 wrapPrototype('write_line', function (type, identifier, values, mutations, statementsNode) {

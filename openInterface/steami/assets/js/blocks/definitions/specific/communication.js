@@ -119,6 +119,26 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "nextStatement": null
     },
     {
+        "type": "communication_steami_usb_nameOk",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_USB_NAME_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_NAME_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            },
+            {
+                "type": "input_value",
+                "name": "EXT",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
+    },
+    {
         "type": "communication_steami_usb_write",
         "message0": "%{BKY_COMMUNICATION_STEAMI_USB_WRITE_TITLE}",
         "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_WRITE_TOOLTIP}",

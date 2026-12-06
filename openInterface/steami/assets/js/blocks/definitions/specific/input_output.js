@@ -586,5 +586,141 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             "block_init_helpurl"
         ],
         "output": "Boolean"
+    },
+    {
+        "type": "io_steami_handleInfo",
+        "message0": "%{BKY_IO_STEAMI_HANDLEINFO_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_HANDLEINFO_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "INFO",
+                "options": [
+                    ["%{BKY_IO_STEAMI_HANDLEINFO_CHIP}", "chip"],
+                    ["%{BKY_IO_STEAMI_HANDLEINFO_ERROR}", "error"]
+                ]
+            },
+            {
+                "type": "field_dropdown",
+                "name": "HANDLE",
+                "options": [
+                    ["%{BKY_STEAMI_FUNCTION_TEMPERATURE}", "Temperature"],
+                    ["%{BKY_STEAMI_FUNCTION_HUMIDITY}", "Humidity"],
+                    ["%{BKY_STEAMI_FUNCTION_PRESSURE}", "Pressure"],
+                    ["%{BKY_STEAMI_FUNCTION_DISTANCE}", "Distance"],
+                    ["%{BKY_STEAMI_FUNCTION_PROXIMITY}", "Proximity"],
+                    ["%{BKY_STEAMI_FUNCTION_BATTERY}", "Battery"],
+                    ["%{BKY_STEAMI_FUNCTION_ACCELEROMETER}", "Accelerometer"],
+                    ["%{BKY_STEAMI_FUNCTION_GYROSCOPE}", "Gyroscope"],
+                    ["%{BKY_STEAMI_FUNCTION_MAGNETOMETER}", "Magnetometer"],
+                    ["%{BKY_STEAMI_FUNCTION_COMPASS}", "Compass"],
+                    ["%{BKY_STEAMI_FUNCTION_LIGHT}", "Light"],
+                    ["%{BKY_STEAMI_FUNCTION_COLOR}", "Color"],
+                    ["%{BKY_STEAMI_FUNCTION_GESTURE}", "Gesture"],
+                    ["%{BKY_STEAMI_FUNCTION_BUTTONS}", "Buttons"],
+                    ["%{BKY_STEAMI_FUNCTION_MICROPHONE}", "Microphone"],
+                    ["%{BKY_STEAMI_FUNCTION_SCREEN}", "Screen"],
+                    ["%{BKY_STEAMI_FUNCTION_USB_FILE}", "UsbFile"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": null
+    },
+    {
+        "type": "io_steami_boardBegin",
+        "message0": "%{BKY_IO_STEAMI_BOARDBEGIN_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDBEGIN_TOOLTIP}",
+        "style": "io_blocks",
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "io_steami_boardIsV1c",
+        "message0": "%{BKY_IO_STEAMI_BOARDISV1C_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDISV1C_TOOLTIP}",
+        "style": "io_blocks",
+        "output": "Boolean"
+    },
+    {
+        "type": "io_steami_chip",
+        "message0": "%{BKY_IO_STEAMI_CHIP_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_CHIP_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "CHIP",
+                "options": [
+                    ["BME280", "BME280"],
+                    ["WSEN_HIDS", "WSEN_HIDS"],
+                    ["WSEN_PADS", "WSEN_PADS"],
+                    ["APDS9960", "APDS9960"],
+                    ["VL53L1X", "VL53L1X"],
+                    ["ISM330DL", "ISM330DL"],
+                    ["LIS2MDL", "LIS2MDL"],
+                    ["BQ27441", "BQ27441"],
+                    ["MCP23009E", "MCP23009E"],
+                    ["SSD1327", "SSD1327"],
+                    ["GC9A01", "GC9A01"],
+                    ["IMP34DT05", "IMP34DT05"],
+                    ["DAPLINK", "DAPLINK"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": null
+    },
+    {
+        "type": "io_steami_status",
+        "message0": "%{BKY_IO_STEAMI_STATUS_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_STATUS_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "STATUS",
+                "options": [
+                    ["OK", "OK"],
+                    ["NOT_STARTED", "NOT_STARTED"],
+                    ["NOT_RESPONDING", "NOT_RESPONDING"],
+                    ["NOT_ON_THIS_BOARD", "NOT_ON_THIS_BOARD"],
+                    ["UNKNOWN_BOARD", "UNKNOWN_BOARD"],
+                    ["NO_MEMORY", "NO_MEMORY"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": null
+    },
+    {
+        "type": "io_steami_boardClaim",
+        "message0": "%{BKY_IO_STEAMI_BOARDCLAIM_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDCLAIM_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "CHIP"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "io_steami_boardClaimStatus",
+        "message0": "%{BKY_IO_STEAMI_BOARDCLAIMSTATUS_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDCLAIM_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "CHIP"
+            }
+        ],
+        "inputsInline": true,
+        "output": null
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)

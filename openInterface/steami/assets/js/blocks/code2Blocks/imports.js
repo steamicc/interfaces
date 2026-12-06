@@ -43,6 +43,8 @@ const LIB_IMPORT = {
     IMPORT_STEAMI_PAD_P29: "from steami import PAD_P29",
     IMPORT_STEAMI_BOARD: "from steami import Steami",
     IMPORT_STEAMI_FUNCTION: "from steami import Function",
+    IMPORT_STEAMI_CHIP: "from steami import Chip",
+    IMPORT_STEAMI_STATUS: "from steami import Status",
     IMPORT_STEAMI_TONE: "from steami import tone",
     IMPORT_STEAMI_NO_TONE: "from steami import no_tone",
     IMPORT_DAPLINK_BRIDGE: "from daplink_bridge import DaplinkBridge",

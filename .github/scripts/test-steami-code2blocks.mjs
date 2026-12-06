@@ -74,6 +74,77 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'handle-chip-error-and-usb-set-name-expr',
+    code: `from steami import Screen, Humidity, UsbFile
+screen = Screen()
+humidite = Humidity()
+fichier = UsbFile()
+print(screen.chip())
+print(humidite.chip())
+if fichier.set_name('TEMP', 'CSV'):
+    fichier.write_line('ok')
+else:
+    print(fichier.error())
+`,
+    expectTypes: ['io_steami_handleInfo', 'communication_steami_usb_nameOk', 'communication_steami_usb_write'],
+    regenMustInclude: [
+      'steami_screen.chip()',
+      'steami_humidity.chip()',
+      "steami_usbfile.set_name('TEMP', 'CSV')",
+      'steami_usbfile.error()',
+    ],
+  },
+  {
+    name: 'handle-error-stays-raw-when-instance-has-raw-method',
+    code: `from steami import Microphone
+micro = Microphone()
+n = micro.readinto(buf)
+if n == 0:
+    print(micro.error())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_handleInfo'],
+    regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
+  },
+  {
+    name: 'board-begin-is-v1c-claim-chip-and-status',
+    code: `from steami import Steami, Chip, Status
+Steami.begin()
+if Steami.is_v1c():
+    for chip in [Chip.BME280, Chip.LIS2MDL]:
+        Steami.claim(chip)
+    if Steami.claim(Chip.BME280) == Status.OK:
+        print('ok')
+`,
+    expectTypes: [
+      'io_steami_boardBegin',
+      'io_steami_boardIsV1c',
+      'io_steami_chip',
+      'io_steami_status',
+      'io_steami_boardClaim',
+      'io_steami_boardClaimStatus',
+    ],
+    regenMustInclude: [
+      'Steami.begin()',
+      'Steami.is_v1c()',
+      'Chip.BME280',
+      'Chip.LIS2MDL',
+      'Steami.claim(chip)',
+      'Steami.claim(Chip.BME280) == Status.OK',
+    ],
+  },
+  {
+    name: 'board-begin-with-release-arg-stays-raw',
+    code: `from steami import Steami
+Steami.begin('V1c')
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_boardBegin'],
+    regenMustInclude: ["Steami.begin('V1c')"],
+  },
+  {
     name: 'buttons-dynamic-name-converts-to-block',
     code: `from steami import Buttons
 buttons = Buttons()
@@ -398,7 +469,7 @@ def read_axes(acc):
     name: 'three-axis-read-preserves-instance-with-raw-method',
     code: `from steami import Magnetometer
 mag = Magnetometer()
-print(mag.chip())
+print(mag.status())
 x, y, z = mag.read()
 print(x, y, z)
 `,

@@ -78,3 +78,59 @@ Blockly.Python.io_steami_hasFunction = function (block) {
     steamiImport("Function");
     return [`Steami.has(Function.${block.getFieldValue("FUNCTION")})`, Blockly.Python.ORDER_ATOMIC];
 };
+
+const STEAMI_HANDLE_CLASSES = new Set([
+    "Temperature", "Humidity", "Pressure", "Distance", "Proximity", "Battery",
+    "Accelerometer", "Gyroscope", "Magnetometer", "Compass", "Light", "Color",
+    "Gesture", "Buttons", "Microphone", "Screen", "UsbFile"
+]);
+const STEAMI_HANDLE_INFO_METHODS = new Set(["chip", "error"]);
+const STEAMI_CHIPS = new Set([
+    "BME280", "WSEN_HIDS", "WSEN_PADS", "APDS9960", "VL53L1X", "ISM330DL",
+    "LIS2MDL", "BQ27441", "MCP23009E", "SSD1327", "GC9A01", "IMP34DT05", "DAPLINK"
+]);
+const STEAMI_STATUSES = new Set([
+    "OK", "NOT_STARTED", "NOT_RESPONDING", "NOT_ON_THIS_BOARD", "UNKNOWN_BOARD", "NO_MEMORY"
+]);
+
+Blockly.Python.io_steami_handleInfo = function (block) {
+    const cls = block.getFieldValue("HANDLE");
+    const info = block.getFieldValue("INFO");
+    const safeCls = STEAMI_HANDLE_CLASSES.has(cls) ? cls : "Screen";
+    const safeInfo = STEAMI_HANDLE_INFO_METHODS.has(info) ? info : "chip";
+    return steamiReading(safeCls, `${safeInfo}()`);
+};
+
+Blockly.Python.io_steami_boardBegin = function () {
+    steamiImport("Steami");
+    return "Steami.begin()" + NEWLINE;
+};
+
+Blockly.Python.io_steami_boardIsV1c = function () {
+    steamiImport("Steami");
+    return ["Steami.is_v1c()", Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.io_steami_chip = function (block) {
+    steamiImport("Chip");
+    const chip = block.getFieldValue("CHIP");
+    return [`Chip.${STEAMI_CHIPS.has(chip) ? chip : "BME280"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.io_steami_status = function (block) {
+    steamiImport("Status");
+    const status = block.getFieldValue("STATUS");
+    return [`Status.${STEAMI_STATUSES.has(status) ? status : "OK"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.io_steami_boardClaim = function (block) {
+    steamiImport("Steami");
+    const chip = steamiValue(block, "CHIP", "Chip.BME280");
+    return `Steami.claim(${chip})` + NEWLINE;
+};
+
+Blockly.Python.io_steami_boardClaimStatus = function (block) {
+    steamiImport("Steami");
+    const chip = steamiValue(block, "CHIP", "Chip.BME280");
+    return [`Steami.claim(${chip})`, Blockly.Python.ORDER_ATOMIC];
+};

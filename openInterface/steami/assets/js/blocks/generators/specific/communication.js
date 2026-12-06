@@ -56,6 +56,12 @@ Blockly.Python.communication_steami_usb_name = function (block) {
     return `${file}.set_name(${name}, ${ext})` + NEWLINE;
 };
 
+Blockly.Python.communication_steami_usb_nameOk = function (block) {
+    const name = steamiValue(block, "NAME", "'DATA'");
+    const ext = steamiValue(block, "EXT", "'CSV'");
+    return steamiReading("UsbFile", `set_name(${name}, ${ext})`);
+};
+
 Blockly.Python.communication_steami_usb_write = function (block) {
     const file = steamiInstance("UsbFile");
     return `${file}.write_line(str(${steamiValue(block, "TEXT", "''")}))` + NEWLINE;
