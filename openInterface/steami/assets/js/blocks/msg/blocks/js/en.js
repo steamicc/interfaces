@@ -22,6 +22,8 @@ Blockly.Msg["IO_STEAMI_TICKS_DIFF_TOOLTIP"] = "Subtracts the second tick value f
 Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TITLE"] = "open file %1 optional mode %2 as %3";
 Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TOOLTIP"] = "Closes the file automatically when the block exits, even on error.";
 Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_FILE"] = "file";
+Blockly.Msg["COMMUNICATION_STEAMI_FILE_WRITE_TITLE"] = "write %2 to file %1";
+Blockly.Msg["COMMUNICATION_STEAMI_FILE_WRITE_TOOLTIP"] = "Writes text to an open file.";
 
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'if button %1 is %2 then';

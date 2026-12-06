@@ -74,6 +74,26 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'with-open-file-write-converts-to-block',
+    code: `with open('/flash/mesures.csv', 'a') as fichier:
+    for seconde in range(10):
+        fichier.write(str(seconde) + ';ok\\n')
+`,
+    expectTypes: ['communication_steami_withOpen', 'communication_steami_fileWrite'],
+    regenMustInclude: ["with open('/flash/mesures.csv', 'a') as fichier:", 'fichier.write('],
+  },
+  {
+    name: 'file-write-outside-with-open-or-as-expr-stays-raw',
+    code: `with open('/flash/mesures.csv', 'a') as fichier:
+    written = fichier.write('x')
+other.write('y')
+`,
+    expectTypes: ['communication_steami_withOpen'],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_fileWrite'],
+    regenMustInclude: ["written = fichier.write('x')", "other.write('y')"],
+  },
+  {
     name: 'gesture-read-with-timeout-converts-to-block',
     code: `from steami import Gesture
 geste = Gesture()

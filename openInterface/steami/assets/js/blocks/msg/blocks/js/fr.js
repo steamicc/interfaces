@@ -24,6 +24,8 @@ Blockly.Msg["IO_STEAMI_TICKS_DIFF_TOOLTIP"] = "Soustrait le deuxième compteur d
 Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TITLE"] = "ouvrir le fichier %1 mode facultatif %2 en tant que %3";
 Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TOOLTIP"] = "Ferme le fichier automatiquement à la fin du bloc, même en cas d’erreur.";
 Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_FILE"] = "fichier";
+Blockly.Msg["COMMUNICATION_STEAMI_FILE_WRITE_TITLE"] = "écrire %2 dans le fichier %1";
+Blockly.Msg["COMMUNICATION_STEAMI_FILE_WRITE_TOOLTIP"] = "Écrit du texte dans un fichier ouvert.";
 
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'si le bouton %1 %2 alors';

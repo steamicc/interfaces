@@ -1096,12 +1096,25 @@ wrapPrototype('set_output', function (type, identifier) {
 	return makeBlock('io_steami_padOutput', { PAD: info.pad });
 });
 
-wrapPrototype('write', function (type, identifier, values, mutations, statementsNode) {
+wrapPrototype('write', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier);
-	if (info?.shortName !== 'Pad' || !info.pad) return null;
-	markInstanceUsed(identifier);
-	const { positional } = splitArgs(statementsNode);
-	return makeBlock('io_steami_padWrite', { PAD: info.pad }, { VALUE: positional[0] || numNode(0) });
+	if (info?.shortName === 'Pad' && info.pad) {
+		markInstanceUsed(identifier);
+		const { positional } = splitArgs(statementsNode);
+		return makeBlock('io_steami_padWrite', { PAD: info.pad }, { VALUE: positional[0] || numNode(0) });
+	}
+	if (!info && identifier && isStatementContext(parent)) {
+		const p2b = utils.python2Blocks;
+		const positions = getOpenFileWritePositions(p2b);
+		const { positional, kwargs } = splitArgs(statementsNode);
+		const hasSplat = (statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat');
+		const key = positional[0]?.start ? `${positional[0].start.row}:${positional[0].start.column}:${identifier}` : null;
+		if (key && positions.has(key) && !hasSplat && positional.length === 1 && Object.keys(kwargs).length === 0) {
+			const id = p2b.getVariableID(identifier) || p2b.declareBlocklyVariable(identifier, null);
+			return makeBlock('communication_steami_fileWrite', { VAR: { name: 'VAR', id, value: identifier } }, { TEXT: positional[0] });
+		}
+	}
+	return null;
 });
 
 // RGB LED: on / off / toggle
@@ -1431,12 +1444,11 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 	});
 });
 
-// A single synchronous file context with a plain variable alias.
-utils.prototypeBlocks.with_statement = function (node, p2b) {
-	const [keyword, clause, colon, body] = node.children;
+function parseConvertibleWithOpen(node) {
+	const [keyword, clause, colon, body] = node?.children || [];
 	if (keyword?.type !== 'with' || clause?.type !== 'with_clause'
 		|| colon?.type !== ':' || body?.type !== 'block') return null;
-	const items = clause.children.filter(child => child.type === 'with_item');
+	const items = clause.children.filter((child) => child.type === 'with_item');
 	if (items.length !== 1) return null;
 	const pattern = items[0].children[0];
 	if (pattern?.type !== 'as_pattern') return null;
@@ -1445,11 +1457,94 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
 	if (call?.type !== 'call' || call.children[0]?.type !== 'identifier'
 		|| call.children[0].text !== 'open' || alias?.type !== 'identifier') return null;
 	const argumentsNode = call.children[1];
-	const args = argumentsNode.children.filter(child => !['(', ')', ','].includes(child.type));
+	const args = argumentsNode.children.filter((child) => !['(', ')', ','].includes(child.type));
 	if (args.length < 1 || args.length > 2
-		|| !args.every(arg => ['string', 'identifier'].includes(arg.type))) return null;
+		|| !args.every((arg) => ['string', 'identifier'].includes(arg.type))) return null;
+	return { alias: alias.text, args, body };
+}
 
-	const name = alias.text;
+function getOpenFileWritePositions(p2b) {
+	const state = getSteamiState();
+	if (!state) return new Set();
+	if (state.openFileWritePositions) return state.openFileWritePositions;
+	const positions = new Set();
+	const topLevel = p2b?._steamiModuleChildren;
+	if (!Array.isArray(topLevel)) {
+		state.openFileWritePositions = positions;
+		return positions;
+	}
+	const isReboundIn = (node, name) => {
+		if (!node || typeof node !== 'object') return false;
+		if (['assignment', 'augmented_assignment', 'named_expression'].includes(node.type)) {
+			const targets = [];
+			getTargetIdentifiers(node.children?.[0], targets);
+			if (targets.includes(name)) return true;
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			if (forIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[forIdx + 1], targets);
+				if (targets.includes(name)) return true;
+			}
+		} else if (node.type === 'as_pattern') {
+			const target = node.children?.find((c) => c.type === 'as_pattern_target');
+			const targets = [];
+			getTargetIdentifiers(target, targets);
+			if (targets.includes(name)) return true;
+		} else if (node.type === 'function_definition' || node.type === 'class_definition') {
+			const defName = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (defName === name) return true;
+			const params = node.children?.find((c) => c.type === 'parameters');
+			const paramNames = [];
+			getParamIdentifiers(params, paramNames);
+			if (paramNames.includes(name)) return true;
+		} else if (node.type === 'delete_statement') {
+			for (const child of (node.children || []).slice(1)) {
+				const targets = [];
+				getTargetIdentifiers(child, targets);
+				if (targets.includes(name)) return true;
+			}
+		}
+		return (node.children || []).some((child) => isReboundIn(child, name));
+	};
+	const walk = (node, activeFiles) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'with_statement') {
+			const parsed = parseConvertibleWithOpen(node);
+			if (parsed && !isReboundIn(parsed.body, parsed.alias)) {
+				const nextFiles = new Set(activeFiles);
+				nextFiles.add(parsed.alias);
+				walk(parsed.body, nextFiles);
+				return;
+			}
+		}
+		if (node.type === 'expression_statement' && node.children?.length === 1 && node.children[0]?.type === 'call') {
+			const call = node.children[0];
+			const callee = call.children?.[0];
+			const args = callArgs(call);
+			if (callee?.type === 'attribute' && callee.children?.length >= 3
+				&& callee.children[0]?.type === 'identifier' && callee.children[2]?.text === 'write'
+				&& activeFiles.has(callee.children[0].text) && args.length === 1 && args[0]?.start) {
+				positions.add(`${args[0].start.row}:${args[0].start.column}:${callee.children[0].text}`);
+			}
+		}
+		if (node.type === 'function_definition' || node.type === 'class_definition') {
+			// Do not leak outer `with` aliases across nested function/class definitions.
+			for (const child of node.children || []) walk(child, new Set());
+			return;
+		}
+		for (const child of node.children || []) walk(child, activeFiles);
+	};
+	for (const stmt of topLevel) walk(stmt, new Set());
+	state.openFileWritePositions = positions;
+	return positions;
+}
+
+// A single synchronous file context with a plain variable alias.
+utils.prototypeBlocks.with_statement = function (node, p2b) {
+	const parsed = parseConvertibleWithOpen(node);
+	if (!parsed) return null;
+	const { alias: name, args, body } = parsed;
 	const id = p2b.getVariableID(name) || p2b.declareBlocklyVariable(name, null);
 	const inputs = { PATH: args[0] };
 	if (args.length === 2) inputs.MODE = args[1];
