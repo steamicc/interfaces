@@ -725,6 +725,24 @@ async function testMicropythonReplUtf8Upload() {
 		fs.rmSync(tmpDir, { recursive: true, force: true });
 	}
 
+	// The storage message sent after an upload goes through the normal REPL too:
+	// it must be ASCII and print its accents once run.
+	const enqueued = [];
+	sandbox.VittaInterface = { loadExternalLibraries: async () => {} };
+	sandbox.Main = { getInterface: () => 'steami' };
+	const uploader = Object.create(repl);
+	uploader.defaultFsPath = '.';
+	uploader._getRequestedLibraries = () => [];
+	uploader.downloadLibrariesFromFS = async () => {};
+	uploader._removeLibrariesFromFS = async () => {};
+	uploader._uploadExternalLibraries = () => {};
+	uploader.enqueueCommandList = (list) => enqueued.push(...list);
+	await uploader.uploadUserCode('print(1)\n');
+	const storageCommand = enqueued.find((cmd) => cmd.includes('statvfs'));
+	assert.ok(storageCommand && /^[\x00-\x7f]*$/.test(storageCommand), 'storage message must be sent as ASCII');
+	const printed = execFileSync('python3', ['-c', storageCommand], { encoding: 'utf8' });
+	assert.match(printed, /L'espace de stockage est utilisé à \d+ %/);
+
 	// Verify chunked library download decodes multi-byte UTF-8 even when split across chunks.
 	const libSource = '# température : 20 °C — ✓ 😀\n';
 	const libHex = Buffer.from(libSource, 'utf8').toString('hex');
