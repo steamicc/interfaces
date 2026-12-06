@@ -25,18 +25,28 @@
     }
 
     // The initialisation goes on after loadInterface: the initial project, then the
-    // code generated from its blocks, are written to the editor in later tasks,
-    // and the interface may stay in mixed mode despite ?mode=code (the blocks would
-    // then regenerate the code). Switch to code mode, wait until the text code has
-    // been stable for STABLE_MS, then import the program in code mode.
+    // code generated from its blocks, are written to the editor in later tasks, and
+    // the interface may stay in mixed mode despite ?mode=code. Wait until the text
+    // code has been stable for STABLE_MS, switch to code mode, wait again, then import.
+    // (On a slow network the default blocks may never come: do not wait for them.)
     const STABLE_MS = 600, TIMEOUT_MS = 30000;
     // Then, as the mixed mode button after an edit in code mode: the program is
     // translated into blocks (lines without a block become "untranslated code"
     // blocks) and stays in the editor.
     const openInMixedMode = () => {
+        const codeManager = CodeManager.getSharedInstance(), editor = Main.getCodeEditor().container;
+        const generatedBefore = codeManager.getGeneratedCode(), shownBefore = editor.getValue();
         Main.importCode(code);
         Promise.resolve(switchMixedMode(false))
             .then(() => {
+                // Once seen online: blocks translated, but the generated code (run by the
+                // simulator and the upload in mixed mode) and the editor still the default
+                // project's. Only then regenerate the code from the blocks; normally the
+                // translation keeps the program's text as generated code.
+                if (codeManager.getGeneratedCode() === generatedBefore) {
+                    codeManager.setGeneratedCode();
+                    if (editor.getValue() === shownBefore) Main.updateCodeEditor();
+                }
                 // show the start of the program (the workspace keeps its scroll)
                 const workspace = Main.getWorkSpace(), first = workspace.getTopBlocks(true)[0];
                 if (first) workspace.scrollBoundsIntoView?.(first.getBoundingRectangleWithoutChildren?.() || first.getBoundingRectangle());
@@ -45,18 +55,26 @@
     };
     const importWhenStable = () => {
         const start = Date.now();
-        let last = null, since = start;
+        let last = null, since = start, switched = false;
         const check = () => {
-            // the button's function: Main.switchCodingMode alone leaves the mixed layout (blocks
-            // workspace, read-only editor) on screen
-            if (Main.getCodingMode() !== MODE_CODE) switchCodeMode(false);
             const now = Date.now(), current = Main.getTextCode();
             if (current !== last) {
                 last = current;
                 since = now;
             }
-            if (now - since >= STABLE_MS || now - start >= TIMEOUT_MS) openInMixedMode();
-            else setTimeout(check, 100);
+            const settled = now - since >= STABLE_MS;
+            if (!settled && now - start < TIMEOUT_MS) {
+                setTimeout(check, 100);
+            } else if (!switched && Main.getCodingMode() !== MODE_CODE) {
+                // the button's function: Main.switchCodingMode alone leaves the mixed layout
+                // (blocks workspace, read-only editor) on screen
+                switchCodeMode(false);
+                switched = true;
+                since = Date.now();
+                setTimeout(check, 100);
+            } else {
+                openInMixedMode();
+            }
         };
         check();
     };
