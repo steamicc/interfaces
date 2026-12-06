@@ -703,14 +703,21 @@ async function testMicropythonReplUtf8Upload() {
 		await repl.write(cmd + repl.END_MPY_CMD);
 	}
 
-	const wireText = Buffer.concat(writtenFrames).toString('utf8');
-	assert.ok(!wireText.includes('centr\\\\xe9es'), 'U+0080..U+00FF must not be escaped as \\\\xNN');
-	assert.ok(wireText.includes('centrées'), 'UTF-8 characters must be transmitted directly');
+	const wire = Buffer.concat(writtenFrames);
+	const wireText = wire.toString('utf8');
+	// The line editor of the normal REPL (shared/readline) drops every byte from 0x80:
+	// the commands must be pure ASCII, with each non-ASCII character escaped once.
+	assert.ok(wire.every((byte) => byte < 0x80), 'upload commands must be ASCII only');
+	assert.ok(wireText.includes('centr\\xe9es'), 'U+0080..U+00FF must be sent as a single \\xNN escape');
+	assert.ok(!wireText.includes('centr\\\\xe9es'), 'U+0080..U+00FF must not be written as the text \\xNN');
+	assert.ok(wireText.includes('\\u2014') && wireText.includes('\\U0001f600'), 'BMP and astral characters must be escaped');
 
-	// Execute the transmitted commands with Python to verify byte-for-byte UTF-8 output.
+	// Execute the transmitted commands with Python, as the REPL line editor would
+	// receive them, to verify byte-for-byte UTF-8 output.
+	const typed = Buffer.from(wire.filter((byte) => byte < 0x80)).toString('ascii');
 	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'steami-repl-utf8-'));
 	try {
-		execFileSync('python3', ['-c', wireText.replace(/\r\n/g, '\n')], { cwd: tmpDir });
+		execFileSync('python3', ['-c', typed.replace(/\r\n/g, '\n')], { cwd: tmpDir });
 		const actual = fs.readFileSync(path.join(tmpDir, 'show_lines.py'));
 		const expected = Buffer.from(source, 'utf8');
 		assert.deepStrictEqual(actual, expected, 'Uploaded file must match source UTF-8 byte for byte');
