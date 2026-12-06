@@ -909,6 +909,27 @@ class SteamiNormalizer(ast.NodeTransformer):
                     keywords=[],
                 )
             )
+        # `arr[i] += delta` -> `arr[i] = arr[i] + delta` when both `arr` and `i`
+        # are side-effect-free (list_subscript only supports plain assignment).
+        if (
+            isinstance(node.target, ast.Subscript)
+            and isinstance(node.target.value, ast.Name)
+            and node.target.value.id in self.list_vars
+            and (
+                isinstance(node.target.slice, ast.Name)
+                or (isinstance(node.target.slice, ast.Constant) and isinstance(node.target.slice.value, int))
+            )
+            and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div))
+        ):
+            load_target = ast.Subscript(
+                value=ast.Name(id=node.target.value.id, ctx=ast.Load()),
+                slice=copy.deepcopy(node.target.slice),
+                ctx=ast.Load(),
+            )
+            return ast.Assign(
+                targets=[node.target],
+                value=ast.BinOp(left=load_target, op=node.op, right=node.value),
+            )
         # `s += "abc"` -> `s = str(s) + "abc"` (native text_join_simple)
         if (
             isinstance(node.op, ast.Add)

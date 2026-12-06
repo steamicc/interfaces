@@ -237,6 +237,17 @@ class ForLoopRewriteTests(unittest.TestCase):
         src = "xs = [1, 2]\nys = [3, 4]\nfor xs, y in zip(xs, ys):\n    print(xs, y)\n"
         self.assertIn("zip(xs, ys)", normalize(src))
 
+    def test_list_subscript_augassign_rewrites_to_assign(self):
+        src = "totals = [0] * 3\nk = 0\npresses = 2\ntotals[k] += presses\n"
+        out = normalize(src)
+        self.assertIn("totals[k] = totals[k] + presses", out)
+        self.assertNotIn("+=", out)
+
+    def test_subscript_augassign_with_call_index_untouched(self):
+        src = "totals = [0] * 3\ntotals[next_idx()] += 1\n"
+        out = normalize(src)
+        self.assertIn("totals[next_idx()] += 1", out)
+
 
 if __name__ == "__main__":
     unittest.main()

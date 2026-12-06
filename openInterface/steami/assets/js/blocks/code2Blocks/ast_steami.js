@@ -1061,11 +1061,18 @@ for (const [method, blockType] of [
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
 		const info = steamiClassInfo(identifier);
 		if (info?.shortName !== 'Buttons') return null;
-		const { positional } = splitArgs(statementsNode);
+		if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+		const { positional, kwargs } = splitArgs(statementsNode);
+		if (positional.length !== 1 || Object.keys(kwargs).length > 0) return null;
 		const btn = stringLiteralValue(positional[0]);
-		if (!btn || !STEAMI_BUTTONS.has(btn)) return null;
 		markInstanceUsed(identifier);
-		return makeBlock(blockType, { BUTTON: btn });
+		if (btn && STEAMI_BUTTONS.has(btn)) {
+			return makeBlock(blockType, { BUTTON: btn });
+		}
+		if (method === 'get_presses') {
+			return makeBlock('io_steami_buttonPressCountDynamic', {}, { BUTTON: positional[0] });
+		}
+		return makeBlock('io_steami_buttonStateDynamic', { METHOD: method }, { BUTTON: positional[0] });
 	});
 }
 

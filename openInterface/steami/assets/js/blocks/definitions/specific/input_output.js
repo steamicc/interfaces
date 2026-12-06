@@ -458,6 +458,45 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Number"
     },
     {
+        "type": "io_steami_buttonStateDynamic",
+        "message0": "%{BKY_IO_STEAMI_BUTTONSTATEDYNAMIC_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BUTTONSTATEDYNAMIC_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "BUTTON",
+                "check": "String"
+            },
+            {
+                "type": "field_dropdown",
+                "name": "METHOD",
+                "options": [
+                    ["%{BKY_IO_STEAMI_BUTTONSTATEDYNAMIC_IS_PRESSED}", "is_pressed"],
+                    ["%{BKY_IO_STEAMI_BUTTONSTATEDYNAMIC_WAS_PRESSED}", "was_pressed"],
+                    ["%{BKY_IO_STEAMI_BUTTONSTATEDYNAMIC_WAS_RELEASED}", "was_released"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
+    },
+    {
+        "type": "io_steami_buttonPressCountDynamic",
+        "message0": "%{BKY_IO_STEAMI_BUTTONPRESSCOUNTDYNAMIC_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BUTTONPRESSCOUNT_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "BUTTON",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number"
+    },
+    {
         "type": "io_steami_hasFunction",
         "message0": "%{BKY_IO_STEAMI_HASFUNCTION_TITLE}",
         "args0": [

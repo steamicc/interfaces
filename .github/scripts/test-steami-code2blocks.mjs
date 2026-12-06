@@ -74,6 +74,36 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'buttons-dynamic-name-converts-to-block',
+    code: `from steami import Buttons
+buttons = Buttons()
+for name in ['A', 'B']:
+    if buttons.is_pressed(name):
+        print(buttons.get_presses(name))
+    if buttons.was_pressed(name) or buttons.was_released(name):
+        print(name)
+`,
+    expectTypes: ['io_steami_buttonStateDynamic', 'io_steami_buttonPressCountDynamic'],
+    regenMustInclude: [
+      'steami_buttons.is_pressed(name)',
+      'steami_buttons.get_presses(name)',
+      'steami_buttons.was_pressed(name)',
+      'steami_buttons.was_released(name)',
+    ],
+  },
+  {
+    name: 'buttons-dynamic-invalid-args-stay-raw',
+    code: `from steami import Buttons
+buttons = Buttons()
+print(buttons.get_presses(name, 1))
+print(buttons.was_released())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_buttonStateDynamic', 'io_steami_buttonPressCountDynamic'],
+    regenMustInclude: ['buttons.get_presses(name, 1)', 'buttons.was_released()'],
+  },
+  {
     name: 'microphone-window-ready-peak-and-loud-threshold',
     code: `from steami import Microphone
 mic = Microphone()

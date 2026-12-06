@@ -62,6 +62,17 @@ Blockly.Python.io_steami_buttonWasReleased = (block) =>
 Blockly.Python.io_steami_buttonPressCount = (block) =>
     steamiReading("Buttons", `get_presses("${block.getFieldValue("BUTTON")}")`);
 
+const STEAMI_BUTTON_METHODS = new Set(["is_pressed", "was_pressed", "was_released"]);
+
+Blockly.Python.io_steami_buttonStateDynamic = (block) => {
+    const method = block.getFieldValue("METHOD");
+    const safeMethod = STEAMI_BUTTON_METHODS.has(method) ? method : "is_pressed";
+    return steamiReading("Buttons", `${safeMethod}(${steamiValue(block, "BUTTON", '"A"')})`);
+};
+
+Blockly.Python.io_steami_buttonPressCountDynamic = (block) =>
+    steamiReading("Buttons", `get_presses(${steamiValue(block, "BUTTON", '"A"')})`);
+
 Blockly.Python.io_steami_hasFunction = function (block) {
     steamiImport("Steami");
     steamiImport("Function");
