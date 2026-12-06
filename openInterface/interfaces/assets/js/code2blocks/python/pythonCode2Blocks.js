@@ -2605,6 +2605,8 @@ export default class Python2Blocks {
 			case 'false':
 			case 'true':
 				return this.determineBooleanBlockType(node, parent);
+			case 'with_statement':
+				return utils.prototypeBlocks.with_statement?.(node, this) || this.untranslatableBlock(node);
 			case 'try_statement':
 				return this.determineTryStatementBlockType(node, parent);
 			case 'import_from_statement':
@@ -2625,7 +2627,7 @@ export default class Python2Blocks {
 			case 'pass_statement':
 				return '';
 			default:
-				// constructions without block (class, with, list comprehension, lambda, tuple, set...): kept as code
+				// constructions without block (class, list comprehension, lambda, tuple, set...): kept as code
 				if (node.type.endsWith('_statement') || node.type.endsWith('_definition')) return this.untranslatableBlock(node);
 				if (node.type === 'dictionary') return this.dictionaryBlock(node) || this.untranslatableExpression(node);
 				if (['list_comprehension', 'dictionary_comprehension', 'set_comprehension', 'generator_expression', 'lambda', 'set', 'concatenated_string', 'slice', 'await', 'named_expression'].includes(node.type)) return this.untranslatableExpression(node);

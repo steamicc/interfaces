@@ -74,6 +74,36 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'with-open-preserves-context-and-loop',
+    code: `try:
+    with open('/flash/mesures.csv') as fichier:
+        for ligne in fichier:
+            print(ligne.rstrip())
+except OSError:
+    print('No file')
+`,
+    expectTypes: ['communication_steami_withOpen', 'controls_forEach', 'exception_try'],
+    regenMustInclude: ["with open('/flash/mesures.csv') as fichier:", 'for ligne in fichier:', 'except OSError:'],
+  },
+  {
+    name: 'with-open-explicit-mode-is-preserved',
+    code: `with open('data', 'rb') as stream:
+    print(stream)
+`,
+    expectTypes: ['communication_steami_withOpen'],
+    regenMustInclude: ["with open('data', 'rb') as stream:"],
+  },
+  {
+    name: 'with-multiple-contexts-stays-raw',
+    code: `with open('data') as stream, open('other') as other:
+    print(stream, other)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_withOpen'],
+    regenMustInclude: ["with open('data') as stream, open('other') as other:"],
+  },
+  {
     name: 'ticks-with-explicit-operands',
     code: `import utime
 start = utime.ticks_ms()

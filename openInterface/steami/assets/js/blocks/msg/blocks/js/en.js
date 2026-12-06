@@ -19,6 +19,10 @@ Blockly.Msg["DISPLAY_STEAMI_OLED_CLEARSCREEN_TOOLTIP"] = "Clears and updates the
 Blockly.Msg["IO_STEAMI_TICKS_DIFF_TITLE"] = "tick difference between %1 and %2";
 Blockly.Msg["IO_STEAMI_TICKS_DIFF_TOOLTIP"] = "Subtracts the second tick value from the first, accounting for counter wraparound.";
 
+Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TITLE"] = "open file %1 optional mode %2 as %3";
+Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TOOLTIP"] = "Closes the file automatically when the block exits, even on error.";
+Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_FILE"] = "file";
+
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'if button %1 is %2 then';
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TOOLTIP'] = 'Allows executing instructions based on the state of the buttons integrated into the STeaMi board (A, B, Menu, Up, Down, Left, Right).';

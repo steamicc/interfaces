@@ -2,6 +2,15 @@
  * @fileoverview Communication generators for STeaMi.
  */
 
+Blockly.Python.communication_steami_withOpen = function (block) {
+    const path = steamiValue(block, 'PATH', 'None');
+    const mode = steamiValue(block, 'MODE', '');
+    const file = Blockly.Python.nameDB_.getName(block.getFieldValue('VAR'), Blockly.VARIABLE_CATEGORY_NAME);
+    const body = Blockly.Python.statementToCode(block, 'DO') || Blockly.Python.PASS;
+    const args = mode ? `${path}, ${mode}` : path;
+    return `with open(${args}) as ${file}:` + NEWLINE + body;
+};
+
 Blockly.Python.communication_setup_logs = function () {
     Blockly.Python.addImport('daplink_bridge', IMPORT_DAPLINK_BRIDGE);
     Blockly.Python.addImport('daplink_flash', IMPORT_DAPLINK_FLASH);

@@ -1007,6 +1007,33 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 	});
 });
 
+// A single synchronous file context with a plain variable alias.
+utils.prototypeBlocks.with_statement = function (node, p2b) {
+	const [keyword, clause, colon, body] = node.children;
+	if (keyword?.type !== 'with' || clause?.type !== 'with_clause'
+		|| colon?.type !== ':' || body?.type !== 'block') return null;
+	const items = clause.children.filter(child => child.type === 'with_item');
+	if (items.length !== 1) return null;
+	const pattern = items[0].children[0];
+	if (pattern?.type !== 'as_pattern') return null;
+	const [call, , target] = pattern.children;
+	const alias = target?.children[0];
+	if (call?.type !== 'call' || call.children[0]?.type !== 'identifier'
+		|| call.children[0].text !== 'open' || alias?.type !== 'identifier') return null;
+	const argumentsNode = call.children[1];
+	const args = argumentsNode.children.filter(child => !['(', ')', ','].includes(child.type));
+	if (args.length < 1 || args.length > 2
+		|| !args.every(arg => ['string', 'identifier'].includes(arg.type))) return null;
+
+	const name = alias.text;
+	const id = p2b.getVariableID(name) || p2b.declareBlocklyVariable(name, null);
+	const inputs = { PATH: args[0] };
+	if (args.length === 2) inputs.MODE = args[1];
+	const block = makeBlock('communication_steami_withOpen', { VAR: { name: 'VAR', id, value: name } }, inputs);
+	block.statements = { DO: body };
+	return block;
+};
+
 // Sleep: accept utime.sleep*, time.sleep*, and bare sleep / sleep_ms / sleep_us
 for (const [fn, unit] of [
 	['sleep', 'SECOND'],
