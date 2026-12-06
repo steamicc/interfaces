@@ -918,12 +918,23 @@ for (const method of ZERO_ARG_METHODS) {
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
 		const info = steamiClassInfo(identifier);
 		if (!info) return null;
+		const cls = info.shortName;
+		const { positional, kwargs } = splitArgs(statementsNode);
+		const kwKeys = Object.keys(kwargs);
+		if (cls === 'Gesture' && method === 'read' && (positional.length > 0 || kwKeys.length > 0)) {
+			if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+			const singlePos = positional.length === 1 && kwKeys.length === 0;
+			const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.timeout_ms);
+			if (singlePos || singleKw) {
+				markInstanceUsed(identifier);
+				return makeBlock('sensors_steami_gestureTimeout', {}, { TIMEOUT: positional[0] || kwargs.timeout_ms });
+			}
+			return null;
+		}
 		// These blocks have no input for method arguments: an explicit argument
 		// (altitude(sea_level), is_shaken(threshold), read(timeout)...) must stay
 		// raw rather than be silently dropped.
-		const { positional, kwargs } = splitArgs(statementsNode);
-		if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
-		const cls = info.shortName;
+		if (positional.length > 0 || kwKeys.length > 0) return null;
 		if (cls === 'Pad' && method === 'read' && info.pad) {
 			markInstanceUsed(identifier);
 			return makeBlock('io_steami_padRead', { PAD: info.pad });

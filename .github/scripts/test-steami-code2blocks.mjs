@@ -74,6 +74,42 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'gesture-read-with-timeout-converts-to-block',
+    code: `from steami import Gesture
+geste = Gesture()
+while True:
+    direction = geste.read(200)
+    if direction != 'NONE':
+        print(direction)
+`,
+    expectTypes: ['sensors_steami_gestureTimeout'],
+    forbiddenTypes: ['sensors_steami_gesture'],
+    regenMustInclude: ['steami_gesture.read(200)'],
+  },
+  {
+    name: 'gesture-read-with-keyword-timeout-converts-to-block',
+    code: `from steami import Gesture
+geste = Gesture()
+direction = geste.read(timeout_ms=150)
+print(direction)
+`,
+    expectTypes: ['sensors_steami_gestureTimeout'],
+    forbiddenTypes: ['sensors_steami_gesture'],
+    regenMustInclude: ['steami_gesture.read(150)'],
+  },
+  {
+    name: 'gesture-read-invalid-args-stays-raw',
+    code: `from steami import Gesture
+geste = Gesture()
+print(geste.read(200, 1))
+print(geste.read(other=200))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_gestureTimeout', 'sensors_steami_gesture'],
+    regenMustInclude: ['geste.read(200, 1)', 'geste.read(other=200)'],
+  },
+  {
     name: 'color-read-unpacking-preserves-single-read',
     code: `from steami import Color
 couleur = Color()

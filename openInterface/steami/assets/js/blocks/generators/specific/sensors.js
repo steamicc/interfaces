@@ -36,6 +36,8 @@ Blockly.Python.sensors_steami_light = () => steamiReading("Light", "read()");
 Blockly.Python.sensors_steami_color = (block) => steamiReading("Color", block.getFieldValue("DATA_TYPE") + "()");
 Blockly.Python.sensors_steami_colorRgb = () => steamiReading("Color", "read()");
 Blockly.Python.sensors_steami_gesture = () => steamiReading("Gesture", "read()");
+Blockly.Python.sensors_steami_gestureTimeout = (block) =>
+    steamiReading("Gesture", `read(${steamiValue(block, "TIMEOUT", "0")})`);
 Blockly.Python.sensors_steami_microphoneLevel = () => steamiReading("Microphone", "read()");
 Blockly.Python.sensors_steami_microphoneLoud = () => steamiReading("Microphone", "is_loud()");
 Blockly.Python.sensors_steami_microphoneFrequency = () => steamiReading("Microphone", "frequency()");

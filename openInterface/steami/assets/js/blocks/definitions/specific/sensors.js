@@ -333,6 +333,21 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "String"
     },
     {
+        "type": "sensors_steami_gestureTimeout",
+        "message0": "%{BKY_SENSORS_STEAMI_GESTURETIMEOUT_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_GESTURETIMEOUT_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TIMEOUT",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "String"
+    },
+    {
         "type": "sensors_steami_microphoneLevel",
         "message0": "%{BKY_SENSORS_STEAMI_MICROPHONELEVEL_TITLE}",
         "style": "sensors_blocks",
