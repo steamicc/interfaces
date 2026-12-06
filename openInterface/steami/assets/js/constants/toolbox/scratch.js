@@ -129,6 +129,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "label": "%{BKY_SUBCATEGORY_STEAMI}",
             "blocks": [
                 'display_steami_addOledText',
+                'display_steami_textPixels',
                 'display_steami_setOledPixel',
                 'display_steami_drawOledLine',
                 'display_steami_setOledBackground',
@@ -146,6 +147,11 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'display_steami_compass',
                 'display_steami_watch',
                 'display_steami_face',
+                'display_steami_textHeight',
+                'display_steami_textWidth',
+                'display_steami_dimension',
+                'display_steami_center',
+                'display_steami_toPixels',
                 'display_steami_triangle',
                 'display_steami_arc',
                 'display_steami_ledOn',
@@ -386,6 +392,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'math_round',
                 'math_round_ndigits',
                 'math_modulo',
+                'math_steami_intDivide',
                 'math_constrain',
                 'math_random_float',
                 'math_atan2'
