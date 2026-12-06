@@ -252,7 +252,7 @@ function createFakeDom() {
 	};
 }
 
-function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, webUsbAvailable = true } = {}) {
+function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, webUsbAvailable = true, fsMode = 'ok' } = {}) {
 	const events = [];
 	const dom = createFakeDom();
 	const openedModals = [];
@@ -295,6 +295,17 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 					} else if (currentMode === 'busy') {
 						this._printResponseOnConsole('MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55\r\n');
 					}
+				} else if (cmd.includes('__STEAMI_FS__')) {
+					// Answer of the /flash preparation command sent before an upload
+					this.isCommand = true;
+					this._printResponseOnConsole(cmd);
+					this.isOpen = false;
+					if (fsMode === 'ok') {
+						this._printResponseOnConsole('__STEAMI_FS__ OK\r\n');
+					} else if (fsMode === 'error') {
+						this._printResponseOnConsole("__STEAMI_FS__ ERR OSError(19,)\r\n");
+					}
+					this.isOpen = true;
 				} else if (cmd.includes('steami.version')) {
 					this.isCommand = true;
 					this._printResponseOnConsole(cmd);
@@ -401,6 +412,7 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 		probeRetryMs: 30,
 		probePostFlashMs: 80,
 		versionTimeoutMs: 100,
+		fsCheckTimeoutMs: 100,
 		bootWaitMs: 10,
 		pollIntervalMs: 5,
 		interruptDelayMs: 5
@@ -421,6 +433,37 @@ async function testConnectionFlows() {
 		await ctx.conn.uploadPython();
 		assert.strictEqual(ctx.events.filter((e) => e === 'baseUploadPython').length, 2);
 		assert.strictEqual(ctx.events.filter((e) => e.includes('steami.version')).length, 1);
+	}
+
+	// 1b. The upload first moves to /flash, whatever the current directory, then writes
+	{
+		const ctx = createMockConnection({ mode: 'up-to-date' });
+		await ctx.conn.uploadPython();
+		const fsIndex = ctx.events.findIndex((e) => e.startsWith('repl.write:') && e.includes("os.chdir('/flash')"));
+		const uploadIndex = ctx.events.indexOf('baseUploadPython');
+		assert.ok(fsIndex >= 0, 'os.chdir(\'/flash\') must be sent');
+		assert.ok(uploadIndex > fsIndex, 'the chdir must precede the upload');
+		assert.ok(ctx.events[fsIndex].includes("open('main.py','a')"), 'main.py must be opened for writing');
+		// The command, its echo and its answer stay out of the console
+		assert.strictEqual(ctx.events.some((e) => e.startsWith('repl.print:') && e.includes('__STEAMI_FS__')), false);
+		assert.strictEqual(ctx.conn.repl.isCommand, false);
+		assert.strictEqual(ctx.consoleMessages.length, 0);
+	}
+
+	// 1c. /flash not writable -> clear error, upload never started
+	for (const fsMode of ['error', 'silent']) {
+		const ctx = createMockConnection({ mode: 'up-to-date', fsMode });
+		await ctx.conn.uploadPython();
+		assert.strictEqual(ctx.events.includes('baseUploadPython'), false);
+		const errors = ctx.consoleMessages.filter((m) => m.color === 'warning');
+		assert.strictEqual(errors.length, 1);
+		assert.ok(errors[0].msg.includes('/flash'));
+		if (fsMode === 'error') {
+			assert.ok(errors[0].msg.includes('OSError(19,)'));
+		}
+		assert.strictEqual(ctx.consoleMessages.some((m) => m.color === 'success'), false);
+		// The REPL print hook is restored
+		assert.strictEqual(ctx.conn.repl._printResponseOnConsole.name, '_printResponseOnConsole');
 	}
 
 	// 2. Missing firmware -> opens modal -> user clicks Install -> flashes via WebUSB -> reconnects & resumes upload
