@@ -74,6 +74,43 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'color-read-unpacking-preserves-single-read',
+    code: `from steami import Color
+couleur = Color()
+while True:
+    rouge, vert, bleu = couleur.read()
+    print(rouge, vert, bleu)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    forbiddenTypes: ['sensors_steami_color'],
+    regenMustInclude: ['(rouge,vert,bleu) = steami_color.read()'],
+  },
+  {
+    name: 'color-read-preserves-constructor-arguments',
+    code: `from steami import Color
+couleur = Color(custom_bus)
+r, g, b = couleur.read()
+print(r, g, b)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['couleur = Color(custom_bus)', 'r, g, b = couleur.read()'],
+  },
+  {
+    name: 'color-read-preserves-instance-with-raw-method',
+    code: `from steami import Color
+couleur = Color()
+print(couleur.rgb())
+r, g, b = couleur.read()
+print(r, g, b)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['couleur = Color()', 'r, g, b = couleur.read()'],
+  },
+  {
     name: 'three-axis-unpacking-accelerometer-magnetometer-gyroscope',
     code: `from steami import Accelerometer, Magnetometer, Gyroscope
 acc = Accelerometer()

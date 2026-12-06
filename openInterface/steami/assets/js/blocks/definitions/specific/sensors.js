@@ -316,6 +316,13 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Number"
     },
     {
+        "type": "sensors_steami_colorRgb",
+        "message0": "%{BKY_SENSORS_STEAMI_COLORRGB_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_COLORRGB_TOOLTIP}",
+        "style": "sensors_blocks",
+        "output": "Array"
+    },
+    {
         "type": "sensors_steami_gesture",
         "message0": "%{BKY_SENSORS_STEAMI_GESTURE_TITLE}",
         "style": "sensors_blocks",

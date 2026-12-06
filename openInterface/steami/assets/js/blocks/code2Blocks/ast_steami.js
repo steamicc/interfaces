@@ -82,7 +82,7 @@ const STEAMI_FUNCTIONS = new Set([
 	'LIGHT', 'COLOR', 'GESTURE', 'BATTERY', 'BUTTONS',
 	'PADS', 'USB_FILE', 'SCREEN', 'MICROPHONE',
 ]);
-const THREE_AXIS_CLASSES = new Set(['Accelerometer', 'Gyroscope', 'Magnetometer']);
+const TRIPLE_READ_CLASSES = new Set(['Accelerometer', 'Gyroscope', 'Magnetometer', 'Color']);
 
 function callArgs(callNode) {
 	const argList = callNode?.children?.find((c) => c.type === 'argument_list');
@@ -200,13 +200,13 @@ function analyzeThreeAxisSensors(p2b) {
 					countBinding(root);
 					if (isTopLevel && child.text === 'steami') {
 						result.steamiModuleImported = true;
-					} else if (root === 'steami' || THREE_AXIS_CLASSES.has(root)) {
+					} else if (root === 'steami' || TRIPLE_READ_CLASSES.has(root)) {
 						shadowedNames.add(root);
 					}
 				} else if (child.type === 'aliased_import') {
 					const alias = child.children?.[child.children.length - 1]?.text;
 					countBinding(alias);
-					if (alias === 'steami' || THREE_AXIS_CLASSES.has(alias)) shadowedNames.add(alias);
+					if (alias === 'steami' || TRIPLE_READ_CLASSES.has(alias)) shadowedNames.add(alias);
 				}
 			}
 			return;
@@ -220,20 +220,20 @@ function analyzeThreeAxisSensors(p2b) {
 			for (const child of node.children || []) {
 				if (child.type === 'wildcard_import') {
 					if (isSteamiMod) {
-						for (const cls of THREE_AXIS_CLASSES) result.importedClasses.add(cls);
+						for (const cls of TRIPLE_READ_CLASSES) result.importedClasses.add(cls);
 					}
 				} else if (child.type === 'aliased_import') {
 					const alias = child.children?.[child.children.length - 1]?.text;
 					countBinding(alias);
-					if (alias === 'steami' || THREE_AXIS_CLASSES.has(alias)) shadowedNames.add(alias);
+					if (alias === 'steami' || TRIPLE_READ_CLASSES.has(alias)) shadowedNames.add(alias);
 				}
 			}
 			for (const imp of importedNodes) {
 				const name = imp.text;
 				countBinding(name);
-				if (isSteamiMod && THREE_AXIS_CLASSES.has(name)) {
+				if (isSteamiMod && TRIPLE_READ_CLASSES.has(name)) {
 					result.importedClasses.add(name);
-				} else if (name === 'steami' || THREE_AXIS_CLASSES.has(name)) {
+				} else if (name === 'steami' || TRIPLE_READ_CLASSES.has(name)) {
 					shadowedNames.add(name);
 				}
 			}
@@ -244,21 +244,21 @@ function analyzeThreeAxisSensors(p2b) {
 			if (name) {
 				countBinding(name);
 				result.declaredNames.add(name);
-				if (name === 'steami' || THREE_AXIS_CLASSES.has(name)) shadowedNames.add(name);
+				if (name === 'steami' || TRIPLE_READ_CLASSES.has(name)) shadowedNames.add(name);
 			}
 		} else if (node.type === 'function_definition') {
 			const name = node.children?.find((c) => c.type === 'identifier')?.text;
 			if (name) {
 				countBinding(name);
 				result.declaredNames.add(name);
-				if (name === 'steami' || THREE_AXIS_CLASSES.has(name)) shadowedNames.add(name);
+				if (name === 'steami' || TRIPLE_READ_CLASSES.has(name)) shadowedNames.add(name);
 			}
 			const params = node.children?.find((c) => c.type === 'parameters');
 			const paramNames = [];
 			getParamIdentifiers(params, paramNames);
 			for (const p of paramNames) {
 				countBinding(p);
-				if (p === 'steami' || THREE_AXIS_CLASSES.has(p)) shadowedNames.add(p);
+				if (p === 'steami' || TRIPLE_READ_CLASSES.has(p)) shadowedNames.add(p);
 			}
 		} else if (node.type === 'lambda') {
 			const params = node.children?.find((c) => c.type === 'lambda_parameters');
@@ -266,21 +266,21 @@ function analyzeThreeAxisSensors(p2b) {
 			getParamIdentifiers(params, paramNames);
 			for (const p of paramNames) {
 				countBinding(p);
-				if (p === 'steami' || THREE_AXIS_CLASSES.has(p)) shadowedNames.add(p);
+				if (p === 'steami' || TRIPLE_READ_CLASSES.has(p)) shadowedNames.add(p);
 			}
 		} else if (node.type === 'assignment') {
 			const targets = [];
 			getTargetIdentifiers(node.children?.[0], targets);
 			for (const t of targets) {
 				countBinding(t);
-				if (t === 'steami' || THREE_AXIS_CLASSES.has(t)) shadowedNames.add(t);
+				if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
 			}
 		} else if (node.type === 'augmented_assignment' || node.type === 'named_expression') {
 			const targets = [];
 			getTargetIdentifiers(node.children?.[0], targets);
 			for (const t of targets) {
 				countBinding(t);
-				if (t === 'steami' || THREE_AXIS_CLASSES.has(t)) shadowedNames.add(t);
+				if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
 			}
 		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
 			const forIdx = node.children?.findIndex((c) => c.type === 'for');
@@ -289,7 +289,7 @@ function analyzeThreeAxisSensors(p2b) {
 				getTargetIdentifiers(node.children[forIdx + 1], targets);
 				for (const t of targets) {
 					countBinding(t);
-					if (t === 'steami' || THREE_AXIS_CLASSES.has(t)) shadowedNames.add(t);
+					if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
 				}
 			}
 		} else if (node.type === 'as_pattern') {
@@ -298,7 +298,7 @@ function analyzeThreeAxisSensors(p2b) {
 			getTargetIdentifiers(target, targets);
 			for (const t of targets) {
 				countBinding(t);
-				if (t === 'steami' || THREE_AXIS_CLASSES.has(t)) shadowedNames.add(t);
+				if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
 			}
 		} else if (node.type === 'except_clause') {
 			const asIdx = node.children?.findIndex((c) => c.type === 'as');
@@ -307,7 +307,7 @@ function analyzeThreeAxisSensors(p2b) {
 				getTargetIdentifiers(node.children[asIdx + 1], targets);
 				for (const t of targets) {
 					countBinding(t);
-					if (t === 'steami' || THREE_AXIS_CLASSES.has(t)) shadowedNames.add(t);
+					if (t === 'steami' || TRIPLE_READ_CLASSES.has(t)) shadowedNames.add(t);
 				}
 			}
 		} else if (node.type === 'delete_statement') {
@@ -340,7 +340,7 @@ function analyzeThreeAxisSensors(p2b) {
 		}
 		if (callee?.type === 'attribute' && result.steamiModuleImported
 			&& callee.children?.[0]?.type === 'identifier' && callee.children[0].text === 'steami'
-			&& THREE_AXIS_CLASSES.has(callee.children?.[2]?.text)) {
+			&& TRIPLE_READ_CLASSES.has(callee.children?.[2]?.text)) {
 			return callee.children[2].text;
 		}
 		return null;
@@ -850,11 +850,11 @@ utils.prototypeBlocks.steami_assignment = function (node, p2b) {
 		const callee = right.children?.[0];
 		let ctorCls = null;
 		let isQualified = false;
-		if (callee?.type === 'identifier' && THREE_AXIS_CLASSES.has(callee.text)) {
+		if (callee?.type === 'identifier' && TRIPLE_READ_CLASSES.has(callee.text)) {
 			ctorCls = callee.text;
 		} else if (callee?.type === 'attribute'
 			&& callee.children?.[0]?.type === 'identifier' && callee.children[0].text === 'steami'
-			&& THREE_AXIS_CLASSES.has(callee.children?.[2]?.text)) {
+			&& TRIPLE_READ_CLASSES.has(callee.children?.[2]?.text)) {
 			ctorCls = callee.children[2].text;
 			isQualified = true;
 		}
@@ -928,10 +928,11 @@ for (const method of ZERO_ARG_METHODS) {
 			markInstanceUsed(identifier);
 			return makeBlock('io_steami_padRead', { PAD: info.pad });
 		}
-		if (method === 'read' && THREE_AXIS_CLASSES.has(cls)) {
+		if (method === 'read' && TRIPLE_READ_CLASSES.has(cls)) {
 			const analysis = getThreeAxisAnalysis(utils.python2Blocks);
 			if (analysis?.safeVars.get(identifier) === cls) {
 				markInstanceUsed(identifier);
+				if (cls === 'Color') return makeBlock('sensors_steami_colorRgb');
 				return makeBlock('sensors_steami_axes', { SENSOR: cls });
 			}
 			return null;
