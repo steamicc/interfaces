@@ -101,11 +101,17 @@ Blockly.Python.display_steami_ledToggle = (block) => steamiLed(block, "toggle");
 
 Blockly.Python.display_steami_subtitle = function (block) {
     const screen = steamiInstance("Screen");
-    // A plain text block's field may hold real newlines (multi-line subtitle):
-    // quote_ would turn them into line continuations, so use triple quotes.
+    // A plain text block's field may hold real newlines (multi-line subtitle).
+    // quote_ turns them into line continuations and a triple-quoted literal
+    // would get Blockly's indentation inside the string: emit a one-line
+    // literal with escaped newlines instead.
     const target = block.getInputTargetBlock("TEXT");
     const text = target && target.type === "text"
-        ? Blockly.Python.multiline_quote_(target.getFieldValue("TEXT"))
+        ? "'" + target.getFieldValue("TEXT")
+            .replace(/\\/g, "\\\\")
+            .replace(/'/g, "\\'")
+            .replace(/\r/g, "\\r")
+            .replace(/\n/g, "\\n") + "'"
         : steamiValue(block, "TEXT", "''");
     return `${screen}.subtitle(*str(${text}).split("\\n"))` + NEWLINE;
 };

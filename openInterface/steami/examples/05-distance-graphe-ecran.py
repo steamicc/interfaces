@@ -32,6 +32,6 @@ while True:
       mesures.pop(0)
   steami_screen.clear()
   steami_screen.graph(mesures, 0, 1000)
-  steami_screen.subtitle(*str('''Distance''').split("\n"))
+  steami_screen.subtitle(*str('Distance').split("\n"))
   steami_screen.show()
   utime.sleep_ms(500)

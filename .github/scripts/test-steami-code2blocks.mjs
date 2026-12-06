@@ -318,7 +318,21 @@ s = Screen()
 s.subtitle("ligne1", "ligne2")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ['str(\'\'\'ligne1\nligne2\'\'\').split("\\n")'],
+    regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
+  },
+  {
+    // Inside a loop Blockly indents every generated line: a triple-quoted
+    // literal would get the indentation inside the string (second line shown
+    // with leading spaces). The newline must stay an escape sequence.
+    name: 'subtitle-multiline-in-loop',
+    code: `from steami import Screen
+
+s = Screen()
+while True:
+    s.subtitle("ligne1", "ligne2")
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
   },
 ];
 

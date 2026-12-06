@@ -26,8 +26,7 @@ counter = 0
 while True:
   steami_screen.clear()
   steami_screen.title(str('HELLO'))
-  steami_screen.subtitle(*str('''screen
-  Hello world''').split("\n"))
+  steami_screen.subtitle(*str('screen\nHello world').split("\n"))
   steami_screen.value(counter, unit='')
   steami_screen.show()
   counter = counter + 1
