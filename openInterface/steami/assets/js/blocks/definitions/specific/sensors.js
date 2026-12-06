@@ -377,6 +377,51 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         ],
         "output": "Number"
     },
+    {
+        "type": "sensors_steami_microphoneWindow",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEWINDOW_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEWINDOW_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "MS",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "sensors_steami_microphoneReady",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEREADY_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEREADY_TOOLTIP}",
+        "style": "sensors_blocks",
+        "output": "Boolean"
+    },
+    {
+        "type": "sensors_steami_microphonePeak",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEPEAK_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEPEAK_TOOLTIP}",
+        "style": "sensors_blocks",
+        "output": "Number"
+    },
+    {
+        "type": "sensors_steami_microphoneLoudThreshold",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONELOUDTHRESHOLD_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONELOUDTHRESHOLD_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "THRESHOLD",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
+    },
 
     {
         "type": "sensors_steami_proximity",

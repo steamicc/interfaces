@@ -41,6 +41,12 @@ Blockly.Python.sensors_steami_gestureTimeout = (block) =>
 Blockly.Python.sensors_steami_microphoneLevel = () => steamiReading("Microphone", "read()");
 Blockly.Python.sensors_steami_microphoneLoud = () => steamiReading("Microphone", "is_loud()");
 Blockly.Python.sensors_steami_microphoneFrequency = () => steamiReading("Microphone", "frequency()");
+Blockly.Python.sensors_steami_microphoneWindow = (block) =>
+    steamiInstance("Microphone") + `.set_window(${steamiValue(block, "MS", "200")})` + NEWLINE;
+Blockly.Python.sensors_steami_microphoneReady = () => steamiReading("Microphone", "level_ready()");
+Blockly.Python.sensors_steami_microphonePeak = () => steamiReading("Microphone", "peak()");
+Blockly.Python.sensors_steami_microphoneLoudThreshold = (block) =>
+    steamiReading("Microphone", `is_loud(${steamiValue(block, "THRESHOLD", "70")})`);
 
 Blockly.Python.sensors_steami_distance = function (block) {
     switch (block.getFieldValue("UNIT")) {

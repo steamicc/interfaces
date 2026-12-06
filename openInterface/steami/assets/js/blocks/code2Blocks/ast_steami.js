@@ -69,6 +69,8 @@ const STEAMI_SENSOR_ZERO_ARG = {
 		read: { type: 'sensors_steami_microphoneLevel', fields: {} },
 		is_loud: { type: 'sensors_steami_microphoneLoud', fields: {} },
 		frequency: { type: 'sensors_steami_microphoneFrequency', fields: {} },
+		level_ready: { type: 'sensors_steami_microphoneReady', fields: {} },
+		peak: { type: 'sensors_steami_microphonePeak', fields: {} },
 	},
 };
 
@@ -927,6 +929,16 @@ for (const method of ZERO_ARG_METHODS) {
 			}
 			return null;
 		}
+		if (cls === 'Microphone' && method === 'is_loud' && (positional.length > 0 || kwKeys.length > 0)) {
+			if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+			const singlePos = positional.length === 1 && kwKeys.length === 0;
+			const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.threshold_db);
+			if (singlePos || singleKw) {
+				markInstanceUsed(identifier);
+				return makeBlock('sensors_steami_microphoneLoudThreshold', {}, { THRESHOLD: positional[0] || kwargs.threshold_db });
+			}
+			return null;
+		}
 		// These blocks have no input for method arguments: an explicit argument
 		// (altitude(sea_level), is_shaken(threshold), read(timeout)...) must stay
 		// raw rather than be silently dropped.
@@ -981,6 +993,20 @@ utils.binaryInterceptors['_/'] = function (left, operator, right) {
 	}
 	return typeof prevDivInterceptor === 'function' ? prevDivInterceptor(left, operator, right) : null;
 };
+
+// Microphone: `mic.set_window(ms)`
+wrapPrototype('set_window', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const info = steamiClassInfo(identifier);
+	if (info?.shortName !== 'Microphone' || !isStatementContext(parent)) return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	const singlePos = positional.length === 1 && kwKeys.length === 0;
+	const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.ms);
+	if (!singlePos && !singleKw) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('sensors_steami_microphoneWindow', {}, { MS: positional[0] || kwargs.ms });
+});
 
 // Proximity: `proximity.is_near(threshold)`
 wrapPrototype('is_near', function (type, identifier, values, mutations, statementsNode) {

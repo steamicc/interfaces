@@ -74,6 +74,47 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'microphone-window-ready-peak-and-loud-threshold',
+    code: `from steami import Microphone
+mic = Microphone()
+mic.set_window(200)
+while True:
+    if mic.level_ready():
+        print(mic.read(), mic.peak(), mic.is_loud(70))
+`,
+    expectTypes: [
+      'sensors_steami_microphoneWindow',
+      'sensors_steami_microphoneReady',
+      'sensors_steami_microphonePeak',
+      'sensors_steami_microphoneLoudThreshold',
+    ],
+    regenMustInclude: [
+      'steami_microphone.set_window(200)',
+      'steami_microphone.level_ready()',
+      'steami_microphone.peak()',
+      'steami_microphone.is_loud(70)',
+    ],
+  },
+  {
+    name: 'microphone-invalid-args-stay-raw',
+    code: `from steami import Microphone
+mic = Microphone()
+mic.set_window(200, 1)
+print(mic.level_ready(1))
+print(mic.peak(1))
+print(mic.is_loud(70, 1))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: [
+      'sensors_steami_microphoneWindow',
+      'sensors_steami_microphoneReady',
+      'sensors_steami_microphonePeak',
+      'sensors_steami_microphoneLoudThreshold',
+    ],
+    regenMustInclude: ['mic.set_window(200, 1)', 'mic.level_ready(1)', 'mic.peak(1)', 'mic.is_loud(70, 1)'],
+  },
+  {
     name: 'screen-text-height-default-and-scaled',
     code: `from steami import Screen
 screen = Screen()
