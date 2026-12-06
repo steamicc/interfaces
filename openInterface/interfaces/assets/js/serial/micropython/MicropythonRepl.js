@@ -519,6 +519,25 @@ class MicropythonRepl {
         }
     };
     /**
+     * Python string literal of a text, in ASCII only.
+     * The commands are typed in the normal REPL, whose line editor drops every
+     * byte from 0x80: each non-ASCII character is sent as a \x, \u or \U
+     * escape, which MicroPython turns back into the character (f.write then
+     * stores it in UTF-8).
+     * @private
+     * @param {string} text
+     * @returns {string} literal
+     * @memberof MicropythonRepl
+     */
+    _asciiPythonString(text) {
+        return JSON.stringify(text).replace(/[^\x00-\x7f]/gu, (char) => {
+            const code = char.codePointAt(0);
+            if (code <= 0xff) return '\\x' + code.toString(16).padStart(2, '0');
+            if (code <= 0xffff) return '\\u' + code.toString(16).padStart(4, '0');
+            return '\\U' + code.toString(16).padStart(8, '0');
+        });
+    };
+    /**
      * Get commands for uploading a script into board FS.
      * @private
      * @param {string} filename
@@ -529,12 +548,12 @@ class MicropythonRepl {
     _scriptUploaderCommands(filename, code) {
         const chunkLength = Math.round(this.writeChunkSize * this.BLOCK_BYTE);
         const commands = [];
-        commands.push(`f = open(${JSON.stringify(filename)}, "w")`);
+        commands.push(`f = open(${this._asciiPythonString(filename)}, "w")`);
         if (code && code.length > 0) {
             const chunks = this._chunk(code, chunkLength);
             if (chunks && chunks.length > 0) {
                 for (let i = 0; i < chunks.length; i++) {
-                    commands.push(`f.write(${JSON.stringify(chunks[i])})`);
+                    commands.push(`f.write(${this._asciiPythonString(chunks[i])})`);
                 }
             }
         }
