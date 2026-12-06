@@ -25,8 +25,19 @@ Blockly.Python.display_steami_drawOledLine = function (block) {
     return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
-Blockly.Python.display_steami_clearOledScreen = function () {
+function steamiHasFollowingShow(block) {
+    for (let next = block && block.getNextBlock(); next; next = next.getNextBlock()) {
+        if (next.type === "display_steami_show") return true;
+        if (next.getDescendants(false).some((desc) => desc.type === "display_steami_show")) return true;
+    }
+    return false;
+}
+
+Blockly.Python.display_steami_clearOledScreen = function (block) {
     const screen = steamiInstance("Screen");
+    if (steamiHasFollowingShow(block)) {
+        return `${screen}.clear()` + NEWLINE;
+    }
     return `${screen}.clear()` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 

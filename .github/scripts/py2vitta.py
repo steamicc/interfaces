@@ -1327,19 +1327,24 @@ try {
         let yLeft = 20;
         let maxLeftWidth = 0;
         for (const b of primary) {
-          const hw = b.getHeightWidth();
+          b.render?.();
+          const rect = b.getBoundingRectangle();
+          const width = rect ? (rect.right - rect.left) : b.getHeightWidth().width;
+          const height = rect ? (rect.bottom - rect.top) : b.getHeightWidth().height;
           const pos = b.getRelativeToSurfaceXY();
           b.moveBy(20 - pos.x, yLeft - pos.y);
-          maxLeftWidth = Math.max(maxLeftWidth, hw.width);
-          yLeft += hw.height + 40;
+          maxLeftWidth = Math.max(maxLeftWidth, width);
+          yLeft += Math.ceil(height) + 60;
         }
-        const xRight = primary.length ? Math.round(20 + maxLeftWidth + 60) : 20;
+        const xRight = primary.length ? Math.round(20 + maxLeftWidth + 80) : 20;
         let yRight = 20;
         for (const b of secondary) {
-          const hw = b.getHeightWidth();
+          b.render?.();
+          const rect = b.getBoundingRectangle();
+          const height = rect ? (rect.bottom - rect.top) : b.getHeightWidth().height;
           const pos = b.getRelativeToSurfaceXY();
           b.moveBy(xRight - pos.x, yRight - pos.y);
-          yRight += hw.height + 40;
+          yRight += Math.ceil(height) + 60;
         }
       }
       const allBlocks = ws.getAllBlocks(false);
