@@ -38,7 +38,8 @@
             const parsed = JSON.parse(decode(encodedFiles));
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
             for (const [name, source] of Object.entries(parsed)) {
-                if (!/^[A-Za-z_][A-Za-z0-9_]*\.py$/.test(name) || typeof source !== 'string') {
+                if (!/^[A-Za-z_][A-Za-z0-9_]*\.py$/.test(name) || typeof source !== 'string' ||
+                    ['boot.py', 'main.py', 'variables_getter.py'].includes(name)) {
                     throw new Error('invalid annex file ' + JSON.stringify(name));
                 }
             }
@@ -56,6 +57,7 @@
     // The simulator (Skulpt) imports them from blob URLs.
     const registerFiles = () => {
         const names = Object.keys(files);
+        VittaInterface.wikiAnnexFiles = names;
         if (names.length === 0) return;
         const modules = Object.fromEntries(names.map((name) => [name.slice(0, -3), files[name]]));
         Object.assign(VittaInterface.externalLibraries, modules);

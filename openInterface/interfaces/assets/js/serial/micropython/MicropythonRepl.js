@@ -345,25 +345,70 @@ class MicropythonRepl {
                 delete this.internalLibraries[libName];
             }
         }
-        const filteredUnusedLib = Object.keys(VittaInterface.externalLibraries).map(lib => lib + '.py')
-            .filter(lib => !requestedLibs.map(lib => lib.filename).includes(lib))
+        const requestedFiles = new Set(requestedLibs.map(lib => lib.filename));
+        const unusedLibraries = Object.keys(VittaInterface.externalLibraries).map(lib => lib + '.py')
+            .filter(lib => !requestedFiles.has(lib))
             .filter(lib => lib !== this.VG_FILENAME);
-        const filteredUnusedLibArr = "['" + filteredUnusedLib.join('\',\'') + "']";
         scripts += "]";
-        commands.push(scripts)
-        commands = commands.concat([
+        commands.push(scripts);
+        const annexCleanup = INTERFACE_NAME === 'steami'
+            ? this._wikiAnnexCleanupCommands(requestedLibs, requestedFiles)
+            : { prepare: [], save: [] };
+        commands.push(
+            ...annexCleanup.prepare,
             "  for i in os.listdir():",
-            "    if i in scripts or i in " + filteredUnusedLibArr + ":",
+            "    if i in scripts or i in " + JSON.stringify(unusedLibraries) + ":",
             "      print('Removing ' + i)",
             "      os.remove(i)",
+            ...annexCleanup.save,
             "  print(os.listdir())"
-        ]);
-
+        );
         commands.push("mpy_removeLibrariesFromFS()");
         commands.push(`print('${this.CMDS.FS_LIB_REMOVED}')`);
         await this.sendPasteCommand(commands);
         await new Promise(resolve => { this._FSlibrariesRemovedResolve = resolve; });
     };
+    _wikiAnnexCleanupCommands(requestedLibs, requestedFiles) {
+        const annexFiles = (VittaInterface.wikiAnnexFiles || []).filter(name => requestedFiles.has(name));
+        // Keep tracked modules that the program or one of its libraries may still reference.
+        const sources = [this._code, ...requestedLibs.map(lib => lib.code)];
+        const referencedFiles = new Set();
+        for (const source of sources) {
+            for (const statement of source.matchAll(/\b(?:from|import)[ \t]+([^;#\r\n]+)/g)) {
+                for (const clause of statement[1].split(',')) {
+                    const module = clause.trimStart().match(/^[A-Za-z_][A-Za-z0-9_]*/);
+                    if (module) referencedFiles.add(module[0] + '.py');
+                }
+            }
+        }
+        const keepFiles = [...new Set([...requestedFiles, ...referencedFiles])];
+        const prepare = [
+            "  manifest = '.vitta-wiki-annexes'",
+            "  tracked = []",
+            "  if manifest in os.listdir():",
+            "    with open(manifest, 'r') as f:",
+            "      tracked = f.read().splitlines()",
+            "  annexes = " + JSON.stringify(annexFiles),
+            "  keep = " + JSON.stringify(keepFiles),
+            "  for name in os.listdir():",
+            "    if name not in tracked or not name.endswith('.py') or name in ['main.py', 'boot.py', 'variables_getter.py']:",
+            "      continue",
+            "    if name in keep:",
+            "      if name not in annexes:",
+            "        annexes.append(name)",
+            "    else:",
+            "      scripts.append(name)"
+        ];
+        const save = [
+            "  if annexes:",
+            "    if annexes != tracked:",
+            "      with open(manifest, 'w') as f:",
+            "        f.write('\\n'.join(annexes))",
+            "  elif manifest in os.listdir():",
+            "    os.remove(manifest)"
+        ];
+        return { prepare, save };
+    }
     /**
      * Get library downloader commands.
      * @private
