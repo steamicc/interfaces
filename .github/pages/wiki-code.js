@@ -4,25 +4,72 @@
 // Opens the program sent by the STeaMi wiki ("Tester sur Vittascience"):
 //   https://vittascience.steami.cc/steami/?mode=code#code=<base64url of the UTF-8 source>
 // (/steami/, not the root: CodeManager reads the interface name in the path)
+// and its annex modules, if any:
+//   ...&files=<base64url of the UTF-8 JSON {"show_lines.py": "<source>", ...}>
 // The fragment is read before the interface rewrites the URL, then removed so a
 // reload keeps the user's edits. Once the interface has settled, the program
 // replaces the editor content, then is translated into blocks (mixed mode).
 (() => {
-    const encoded = new URLSearchParams(location.hash.slice(1)).get('code');
+    const params = new URLSearchParams(location.hash.slice(1));
+    const encoded = params.get('code');
     if (encoded === null) return;
     history.replaceState(history.state, '', location.pathname + location.search);
 
-    let code;
-    try {
-        if (!/^[A-Za-z0-9_-]*$/.test(encoded)) throw new Error('not base64url');
-        const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const decode = (value) => {
+        if (!/^[A-Za-z0-9_-]*$/.test(value)) throw new Error('not base64url');
+        const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
         const binary = atob(base64 + '='.repeat((4 - base64.length % 4) % 4));
         const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-        code = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    };
+    let code;
+    try {
+        code = decode(encoded);
     } catch (error) {
         console.warn('[wiki-code] program ignored, invalid #code fragment:', error);
         return;
     }
+
+    // Annex modules: flat Python modules only (the annex files of the wiki examples)
+    let files = {};
+    const encodedFiles = params.get('files');
+    if (encodedFiles !== null) {
+        try {
+            const parsed = JSON.parse(decode(encodedFiles));
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+            for (const [name, source] of Object.entries(parsed)) {
+                if (!/^[A-Za-z_][A-Za-z0-9_]*\.py$/.test(name) || typeof source !== 'string') {
+                    throw new Error('invalid annex file ' + JSON.stringify(name));
+                }
+            }
+            files = parsed;
+        } catch (error) {
+            console.warn('[wiki-code] annex files ignored, invalid #files fragment:', error);
+        }
+    }
+
+    // Each module becomes a library of the interface (VittaInterface.externalLibraries,
+    // the "libraries" of MicropythonRepl): an upload sends the modules imported by the
+    // program (and by these modules) to the board before main.py, as for the libraries
+    // of the interface. Its own libraries are only loaded at the first upload and would
+    // replace a module of the same name: register the modules again after each load.
+    // The simulator (Skulpt) imports them from blob URLs.
+    const registerFiles = () => {
+        const names = Object.keys(files);
+        if (names.length === 0) return;
+        const modules = Object.fromEntries(names.map((name) => [name.slice(0, -3), files[name]]));
+        Object.assign(VittaInterface.externalLibraries, modules);
+        const loadExternalLibraries = VittaInterface.loadExternalLibraries.bind(VittaInterface);
+        VittaInterface.loadExternalLibraries = () =>
+            loadExternalLibraries().finally(() => Object.assign(VittaInterface.externalLibraries, modules));
+        const simulated = typeof Simulator !== 'undefined' && Simulator.Mosaic?.externalLibraries;
+        if (simulated) {
+            for (const name of names) {
+                simulated['src/lib/' + name] = URL.createObjectURL(new Blob([files[name]], { type: 'text/x-python' }));
+            }
+        }
+        console.info('[wiki-code] annex modules:', names.join(', '));
+    };
 
     // The initialisation goes on after loadInterface: the initial project, then the
     // code generated from its blocks, are written to the editor in later tasks, and
@@ -95,6 +142,11 @@
         }
         window.loadInterface = async function (...args) {
             const result = await loadInterface.apply(this, args);
+            try {
+                registerFiles();
+            } catch (error) {
+                console.warn('[wiki-code] annex modules not registered:', error);
+            }
             importWhenStable();
             return result;
         };

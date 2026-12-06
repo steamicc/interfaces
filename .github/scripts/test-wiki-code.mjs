@@ -14,7 +14,8 @@ page.searchParams.set('mode', 'code');
 
 async function openTab(url) {
   const created = new URL('/json/new', devtools);
-  created.search = url;
+  // encoded: DevTools cuts the address at the first "&" (#code=...&files=...)
+  created.search = encodeURIComponent(url);
   const response = await fetch(created, {method: 'PUT', signal: AbortSignal.timeout(5000)});
   if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
   const tab = await response.json();
@@ -90,7 +91,7 @@ const state = `(() => {
   });
 })()`;
 
-async function open(fragment, simulate = false, base = page) {
+async function open(fragment, simulate = false, base = page, probe = null) {
   const url = new URL(base);
   url.hash = fragment;
   const tab = await openTab(url.href);
@@ -103,6 +104,10 @@ async function open(fragment, simulate = false, base = page) {
       await tab.evaluate('document.querySelector("#run_simulator").click()');
       result.simulated = await until('simulator start', () =>
         tab.evaluate('Simulator.isOpen && Simulator.code ? Simulator.code : ""'), 20000).catch(() => null);
+    }
+    if (probe) {
+      await delay(2000);
+      result.probe = JSON.parse(await tab.evaluate(probe));
     }
     return result;
   } finally {
@@ -150,6 +155,37 @@ if (!long.blocks.includes('untranslatable_block') || long.blocks.length < 10) {
   failures.push('long program not translated into blocks: ' + long.blocks.join(', '));
 }
 
+// Annex modules (#files=): imported by the simulator, selected by the upload as the
+// libraries of the interface, and kept after the interface loads its own libraries
+const encode = (text) => Buffer.from(text, 'utf8').toString('base64url');
+const annexProgram = 'from wiki_annex import greet\n\nprint(greet())\n';
+const annexFiles = {'wiki_annex.py': "def greet():\n    return 'annexe ✓ ' + str(6 * 7)\n"};
+const annexProbe = `(async () => {
+  const libraries = VittaInterface.externalLibraries;
+  libraries.wiki_annex = 'overwritten';
+  await VittaInterface.loadExternalLibraries().catch(() => {});
+  const repl = {_CUSTOM_LIB: libraries, variablesGetterRequested: false, builtinLibrariesByInterface: {},
+    _isBuiltinLibrary: MicropythonRepl.prototype._isBuiltinLibrary,
+    _getRequestedLibraries: MicropythonRepl.prototype._getRequestedLibraries};
+  return JSON.stringify({
+    library: libraries.wiki_annex ?? null,
+    requested: repl._getRequestedLibraries(Main.getTextCode()).map((lib) => lib.filename),
+    output: document.getElementById('console')?.textContent ?? '',
+  });
+})()`;
+const annex = await open('code=' + encode(annexProgram) + '&files=' + encode(JSON.stringify(annexFiles)), true, page, annexProbe);
+if (annex.text !== annexProgram) failures.push('program with annex modules not loaded: ' + JSON.stringify(annex.text));
+if (!annex.probe.output.includes('annexe ✓ 42')) failures.push('simulator did not import the annex module: ' + JSON.stringify(annex.probe.output));
+if (annex.probe.library !== annexFiles['wiki_annex.py']) failures.push('annex module not kept as a library: ' + JSON.stringify(annex.probe));
+if (!annex.probe.requested.includes('wiki_annex.py')) failures.push('upload would not send the annex module: ' + JSON.stringify(annex.probe.requested));
+
+// An invalid #files fragment is ignored, the program still opens
+const badFiles = await open('code=' + encode(annexProgram) + '&files=' + encode('{"../x.py": "y"}'), false, page,
+  'JSON.stringify({library: VittaInterface.externalLibraries["../x"] ?? null})');
+if (badFiles.text !== annexProgram || badFiles.probe.library !== null) {
+  failures.push('invalid #files fragment not ignored: ' + JSON.stringify({text: badFiles.text, probe: badFiles.probe}));
+}
+
 const invalid = await open('code=%%%not-base64');
 if (invalid.editor === program || invalid.hash !== '') {
   failures.push('invalid fragment not ignored: ' + JSON.stringify(invalid));
@@ -159,4 +195,4 @@ if (failures.length) {
   console.error(failures.join('\n'));
   process.exit(1);
 }
-console.log('wiki-code: program loaded from #code (also through the root redirect), invalid fragment ignored');
+console.log('wiki-code: program loaded from #code (also through the root redirect) with its annex modules (#files), invalid fragments ignored');
