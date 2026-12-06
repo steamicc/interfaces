@@ -653,6 +653,13 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineCallExpressionBlockType(node, parent = null) {
+		// Argument filtering below cannot represent unpacking in timing calls.
+		if (INTERFACE_NAME === 'steami'
+			&& /^(?:u?time\.)?(?:ticks_ms|ticks_diff|sleep(?:_ms|_us)?)$/.test(node.children[0]?.text)
+			&& node.children.find(child => child.type === 'argument_list')?.children
+				.some(child => child.type === 'list_splat' || child.type === 'dictionary_splat')) {
+			return this.untranslatableExpression(node);
+		}
 		let identifier = '';
 		let statementsNode;
 		let callEditable = true;
@@ -923,6 +930,12 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineBinaryExpressionBlockType(node) {
+		// A comparison block is binary. Keep chained comparisons as Python so
+		// each middle operand is evaluated once and later operands short-circuit.
+		if (INTERFACE_NAME === 'steami' && node.type === 'comparison_operator' && node.children.length > 3) {
+			return this.untranslatableExpression({ ...node, text: `(${node.text})` });
+		}
+
 		const operatorType = {
 			'+': 'ADD',
 			'-': 'MINUS',
@@ -951,6 +964,7 @@ export default class Python2Blocks {
 			}
 		}
 		const checkType = ['integer', 'identifier', 'subscript_expression', 'binary_operator', 'float', 'call', 'attribute'];
+		if (INTERFACE_NAME === 'steami') checkType.push('comparison_operator', 'boolean_operator');
 		let left = node.children[0];
 		if (left.type === 'parenthesized_expression') {
 			left = utils.checkForNested('parenthesized_expression', checkType, node.children[0]);
@@ -2349,6 +2363,10 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineTryStatementBlockType(node, parent) {
+		// The pin shortcut cannot represent a finally clause.
+		if (node.children.some(child => child.type === 'finally_clause')) {
+			return utils.prototypeBlocks['try_statement'](node, parent) || this.untranslatableBlock(node);
+		}
 		// check the statement inside the children block and return the appropriate block (try/except are also used in pin declaration)
 		for (const child of node.children) {
 			if (child.type === 'block') {
@@ -2594,6 +2612,8 @@ export default class Python2Blocks {
 			case 'false':
 			case 'true':
 				return this.determineBooleanBlockType(node, parent);
+			case 'with_statement':
+				return utils.prototypeBlocks.with_statement?.(node, this) || this.untranslatableBlock(node);
 			case 'try_statement':
 				return this.determineTryStatementBlockType(node, parent);
 			case 'import_from_statement':
@@ -2614,7 +2634,7 @@ export default class Python2Blocks {
 			case 'pass_statement':
 				return '';
 			default:
-				// constructions without block (class, with, list comprehension, lambda, tuple, set...): kept as code
+				// constructions without block (class, list comprehension, lambda, tuple, set...): kept as code
 				if (node.type.endsWith('_statement') || node.type.endsWith('_definition')) return this.untranslatableBlock(node);
 				if (node.type === 'dictionary') return this.dictionaryBlock(node) || this.untranslatableExpression(node);
 				if (['list_comprehension', 'dictionary_comprehension', 'set_comprehension', 'generator_expression', 'lambda', 'set', 'concatenated_string', 'slice', 'await', 'named_expression'].includes(node.type)) return this.untranslatableExpression(node);

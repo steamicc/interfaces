@@ -74,6 +74,103 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'chained-comparison-keeps-all-bounds-and-one-read',
+    code: `def read_value():
+    return 3
+if 1 < read_value() <= 5:
+    print('ok')
+`,
+    expectTypes: ['untranslatable_expression'],
+    allowGeneric: true,
+    regenMustInclude: ['1 < read_value() <= 5'],
+  },
+  {
+    name: 'parenthesized-chain-keeps-all-bounds',
+    code: `low = 1
+value = 3
+high = 5
+if value > 0 and (low < value <= high):
+    print('ok')
+`,
+    expectTypes: ['untranslatable_expression', 'logic_operation'],
+    allowGeneric: true,
+    regenMustInclude: ['value > 0 and (low < value <= high)'],
+  },
+  {
+    name: 'screen-color-import-kept-for-variable-reference',
+    code: `from steami import Screen
+from steami_screen import GREEN
+screen = Screen()
+screen.show()
+print(GREEN)
+`,
+    expectTypes: ['display_steami_show'],
+    allowGeneric: true,
+    regenMustInclude: ['from steami_screen import GREEN', 'print(str(GREEN))'],
+  },
+  {
+    name: 'with-open-preserves-context-and-loop',
+    code: `try:
+    with open('/flash/mesures.csv') as fichier:
+        for ligne in fichier:
+            print(ligne.rstrip())
+except OSError:
+    print('No file')
+`,
+    expectTypes: ['communication_steami_withOpen', 'controls_forEach', 'exception_try'],
+    regenMustInclude: ["with open('/flash/mesures.csv') as fichier:", 'for ligne in fichier:', 'except OSError:'],
+  },
+  {
+    name: 'with-open-explicit-mode-is-preserved',
+    code: `with open('data', 'rb') as stream:
+    print(stream)
+`,
+    expectTypes: ['communication_steami_withOpen'],
+    regenMustInclude: ["with open('data', 'rb') as stream:"],
+  },
+  {
+    name: 'with-multiple-contexts-stays-raw',
+    code: `with open('data') as stream, open('other') as other:
+    print(stream, other)
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_withOpen'],
+    regenMustInclude: ["with open('data') as stream, open('other') as other:"],
+  },
+  {
+    name: 'ticks-with-explicit-operands',
+    code: `import utime
+start = utime.ticks_ms()
+print(utime.ticks_diff(utime.ticks_ms(), start))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_ticksDiff'],
+    regenMustInclude: ['utime.ticks_diff(utime.ticks_ms(), start)'],
+    forbiddenTypes: ['io_getChronometer'],
+  },
+  {
+    name: 'ticks-from-time-module',
+    code: `import time
+start = time.ticks_ms()
+print(time.ticks_diff(time.ticks_ms(), start))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_ticksDiff'],
+    regenMustInclude: ['utime.ticks_diff(utime.ticks_ms(), start)'],
+    forbiddenTypes: ['io_getChronometer'],
+  },
+  {
+    name: 'try-finally-preserves-led-cleanup',
+    code: `from steami import Led
+led = Led()
+try:
+    led.on(Led.RED)
+finally:
+    led.off()
+`,
+    expectTypes: ['exception_try'],
+    regenMustInclude: ['from steami import Led', 'finally:', '.off()'],
+  },
+  {
     name: 'sensors-custom-names',
     code: `from steami import Temperature, Humidity, Pressure, Distance, Proximity
 from steami import Battery, Accelerometer, Gyroscope, Magnetometer, Compass
@@ -363,22 +460,49 @@ try {
       return {blocks, generic, regen, classes, xmlLength: xmlText.length};
     })()`);
 
+    const forbidden = (tc.forbiddenTypes || []).filter(t => res.blocks.includes(t));
     const missing = tc.expectTypes.filter(t => !res.blocks.includes(t));
     const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
     const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
     const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
-      && regenMissing.length === 0 && regenUnmatched.length === 0;
+      && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
       failed += 1;
       if (res.generic.length) console.log('  generic:', res.generic);
       if (missing.length) console.log('  missing:', missing);
+      if (forbidden.length) console.log('  forbidden:', forbidden);
       if (regenMissing.length) console.log('  regen missing:', regenMissing);
       if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
     }
   }
+
+  const stableLoad = await tab.evaluate(`(() => {
+    const cm = CodeManager.getSharedInstance();
+    const ws = Blockly.getMainWorkspace();
+    ws.clear();
+    const xml = '<xml><block type="on_start" id="start" x="20" y="20"></block>' +
+      '<block type="procedures_defreturn" id="procedure" x="200" y="20"></block></xml>';
+    const load = Blockly.Xml.domToWorkspace;
+    Blockly.Xml.domToWorkspace = function (dom, workspace) {
+      const ids = load(dom, workspace);
+      // Reproduce a render-time bump moving the start block below the procedure.
+      const start = workspace.getBlockById('start');
+      const pos = start.getRelativeToSurfaceXY();
+      start.moveBy(40 - pos.x, 100 - pos.y);
+      return ids;
+    };
+    try {
+      cm._xmlToWorkspace(xml);
+    } finally {
+      Blockly.Xml.domToWorkspace = load;
+    }
+    return ws.getTopBlocks(true).map(b => b.id).join(',') === 'start,procedure';
+  })()`);
+  console.log(`${stableLoad ? 'PASS' : 'FAIL'} XML reload keeps saved top block order`);
+  if (!stableLoad) failed += 1;
 
   // Diagnostic pass on real micropython-steami-lib examples if present
   const libRoot = process.argv[2];

@@ -28,6 +28,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import tokenize
+from io import StringIO
 from pathlib import Path
 
 INTERFACES_ROOT = Path(__file__).resolve().parents[2]
@@ -278,6 +280,44 @@ def _collect_list_vars(tree: ast.AST) -> set[str]:
     return list_like - other
 
 
+def _qualify_tick_imports(tree: ast.Module) -> None:
+    """Qualify unshadowed timing names imported in the module header."""
+    supported = {"sleep", "sleep_ms", "sleep_us", "ticks_ms", "ticks_diff"}
+    tick_names = {"ticks_ms", "ticks_diff"}
+    for index, stmt in enumerate(tree.body):
+        if not isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            break
+        if not isinstance(stmt, ast.ImportFrom) or stmt.level or stmt.module not in ("time", "utime"):
+            continue
+        names = {alias.name for alias in stmt.names}
+        if not names & tick_names or not names <= supported or any(alias.asname for alias in stmt.names):
+            continue
+
+        # A token count also catches bindings stored as strings in the AST
+        # (parameters, imported names, pattern captures, and declarations).
+        used = [
+            token.string for token in tokenize.generate_tokens(StringIO(ast.unparse(tree)).readline)
+            if token.type == tokenize.NAME
+        ]
+        nodes = list(ast.walk(tree))
+        calls = [
+            node for node in nodes
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in names
+        ]
+        if used.count("utime") != int(stmt.module == "utime"):
+            continue
+        if any(used.count(name) != 1 + sum(call.func.id == name for call in calls) for name in names):
+            continue
+        if any(isinstance(node, ast.alias) and node.name == "*" for node in nodes):
+            continue
+
+        for call in calls:
+            call.func = ast.Attribute(
+                value=ast.Name(id="utime", ctx=ast.Load()), attr=call.func.id, ctx=ast.Load()
+            )
+        tree.body[index] = ast.Import(names=[ast.alias(name="utime")])
+
+
 def _strip_string_statements(tree: ast.AST) -> None:
     """Remove bare string statements (docstrings) from every statement body."""
     for parent in ast.walk(tree):
@@ -425,6 +465,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         # string "comments"): Blockly cannot represent them, and their triple
         # quotes would end the project header early.
         _strip_string_statements(tree)
+
+        _qualify_tick_imports(tree)
 
         # First pass: collect STeaMi instance variables and small constant tuple tables.
         for stmt in tree.body:
@@ -617,6 +659,8 @@ class SteamiNormalizer(ast.NodeTransformer):
                 continue
             if (
                 isinstance(stmt, ast.Try)
+                and not stmt.orelse
+                and not stmt.finalbody
                 and len(stmt.handlers) == 1
                 and isinstance(stmt.handlers[0].type, ast.Name)
                 and stmt.handlers[0].type.id == "KeyboardInterrupt"
@@ -629,7 +673,9 @@ class SteamiNormalizer(ast.NodeTransformer):
 
     def visit_Try(self, node: ast.Try) -> ast.AST | list[ast.stmt]:
         if (
-            len(node.handlers) == 1
+            not node.orelse
+            and not node.finalbody
+            and len(node.handlers) == 1
             and isinstance(node.handlers[0].type, ast.Name)
             and node.handlers[0].type.id == "KeyboardInterrupt"
             and all(isinstance(h, ast.Pass) for h in node.handlers[0].body)
@@ -1480,7 +1526,7 @@ try {
       try {
         // Reload from serialized XML so generated code matches the exact order Vittascience produces on open.
         ws.clear();
-        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
+        cm._xmlToWorkspace(xml);
         regenCode = Blockly.Python.workspaceToCode(ws);
       } catch (e) {
         regenError = String(e);
@@ -1527,7 +1573,7 @@ try {
       const ws = Blockly.getMainWorkspace();
       ws.clear();
       try {
-        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
+        CodeManager.getSharedInstance()._xmlToWorkspace(xml);
         const codeBlock = Blockly.Python.workspaceToCode(ws);
         // Line-based comparison: whitespace inside string literals matters (a
         // fully whitespace-insensitive check hid indentation leaking into a

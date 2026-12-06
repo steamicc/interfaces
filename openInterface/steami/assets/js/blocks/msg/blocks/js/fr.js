@@ -16,6 +16,15 @@ Blockly.Msg["DISPLAY_STEAMI_OLED_BLACK"] = "noir";
 Blockly.Msg["DISPLAY_STEAMI_OLED_SETBACKGROUND_TOOLTIP"] = "Remplit l’écran avec la couleur sélectionnée.";
 Blockly.Msg["DISPLAY_STEAMI_OLED_CLEARSCREEN_TITLE"] = "effacer l’écran";
 Blockly.Msg["DISPLAY_STEAMI_OLED_CLEARSCREEN_TOOLTIP"] = "Efface et actualise l’écran.";
+Blockly.Msg["EXCEPTION_FINALLY_TITLE"] = "dans tous les cas";
+
+Blockly.Msg["IO_STEAMI_TICKS_DIFF_TITLE"] = "écart entre le compteur %1 et le compteur %2";
+Blockly.Msg["IO_STEAMI_TICKS_DIFF_TOOLTIP"] = "Soustrait le deuxième compteur du premier en tenant compte du retour à zéro du compteur.";
+
+Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TITLE"] = "ouvrir le fichier %1 mode facultatif %2 en tant que %3";
+Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_TOOLTIP"] = "Ferme le fichier automatiquement à la fin du bloc, même en cas d’erreur.";
+Blockly.Msg["COMMUNICATION_STEAMI_WITH_OPEN_FILE"] = "fichier";
+
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'si le bouton %1 %2 alors';
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TOOLTIP'] = 'Permet d\'exécuter des instructions selon l\'état des boutons intégrés à la carte STeaMi (A, B, Menu, Up, Down, Left, Right).';

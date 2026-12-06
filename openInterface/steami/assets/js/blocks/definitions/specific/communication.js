@@ -4,6 +4,37 @@
 
 Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
     {
+        "type": "communication_steami_withOpen",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_WITH_OPEN_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_WITH_OPEN_TOOLTIP}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "PATH"
+            },
+            {
+                "type": "input_value",
+                "name": "MODE"
+            },
+            {
+                "type": "field_variable",
+                "name": "VAR",
+                "variable": "%{BKY_COMMUNICATION_STEAMI_WITH_OPEN_FILE}"
+            }
+        ],
+        "message1": "%1",
+        "args1": [
+            {
+                "type": "input_statement",
+                "name": "DO"
+            }
+        ],
+        "style": "communication_blocks",
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
         "type": "communication_log_setLabel",
         "message0": "%{BKY_COMMUNICATION_LOG_SETLABEL_TITLE}",
         "inputsInline": true,

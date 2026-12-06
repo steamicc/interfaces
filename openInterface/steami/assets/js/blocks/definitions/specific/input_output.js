@@ -182,6 +182,26 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "nextStatement": null
     },
     {
+        "type": "io_steami_ticksDiff",
+        "message0": "%{BKY_IO_STEAMI_TICKS_DIFF_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_TICKS_DIFF_TOOLTIP}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "END",
+                "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "START",
+                "check": "Number"
+            }
+        ],
+        "style": "io_blocks",
+        "inputsInline": true,
+        "output": "Number"
+    },
+    {
         "type": "io_steami_release",
         "message0": "%{BKY_IO_STEAMI_RELEASE_TITLE}",
         "style": "io_blocks",

@@ -228,7 +228,23 @@ class CodeManager {
      * @returns {void}
      */
     _xmlToWorkspace(xml) {
-        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), this._workspace);
+        const dom = Blockly.utils.xml.textToDom(xml);
+        const ws = this._workspace;
+        const ids = Blockly.Xml.domToWorkspace(dom, ws);
+        if (this._interface !== 'steami') return;
+
+        // Blockly can bump blocks while rendering the XML. Restore the saved
+        // positions before generation, which visits blocks in spatial order.
+        const roots = Array.from(dom.children).filter(el => el.localName === 'block' || el.localName === 'shadow');
+        roots.forEach((element, index) => {
+            const x = parseInt(element.getAttribute('x'), 10);
+            const y = parseInt(element.getAttribute('y'), 10);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+            const block = ws.getBlockById(ids[index]);
+            const pos = block.getRelativeToSurfaceXY();
+            const left = ws.RTL ? ws.getWidth() - x : x;
+            if (left !== pos.x || y !== pos.y) block.moveBy(left - pos.x, y - pos.y);
+        });
     };
     /**
      * Converts workspace dom to code in xml form.

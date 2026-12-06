@@ -28,6 +28,13 @@ Blockly.Python.io_steami_noTone = function () {
     return "no_tone()" + NEWLINE;
 };
 
+Blockly.Python.io_steami_ticksDiff = function (block) {
+    Blockly.Python.addImport('utime', IMPORT_UTIME);
+    const end = steamiValue(block, 'END', 'None');
+    const start = steamiValue(block, 'START', 'None');
+    return [`utime.ticks_diff(${end}, ${start})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 Blockly.Python.io_steami_release = function () {
     steamiImport("Steami");
     return ["Steami.release_name()", Blockly.Python.ORDER_ATOMIC];

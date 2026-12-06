@@ -159,20 +159,23 @@ function cleanupSteamiBoilerplate(p2b) {
 		return false;
 	};
 
-	// Collect identifier names still referenced by non-boilerplate raw/generic blocks
-	// so we never remove an init or import still needed by untranslated code.
+	// Keep boilerplate still used by a variable reference or untranslated code.
 	const rawCodeFragments = [];
+	const variableReferences = new Set();
 	for (const block of ws.getAllBlocks(false)) {
-		if (block.type === 'untranslatable_block' || block.type === 'untranslatable_expression') {
+		if (block.type === 'variables_get') {
+			const variable = block.getField('VAR')?.getVariable();
+			if (variable) variableReferences.add(variable.getName());
+		} else if (block.type === 'untranslatable_block' || block.type === 'untranslatable_expression') {
 			const code = (block.getFieldValue('CODE') || '').trim();
 			if (!isSteamiBoilerplate(code)) rawCodeFragments.push(code);
 		} else if (/^call_expression/.test(block.type)) {
 			rawCodeFragments.push(block.getFieldValue('NAME') || '');
 		}
 	}
-	const otherRawReferences = (varName) => {
+	const otherReferences = (varName) => {
 		const re = new RegExp(`\\b${varName}\\b`);
-		return rawCodeFragments.some((frag) => re.test(frag));
+		return variableReferences.has(varName) || rawCodeFragments.some((frag) => re.test(frag));
 	};
 
 	const toRemove = [];
@@ -184,7 +187,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (initMatch) {
 			const [, varName, clsName] = initMatch;
 			if (STEAMI_EXPORT_NAMES.has(clsName)) {
-				if (state.consumedInstances.has(varName) && !otherRawReferences(varName)) {
+				if (state.consumedInstances.has(varName) && !otherReferences(varName)) {
 					toRemove.push(block);
 				} else {
 					remainingClasses.add(clsName);
@@ -195,7 +198,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		const beginMatch = code.match(beginCallRe);
 		if (beginMatch) {
 			const [, varName] = beginMatch;
-			if (state.consumedInstances.has(varName) && !otherRawReferences(varName)) {
+			if (state.consumedInstances.has(varName) && !otherReferences(varName)) {
 				toRemove.push(block);
 			}
 		}
@@ -205,7 +208,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (block.type !== 'untranslatable_block' || toRemove.includes(block)) continue;
 		const code = (block.getFieldValue('CODE') || '').trim();
 		if (code === 'import steami' && state.consumedSteamiModule && remainingClasses.size === 0
-			&& !otherRawReferences('steami')) {
+			&& !otherReferences('steami')) {
 			toRemove.push(block);
 			continue;
 		}
@@ -215,13 +218,13 @@ function cleanupSteamiBoilerplate(p2b) {
 			// Keep the import when a name is still referenced by raw/generic
 			// blocks (e.g. a static Steami.last_error() call), not only when an
 			// init assignment remains.
-			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherRawReferences(n))) {
+			if (names.every((n) => STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherReferences(n))) {
 				toRemove.push(block);
 				continue;
 			}
 		}
 		if ((code === 'import time' || code === 'import utime') && state.consumedTimeImport) {
-			if (!otherRawReferences(code.split(/\s+/)[1])) {
+			if (code === 'import utime' || !otherReferences('time')) {
 				toRemove.push(block);
 				continue;
 			}
@@ -1007,6 +1010,33 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 	});
 });
 
+// A single synchronous file context with a plain variable alias.
+utils.prototypeBlocks.with_statement = function (node, p2b) {
+	const [keyword, clause, colon, body] = node.children;
+	if (keyword?.type !== 'with' || clause?.type !== 'with_clause'
+		|| colon?.type !== ':' || body?.type !== 'block') return null;
+	const items = clause.children.filter(child => child.type === 'with_item');
+	if (items.length !== 1) return null;
+	const pattern = items[0].children[0];
+	if (pattern?.type !== 'as_pattern') return null;
+	const [call, , target] = pattern.children;
+	const alias = target?.children[0];
+	if (call?.type !== 'call' || call.children[0]?.type !== 'identifier'
+		|| call.children[0].text !== 'open' || alias?.type !== 'identifier') return null;
+	const argumentsNode = call.children[1];
+	const args = argumentsNode.children.filter(child => !['(', ')', ','].includes(child.type));
+	if (args.length < 1 || args.length > 2
+		|| !args.every(arg => ['string', 'identifier'].includes(arg.type))) return null;
+
+	const name = alias.text;
+	const id = p2b.getVariableID(name) || p2b.declareBlocklyVariable(name, null);
+	const inputs = { PATH: args[0] };
+	if (args.length === 2) inputs.MODE = args[1];
+	const block = makeBlock('communication_steami_withOpen', { VAR: { name: 'VAR', id, value: name } }, inputs);
+	block.statements = { DO: body };
+	return block;
+};
+
 // Sleep: accept utime.sleep*, time.sleep*, and bare sleep / sleep_ms / sleep_us
 for (const [fn, unit] of [
 	['sleep', 'SECOND'],
@@ -1016,7 +1046,7 @@ for (const [fn, unit] of [
 	wrapPrototype(fn, function (type, identifier, values, mutations, statementsNode) {
 		if (identifier === null || identifier === 'utime' || identifier === 'time') {
 			const { positional } = splitArgs(statementsNode);
-			if (positional.length >= 1) {
+			if (positional.length === 1 && statementsNode.length === 1) {
 				markTimeUsed();
 				return makeBlock('io_pause', { UNIT: unit }, { TIME: positional[0] });
 			}
@@ -1024,3 +1054,23 @@ for (const [fn, unit] of [
 		return null;
 	});
 }
+
+// The existing chronometer only represents elapsed time from t0.
+for (const module of ['utime', 'time']) {
+	const name = `${module}.ticks_diff`;
+	const chronometer = utils.prototypeBlocks[name];
+	utils.prototypeBlocks[name] = function (type, identifier, values, mutations, args) {
+		if (args?.length !== 2 || args.some(arg => arg.type === 'keyword_argument')) return null;
+		markTimeUsed();
+		if (utils.rmSpaces(args[0].text) === `${module}.ticks_ms()` && args[1].text === 't0') {
+			return chronometer(type, identifier, values, mutations, args);
+		}
+		return makeBlock('io_steami_ticksDiff', {}, { END: args[0], START: args[1] });
+	};
+}
+
+utils.prototypeBlocks.ticks_ms = function (type, identifier, values, mutations, args) {
+	if ((identifier !== 'utime' && identifier !== 'time') || args?.length !== 0) return null;
+	markTimeUsed();
+	return makeBlock('io_initChronometer_simple');
+};

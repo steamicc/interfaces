@@ -7164,7 +7164,8 @@
         "flashing": "Installing MicroPython {{version}} via WebUSB (do not unplug the board)...",
         "flashSuccess": "MicroPython {{version}} installed successfully! Waiting for the board to restart...",
         "postFlashNoReply": "MicroPython did not respond after installation: press the Reset button on the STeaMi and try again.",
-        "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again."
+        "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again.",
+        "uploadFsError": "The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again."
       },
       "errors": {
         "noDevice": "No STeaMi board selected.",
