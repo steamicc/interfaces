@@ -39,7 +39,9 @@ const STEAMI_SHOWS = "shows";
 const STEAMI_FALLTHROUGH = "fallthrough";
 const STEAMI_ABORT = "abort";
 
-// Value blocks that wait for the user or for a sensor.
+// Value blocks that wait for the user or for a sensor. A call to a function of
+// the program in a value is trusted not to wait, as a drawing block used to be
+// (ex: `une_decimale(...)` in a value of the weather station).
 const STEAMI_BLOCKING_VALUES = new Set([
     "io_steami_waitForButton",
     "sensors_steami_gestureTimeout",
