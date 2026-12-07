@@ -534,8 +534,37 @@ const STEAMI_EXPORT_NAMES = new Set([
 
 const TIME_EXPORT_NAMES = new Set(['sleep', 'sleep_ms', 'sleep_us']);
 
+// Classes whose blocks create the instance `steami_<class>` (steamiInstance in
+// constants/generators/functions.js) with no argument.
+const STEAMI_BLOCK_INSTANCE_CLASSES = new Set([
+	'Accelerometer', 'Battery', 'Buttons', 'Color', 'Compass', 'Distance', 'Gesture', 'Gyroscope', 'Humidity',
+	'Led', 'Light', 'Magnetometer', 'Microphone', 'Pressure', 'Proximity', 'Screen', 'Temperature', 'UsbFile',
+]);
+
 function escapeRegExp(text) {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// `from <module> import A, B as C`, also in parentheses over several lines with a
+// trailing comma: {module, names: [{name, bound, text}]} (`bound` is the name the
+// program uses), or null for another statement or one of another module.
+function parseFromImport(code, modules) {
+	const match = code.replace(/#[^\n]*/g, '').match(/^from\s+([A-Za-z_][\w.]*)\s+import\s+([\s\S]+)$/);
+	if (!match || !modules.includes(match[1])) return null;
+	let list = match[2].trim();
+	if (list.startsWith('(')) {
+		if (!list.endsWith(')')) return null;
+		list = list.slice(1, -1);
+	}
+	const names = [];
+	for (const part of list.split(',')) {
+		const text = part.trim().replace(/\s+/g, ' ');
+		if (!text) continue;
+		const name = text.match(/^([A-Za-z_]\w*|\*)(?: as ([A-Za-z_]\w*))?$/);
+		if (!name) return null;
+		names.push({ name: name[1], bound: name[2] || name[1], text });
+	}
+	return names.length ? { module: match[1], names } : null;
 }
 
 function cleanupSteamiBoilerplate(p2b) {
@@ -544,15 +573,16 @@ function cleanupSteamiBoilerplate(p2b) {
 	if (!state || !ws) return;
 
 	const initAssignRe = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:steami\.|steami_screen\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/;
+	const zeroArgInitRe = /^[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:steami\.)?[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)$/;
 	const beginCallRe = /^([A-Za-z_][A-Za-z0-9_]*)\.begin\s*\(\s*\)$/;
-	const fromSteamiRe = /^from\s+(?:steami|steami_screen)\s+import\s+(.+)$/;
-	const fromTimeRe = /^from\s+(?:time|utime)\s+import\s+(.+)$/;
+	const steamiImport = (code) => parseFromImport(code, ['steami', 'steami_screen']);
+	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
 		if (m && STEAMI_EXPORT_NAMES.has(m[2])) return true;
 		if (beginCallRe.test(code)) return true;
-		if (code === 'import steami' || code === 'import steami_screen' || fromSteamiRe.test(code)) return true;
-		if (code === 'import time' || code === 'import utime' || fromTimeRe.test(code)) return true;
+		if (code === 'import steami' || code === 'import steami_screen' || steamiImport(code)) return true;
+		if (code === 'import time' || code === 'import utime' || timeImport(code)) return true;
 		return false;
 	};
 
@@ -578,54 +608,72 @@ function cleanupSteamiBoilerplate(p2b) {
 	// the import: keep it while any untranslated code or reference remains.
 	const starImportUnused = () => rawCodeFragments.length === 0 && remainingClasses.size === 0
 		&& ![...STEAMI_EXPORT_NAMES].some((n) => variableReferences.has(n));
-	const importedNameUnused = (n) => (n === '*' ? starImportUnused()
-		: STEAMI_EXPORT_NAMES.has(n) && !remainingClasses.has(n) && !otherReferences(n));
+	const importedNameUnused = ({ name, bound }) => (name === '*' ? starImportUnused()
+		: STEAMI_EXPORT_NAMES.has(name) && !remainingClasses.has(name) && !otherReferences(bound));
+	const timeNameUnused = ({ name, bound }) => TIME_EXPORT_NAMES.has(name) && !otherReferences(bound);
 
 	const toRemove = [];
+	const toRewrite = new Map();
 	const remainingClasses = new Set();
-	for (const block of ws.getAllBlocks(false)) {
-		if (block.type !== 'untranslatable_block') continue;
-		const code = (block.getFieldValue('CODE') || '').trim();
+	const aliasedScreens = new Set();
+	const rawBlocks = ws.getAllBlocks(false).filter((block) => block.type === 'untranslatable_block')
+		.map((block) => ({ block, code: (block.getFieldValue('CODE') || '').trim() }));
+	for (const { block, code } of rawBlocks) {
 		const initMatch = code.match(initAssignRe);
-		if (initMatch) {
-			const [, varName, clsName] = initMatch;
-			if (STEAMI_EXPORT_NAMES.has(clsName)) {
-				if (state.consumedInstances.has(varName) && !otherReferences(varName)) {
-					toRemove.push(block);
-				} else {
-					remainingClasses.add(clsName);
-				}
-			}
-			continue;
+		if (!initMatch || !STEAMI_EXPORT_NAMES.has(initMatch[2])) continue;
+		const [, varName, clsName] = initMatch;
+		if (!state.consumedInstances.has(varName)) {
+			remainingClasses.add(clsName);
+		} else if (!otherReferences(varName)) {
+			toRemove.push(block);
+		} else if (STEAMI_BLOCK_INSTANCE_CLASSES.has(clsName) && zeroArgInitRe.test(code)
+			&& (block.getSurroundParent()?.type ?? 'on_start') === 'on_start') {
+			// Blocks use the instance (`steami_screen`, `steami_temperature`...) and
+			// raw code the program's variable: the variable names the instance of the
+			// blocks, so there is one screen or sensor, begun once (steamicc/interfaces#73).
+			toRewrite.set(block, `${varName} = steami_${clsName.toLowerCase()}`);
+			if (clsName === 'Screen') aliasedScreens.add(varName);
+		} else {
+			remainingClasses.add(clsName);
 		}
+	}
+	for (const { block, code } of rawBlocks) {
 		const beginMatch = code.match(beginCallRe);
-		if (beginMatch) {
-			const [, varName] = beginMatch;
-			if (state.consumedInstances.has(varName) && !otherReferences(varName)) {
-				toRemove.push(block);
-			}
+		if (!beginMatch) continue;
+		const [, varName] = beginMatch;
+		// the blocks begin their screen in its init
+		if (state.consumedInstances.has(varName) && (!otherReferences(varName) || aliasedScreens.has(varName))) {
+			toRemove.push(block);
 		}
 	}
 
-	for (const block of ws.getAllBlocks(false)) {
-		if (block.type !== 'untranslatable_block' || toRemove.includes(block)) continue;
-		const code = (block.getFieldValue('CODE') || '').trim();
+	// Keep a name while raw code still uses it (e.g. a static Steami.last_error()
+	// call or a colour in a raw drawing call), not only when an init remains; the
+	// blocks import the names they use themselves.
+	const pruneImport = (block, parsed, unused) => {
+		if (parsed.names.some((n) => n.name === '*')) {
+			if (parsed.names.every(unused)) toRemove.push(block);
+			return;
+		}
+		const kept = parsed.names.filter((n) => !unused(n));
+		if (kept.length === 0) {
+			toRemove.push(block);
+		} else if (kept.length < parsed.names.length || (block.getFieldValue('CODE') || '').includes('\n')) {
+			toRewrite.set(block, `from ${parsed.module} import ${kept.map((n) => n.text).join(', ')}`);
+		}
+	};
+	for (const { block, code } of rawBlocks) {
+		if (toRemove.includes(block)) continue;
 		const moduleImport = code.match(/^import\s+(steami|steami_screen)$/)?.[1];
 		if (moduleImport && state.consumedSteamiModule && remainingClasses.size === 0
 			&& !otherReferences(moduleImport)) {
 			toRemove.push(block);
 			continue;
 		}
-		const fsMatch = code.match(fromSteamiRe);
-		if (fsMatch && state.consumedSteamiModule) {
-			const names = fsMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
-			// Keep the import when a name is still referenced by raw/generic
-			// blocks (e.g. a static Steami.last_error() call), not only when an
-			// init assignment remains.
-			if (names.every(importedNameUnused)) {
-				toRemove.push(block);
-				continue;
-			}
+		const fromSteami = steamiImport(code);
+		if (fromSteami && state.consumedSteamiModule) {
+			pruneImport(block, fromSteami, importedNameUnused);
+			continue;
 		}
 		// Untranslated code (a lambda, a call kept raw) may still use the module or
 		// a name imported from it: removing the import would raise NameError.
@@ -635,19 +683,20 @@ function cleanupSteamiBoilerplate(p2b) {
 				continue;
 			}
 		}
-		const ftMatch = code.match(fromTimeRe);
-		if (ftMatch && state.consumedTimeImport) {
-			const names = ftMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
-			if (names.every((n) => TIME_EXPORT_NAMES.has(n) && !otherReferences(n))) {
-				toRemove.push(block);
-			}
+		const fromTime = timeImport(code);
+		if (fromTime && state.consumedTimeImport) {
+			pruneImport(block, fromTime, timeNameUnused);
 		}
 	}
 
 	for (const block of toRemove) {
+		toRewrite.delete(block);
 		block.dispose(true);
 	}
-	if (toRemove.length && p2b.codeManager) {
+	for (const [block, code] of toRewrite) {
+		block.setFieldValue(code, 'CODE');
+	}
+	if ((toRemove.length || toRewrite.size) && p2b.codeManager) {
 		p2b.codeManager.setXml();
 	}
 }
@@ -1962,6 +2011,40 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	}
 	return null;
 });
+
+// The shared translation of `.format()` (ast_list.js) only round-trips the text
+// join block, `('{}' * N).format(a, b, ...)` with string and name arguments: any
+// other call loses its format string (`"{:.1f}".format(v)` became `str(v)`) or its
+// other arguments. Those calls stay as code (steamicc/interfaces#73).
+function isTextJoinFormat(node) {
+	const receiver = unwrapParens(node.children[0].children[0]);
+	if (receiver?.type !== 'binary_operator' || receiver.children?.[1]?.type !== '*') return false;
+	const [template, , count] = receiver.children;
+	const args = callArgs(node);
+	return stringLiteralValue(template) === '{}' && count?.type === 'integer' && Number(count.text) === args.length
+		&& args.length >= 3 && args.every((arg) => arg.type === 'string' || arg.type === 'identifier');
+}
+
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node.children[0];
+	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format' || isTextJoinFormat(node)) return null;
+	return p2b.untranslatableExpression(node);
+});
+
+// The shared `print(x)` translation (ast_communication.js) removes every quote
+// from the text of its argument. A string is translated from its content, but
+// an argument kept as code is written from that text: `print("{:.1f}".format(v))`
+// would give `print(str({:.1f}.format(v)))`. Give such an argument its text back.
+const sharedPrint = utils.prototypeBlocks.print;
+if (typeof sharedPrint === 'function') {
+	utils.prototypeBlocks.print = function (type, fields, values, mutations, statementsNode, statement) {
+		const argument = statementsNode?.length === 1 && statementsNode[0]?.type !== 'string' ? statementsNode[0] : null;
+		const text = argument?.text;
+		const block = sharedPrint.call(this, type, fields, values, mutations, statementsNode, statement);
+		if (argument && typeof text === 'string') argument.text = text;
+		return block;
+	};
+}
 
 utils.binaryExpressionInterceptors.push((node, p2b) => {
 	// A comparison block is binary. Keep chained comparisons as Python so
