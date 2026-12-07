@@ -444,6 +444,10 @@ class MicropythonRepl {
         InterfaceMonitor.writeConsole(message, 'warning', true, true);
         if (error?.silent && this.serial.isConnected) {
             await this.open();
+        } else if (this.isOpen) {
+            // The board is at its prompt: show it again after the message, so that
+            // what is typed next does not stick to the message
+            InterfaceMonitor.writeConsole('>>> ');
         }
     };
     /**
