@@ -364,6 +364,10 @@ class FrameBuffer:
             x += 8  # caractère suivant
 
     def ellipse(self, x, y, xr, yr, c, f=False, m=0xF):
+        x = int(x)
+        y = int(y)
+        xr = int(xr)
+        yr = int(yr)
         if xr < 0 or yr < 0:
             return
 

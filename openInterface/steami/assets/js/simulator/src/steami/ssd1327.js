@@ -338,6 +338,12 @@ function ssd1327_mod(module, import_modules) {
 
         $loc.text = new Sk.builtin.func(text);
 
+        $loc.fill_rect = new Sk.builtin.func(function (self, x, y, w, h, col) {
+            Sk.builtin.pyCheckArgsLen("fill_rect", arguments.length, 6, 6);
+            const fb = Sk.getClassAttribute(self, "framebuf");
+            Sk.misceval.callsimArray(Sk.getClassAttribute(fb, "fill_rect"), [x, y, w, h, col]);
+        });
+
         $loc.write_cmd = new Sk.builtin.func(function (self) {
             throw new Sk.builtin.NotImplementedError("machine.SPI.write_cmd() is not yet implemented");
         });

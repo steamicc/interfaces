@@ -1,7 +1,10 @@
 """Microphone pilot driven by the simulator level and frequency controls."""
 
 from math import isnan, log10, sqrt
-from steami import Microphone
+from steami import (
+    Microphone, _microphone_available, _microphone_level_offset, _microphone_overruns,
+    _set_microphone_level_offset,
+)
 
 SAMPLE_RATE = 16000
 SLOT_AUTO = 0
@@ -73,16 +76,16 @@ class IMP34DT05:
         return self._microphone._read_signal(buffer, block)
 
     def available(self):
-        return self._microphone.available() if self._running else 0
+        return _microphone_available() if self._running else 0
 
     def overruns(self):
-        return self._microphone.overruns()
+        return _microphone_overruns()
 
     def set_level_offset(self, offset):
-        self._microphone.set_level_offset(offset)
+        _set_microphone_level_offset(offset)
 
     def level_offset(self):
-        return self._microphone.level_offset()
+        return _microphone_level_offset()
 
     def set_volume(self, volume):
         return self._microphone.set_volume(volume)
@@ -91,7 +94,21 @@ class IMP34DT05:
         return self._microphone.volume()
 
 
+_shared = None
+
+
 def _shared_microphone():
-    microphone = IMP34DT05()
-    microphone.begin()
-    return microphone
+    """The driver Steami.imp34dt05() shares, started again when it was stopped."""
+    global _shared
+    if _shared is None:
+        _shared = IMP34DT05()
+    if not _shared.is_running():
+        _shared.begin()
+    return _shared
+
+
+def _forget_shared_microphone():
+    global _shared
+    if _shared is not None:
+        _shared.end()
+    _shared = None

@@ -280,12 +280,13 @@ async function testScreenImport(revision, result) {
   const {evaluate} = browser;
   try {
     // The lib documents `from steami_screen import Screen`: the simulated
-    // package must re-export it, not only the color constants.
+    // package must re-export it, not only the color constants. As in the
+    // lib, it draws through a display adapter (here the board's).
     await startProgram(browser, revision, [
+      'from steami import Steami',
       'from steami_screen import Screen',
       '',
-      's = Screen()',
-      's.begin()',
+      's = Screen(Steami.display())',
       's.clear(1)',
       's.show()',
       '',
@@ -606,6 +607,152 @@ async function testRunIsolation(revision, result) {
   }
 }
 
+async function testLibraryApi(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // Signatures and behaviours of micropython-steami-lib: a program that
+    // runs in the simulator must run the same on the board.
+    const v1c = revision === 'V1c';
+    await startProgram(browser, revision, [
+      'import framebuf',
+      'import im34dt05',
+      'import ism330dl',
+      'import ssd1327',
+      'import steami_config',
+      'from mcp23009e import MCP23009E',
+      'from steami import Chip, Microphone, Release, Screen, Steami, Temperature',
+      'from steami_config import SteamiConfig',
+      'from steami_screen import FACES, GC9A01Display, LIGHT, SSD1327Display',
+      'from steami_screen import Screen as WidgetScreen',
+      'from steami_screen import rgb_to_gray4, rgb_to_rgb8, rgb_to_rgb565',
+      'from wsen_pads.exceptions import WSENPADSDeviceNotFound, WSENPADSError',
+      '',
+      'def check(name, ok):',
+      '    print(("ok " if ok else "FAIL ") + name)',
+      '',
+      's = Screen()',
+      'red = (255, 0, 0)',
+      's.menu(["a", "b"], 0, color=red)',
+      's.compass(10, color=red)',
+      's.watch(1, 2, 3, color=red)',
+      's.face("happy", False, color=red)',
+      'display = Steami.display()',
+      `check("display adapter", isinstance(display, ${v1c ? 'GC9A01Display' : 'SSD1327Display'}))`,
+      'widgets = WidgetScreen(display)',
+      'widgets.title("x")',
+      `check("steami_screen size", widgets.width == ${v1c ? 240 : 128} and widgets.k == ${v1c ? 2 : 1})`,
+      'try:',
+      '    WidgetScreen()',
+      '    check("steami_screen needs a display", False)',
+      'except TypeError:',
+      '    check("steami_screen needs a display", True)',
+      'check("FACES", FACES["happy"][1] == 0x24)',
+      'check("rgb_to_*", rgb_to_gray4(LIGHT) == 11 and rgb_to_rgb8(3) == (51, 51, 51)',
+      '      and rgb_to_rgb565((255, 255, 255)) == 0xFFFF)',
+      'check("Release.V1AB", Release.V1AB == "V1a/V1b")',
+      'check("revision", Steami.revision() is None)',
+      'check("daplink_bridge", Steami.daplink_bridge() is Steami.daplink_bridge())',
+      'check("daplink_flash", Steami.daplink_flash() is Steami.daplink_flash())',
+      'try:',
+      '    Steami.begin("V2")',
+      '    check("begin validates", False)',
+      'except ValueError:',
+      '    check("begin validates", True)',
+      'check("shared microphone", Steami.imp34dt05() is im34dt05._shared_microphone())',
+      'config = Steami.config()',
+      'config.set_microphone_calibration(offset=3.0)',
+      'config.save()',
+      'check("calibrate microphone", Steami.calibrate(Chip.IMP34DT05)',
+      '      and Steami.imp34dt05().level_offset() == 3.0)',
+      'Steami.ism330dl()',
+      'Steami.end()',
+      'check("end forgets drivers", not steami_config._drivers)',
+      'check("end resets offset", im34dt05._shared_microphone().level_offset() == 0)',
+      'for name in ("available", "overruns", "set_level_offset", "level_offset"):',
+      '    check("Microphone." + name, not hasattr(Microphone(), name))',
+      'check("Temperature.offset", not hasattr(Temperature(), "offset"))',
+      'axis = SteamiConfig.unturned_magnetometer_axis',
+      'check("unturned axis", axis(50, 200, 200) == "X" and axis(200, float("nan"), 200) == "Y"',
+      '      and axis(200, 200, 200) is None)',
+      'ism330dl.ISM330DL(None)',
+      'try:',
+      '    ism330dl.ISM330DL(None, 0x6A)',
+      '    check("ISM330DL address", False)',
+      'except OSError:',
+      '    check("ISM330DL address", True)',
+      'expander = MCP23009E(None)',
+      'expander.setup(0, 1, 1, 1)',
+      'check("MCP23009E polarity", expander.get_level(0) == 0)',
+      'check("wsen_pads.exceptions", issubclass(WSENPADSDeviceNotFound, WSENPADSError))',
+      'buffer = framebuf.FrameBuffer(bytearray(8), 8, 8, framebuf.MONO_HLSB)',
+      'buffer.ellipse(3.5, 3.2, 2.0, 1.0, 1)',
+      'check("SSD1327.fill_rect", hasattr(ssd1327.SSD1327, "fill_rect"))',
+      'print("done")',
+      '',
+    ].join('\n'));
+    await until('library API checks', async () => {
+      const state = await evaluate(`({
+        error: (() => {
+          const element = document.querySelector("#error-message");
+          return element?.getClientRects().length ? element.innerText.trim() : "";
+        })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^done$/m.test(state.console) && state.console;
+    }, 30000).then(text => {
+      const failures = text.split('\n').filter(line => line.startsWith('FAIL '));
+      if (failures.length) throw new Error(failures.join(', '));
+    });
+  } catch (error) {
+    const failure = revision + '-api-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testMagnetometerSave(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // calibrate(save=True) stores the calibration in the config zone, and
+    // Steami.begin(release) selects that board.
+    await startProgram(browser, revision, [
+      'from steami import Chip, Magnetometer, Steami',
+      '',
+      'print("calibrating")',
+      'saved = Magnetometer().calibrate(2, save=True)',
+      'stored = Steami.config().get_magnetometer_calibration()',
+      'print("saved", saved, Steami.calibrated(Chip.LIS2MDL), stored is not None)',
+      `print("forced", Steami.begin("${revision === 'V1c' ? 'V1b' : 'V1c'}"))`,
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('calibration started', async () => /calibrating/.test(await consoleText()), 30000);
+    for (const value of [-60, 60]) {
+      await evaluate(`void ["x", "y", "z"].forEach(axis =>
+        $("#steami-magnetic-field-" + axis + "_slider").slider("value", ${value}))`);
+      await delay(300);
+    }
+    await until('calibration saved', async () => /saved True True True/.test(await consoleText()), 10000);
+    const forced = revision === 'V1c' ? 'V1b' : 'V1c';
+    await until('forced release', async () => (await consoleText()).includes('forced ' + forced));
+    const selected = await evaluate(`[Simulator.Mosaic.steamiRelease,
+      document.querySelector("#steami-simulator-release").value]`);
+    if (selected.some(value => value !== forced)) throw new Error('board not switched: ' + selected);
+  } catch (error) {
+    const failure = revision + '-magnetometre-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message + ' | console: ' + String(await evaluate(
+      'document.querySelector("#console").innerText').catch(() => '')).slice(-200);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -846,6 +993,16 @@ if (options.wiki) {
     results.push(isolationResult);
     await testRunIsolation(revision, isolationResult);
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
+    for (const [scenario, test] of [
+      ['API identique à micropython-steami-lib', testLibraryApi],
+      ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
+    ]) {
+      const apiResult = {scenario, revision, captures: []};
+      console.log(revision + ' · ' + scenario);
+      results.push(apiResult);
+      await test(revision, apiResult);
+      apiResult.status = apiResult.error ? 'erreur' : 'verifie';
+    }
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
