@@ -475,7 +475,8 @@ Simulator.Mosaic.specific = {
             value: 500
         });
         $('#vl53l1x_slider').slider({
-            min: steamiProximityPattern.test(Simulator.code) || /\bNEAR_MM\b/.test(Simulator.code) ? 1 : 150,
+            // 0 is "no target": the driver gives 0, steami.Distance -1.
+            min: 0,
             max: 2500,
             value: 500
         });

@@ -288,6 +288,21 @@ function getSpecificCompleterTrees() {
     ];
 
     // ----------------------------------------------------------------------
+    // vl53l1x
+    // ----------------------------------------------------------------------
+
+    tree.vl53l1x = [
+        ...cls("VL53L1X(i2c, address=VL53L1X_I2C_DEFAULT_ADDR)", "vl53l1x")
+    ];
+
+    typeTree.VL53L1X = [
+        fn("device_id()", "int"), fn("reset()", null), fn("power_off()", null), fn("power_on()", null),
+        fn("start_ranging()", null), fn("stop_ranging()", null), fn("data_ready()", "bool"),
+        // 0 when the measure is not valid; range_status() then tells why (0 = valid).
+        fn("distance_mm()", "int"), fn("range_status()", "int"), fn("read()", "int")
+    ];
+
+    // ----------------------------------------------------------------------
     // steami
     // ----------------------------------------------------------------------
 

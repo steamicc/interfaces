@@ -106,12 +106,16 @@ async function newBrowserTab() {
   return {request, evaluate, close};
 }
 
-const program = `from steami import Buttons, Distance, Screen
+const program = `import math
+from steami import Buttons, Distance, Proximity, Screen, Steami
 
 screen = Screen()
 screen.begin()
 distance = Distance()
+proximity = Proximity()
 buttons = Buttons()
+tof = Steami.vl53l1x()
+print("Statut initial :", tof.range_status())
 
 def show_distance():
     mm = distance.read()
@@ -120,6 +124,8 @@ def show_distance():
     screen.value(mm, unit="mm")
     screen.show()
     print("Distance mesurée :", mm, "mm")
+    raw = tof.distance_mm()
+    print("Pilote :", raw, tof.range_status(), math.isnan(distance.cm()), proximity.read(), proximity.is_near())
 
 show_distance()
 while True:
@@ -212,6 +218,9 @@ async function testDistance(revision, result) {
     await startProgram(browser, revision, program);
     const consoleText = () => evaluate('document.querySelector("#console").innerText');
     await until('initial distance of 500 mm', async () => /Distance mesurée\s*:\s*500 mm/.test(await consoleText()), 30000);
+    // micropython-steami-lib v0.63.11: range_status() is 255 before a measure, 0 for a valid one.
+    await until('driver reading of 500 mm', async () => /Pilote\s*:\s*500 0 False 0 False/.test(await consoleText()));
+    if (!/Statut initial\s*:\s*255/.test(await consoleText())) throw new Error('range_status() is not 255 before a measure');
 
     const image = () => evaluate(`
       (() => {
@@ -228,15 +237,16 @@ async function testDistance(revision, result) {
     await saveScreenshot(browser, before);
     result.captures.push(before);
 
-    await until('distance slider', () => evaluate(`
-      (() => {
-        const handle = document.querySelector("#vl53l1x_slider .ui-slider-handle");
-        if (!handle) return false;
-        handle.focus();
-        return true;
-      })()
-    `));
-    for (const [key, keyCode, expected] of [['Home', 36, 150], ['End', 35, 2500]]) {
+    async function slideTo(key, keyCode, expected) {
+      // Pressing A moves the focus to the board: give it back to the slider.
+      await until('distance slider', () => evaluate(`
+        (() => {
+          const handle = document.querySelector("#vl53l1x_slider .ui-slider-handle");
+          if (!handle) return false;
+          handle.focus();
+          return true;
+        })()
+      `));
       for (const type of ['keyDown', 'keyUp']) {
         await request('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: keyCode});
       }
@@ -244,24 +254,41 @@ async function testDistance(revision, result) {
         `document.querySelector("#vl53l1x_value").textContent.includes("${expected}")`,
       ));
     }
-    if (await image() !== initialImage || /Distance mesurée\s*:\s*2500 mm/.test(await consoleText())) {
-      throw new Error('The reading changed before pressing A');
+    async function pressA() {
+      const position = await until('board button A', () => evaluate(`
+        (() => {
+          const board = document.querySelector("#board-viewer");
+          const button = board?.contentDocument?.querySelector('[data-button="a"]');
+          if (!button) return null;
+          const outer = board.getBoundingClientRect();
+          const inner = button.getBoundingClientRect();
+          return {x: outer.left + inner.left + inner.width / 2, y: outer.top + inner.top + inner.height / 2};
+        })()
+      `));
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await request('Input.dispatchMouseEvent', {type, ...position, button: 'left', clickCount: 1});
+      }
     }
 
-    const position = await until('board button A', () => evaluate(`
-      (() => {
-        const board = document.querySelector("#board-viewer");
-        const button = board?.contentDocument?.querySelector('[data-button="a"]');
-        if (!button) return null;
-        const outer = board.getBoundingClientRect();
-        const inner = button.getBoundingClientRect();
-        return {x: outer.left + inner.left + inner.width / 2, y: outer.top + inner.top + inner.height / 2};
-      })()
-    `));
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await request('Input.dispatchMouseEvent', {type, ...position, button: 'left', clickCount: 1});
+    // 0 on the slider is "no target": the driver gives 0 with range status 2
+    // (signal failed), steami.Distance -1, cm() nan, Proximity 0.
+    await slideTo('Home', 36, 0);
+    if (await image() !== initialImage || /Distance mesurée\s*:\s*-1 mm/.test(await consoleText())) {
+      throw new Error('The reading changed before pressing A');
     }
+    await pressA();
+    await until('invalid reading after pressing A', async () => {
+      const text = await consoleText();
+      return /Distance mesurée\s*:\s*-1 mm/.test(text) && /Pilote\s*:\s*0 2 True 0 False/.test(text);
+    });
+
+    await slideTo('End', 35, 2500);
+    if (/Distance mesurée\s*:\s*2500 mm/.test(await consoleText())) {
+      throw new Error('The reading changed before pressing A');
+    }
+    await pressA();
     await until('new reading after pressing A', async () => /Distance mesurée\s*:\s*2500 mm/.test(await consoleText()));
+    await until('valid driver reading after pressing A', async () => /Pilote\s*:\s*2500 0 False 0 False/.test(await consoleText()));
     if (await image() === initialImage) throw new Error('The screen did not show the new reading');
     const after = revision + '-distance-apres-A.png';
     await saveScreenshot(browser, after);
@@ -1045,7 +1072,7 @@ await writeFile(join(reportDir, 'index.html'), `<!doctype html>
 <title>Tests du simulateur STeaMi</title>
 <style>body{font:16px system-ui;margin:2rem;color:#172125}details{margin-block:1rem}pre{white-space:pre-wrap}img{width:min(100%,640px);border:1px solid #ccd5da;margin:0 1rem 1rem 0}</style>
 <h1>Tests du simulateur STeaMi</h1>
-<p>${options.wiki ? 'Une sortie observée confirme une activité dans l’interface. Les mesures et interactions précises demandent des assertions dédiées.' : 'Le scénario lit 500 mm, vérifie les bornes du curseur de 150 à 2500 mm puis appuie sur A pour actualiser l’écran.'}</p>
+<p>${options.wiki ? 'Une sortie observée confirme une activité dans l’interface. Les mesures et interactions précises demandent des assertions dédiées.' : 'Le scénario lit 500 mm, place le curseur à 0 mm (aucune cible : mesure invalide) puis à 2500 mm et appuie chaque fois sur A pour actualiser l’écran.'}</p>
 <ul>${summary}</ul>
 ${sections}
 </html>`);
