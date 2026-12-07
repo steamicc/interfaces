@@ -195,11 +195,16 @@ const $builtinmodule = function () {
         }
         return view.indices[offset];
     }
-    const originalMemoryView = Sk.builtin.memoryview;
-    Sk.builtins.memoryview = new Sk.builtin.func(buffer => {
-        if (js(buffer.typecode || none) !== "h") return originalMemoryView(buffer);
+    const builtinMemoryView = Sk.builtin.memoryview;
+    Sk.builtins.memoryview = new Sk.builtin.func((...args) => {
+        if (args.length !== 1) throw new Sk.builtin.TypeError("memoryview() takes exactly one argument");
+        const [buffer] = args;
+        if (js(buffer.typecode || none) !== "h") return builtinMemoryView(buffer);
         return audioView(buffer, Array.from({length: js(Sk.builtin.len(buffer))}, (_, index) => index));
     });
+    Simulator.Mosaic.specific.restoreSteamiBuiltins = () => {
+        Sk.builtins.memoryview = builtinMemoryView;
+    };
     function readSignal(_, buffer, block) {
         if (js(buffer.typecode || none) !== "h" && !(buffer instanceof module._AudioBufferView)) {
             throw new Sk.builtin.TypeError("Expected an array('h')");
@@ -727,7 +732,7 @@ const $builtinmodule = function () {
             self.pressCounts = new Map();
             for (const name of buttons) {
                 let pressed = buttonPressed(name);
-                $(buttonSlider(name)).on("slidechange", (_, ui) => {
+                $(buttonSlider(name)).on("slidechange.steamiButtons", (_, ui) => {
                     const state = ui.value === 1;
                     if (state === pressed) return;
                     pressed = state;

@@ -526,6 +526,86 @@ async function testWiringView(revision, result) {
   }
 }
 
+async function testRunIsolation(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // A second run must start from a clean board: no callback, file, LED or
+    // builtin left over by the first one.
+    await startProgram(browser, revision, [
+      'import os',
+      'import time',
+      'from mcp23009e import MCP23009E',
+      'from steami import Buttons, Led, UsbFile',
+      '',
+      'print("files", len(os.listdir("/flash")))',
+      'mcp = MCP23009E(None)',
+      'mcp.interrupt_on_change(4, lambda level: print("callback", level))',
+      'buttons = Buttons()',
+      'buttons.is_pressed("RIGHT")',
+      'Led().on(Led.RED)',
+      'f = open("/flash/run.txt", "w")',
+      'f.write("x")',
+      'f.close()',
+      'UsbFile().write_line("run")',
+      'try:',
+      '    memoryview()',
+      'except TypeError:',
+      '    print("memoryview TypeError")',
+      'print("ready")',
+      'while True:',
+      '    time.sleep_ms(20)',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    const count = (text, pattern) => (text.match(new RegExp(pattern, 'g')) ?? []).length;
+    const ready = runs => until(`run ${runs} ready`, async () => {
+      const error = await evaluate(`(() => {
+        const element = document.querySelector("#error-message");
+        return element?.getClientRects().length ? element.innerText.trim() : "";
+      })()`);
+      if (error) throw new Error('simulator error: ' + error.slice(0, 200));
+      return count(await consoleText(), '\\bready\\b') === runs;
+    }, 30000);
+    await ready(1);
+    await evaluate('document.querySelector("#simulator_replay").click()');
+    await ready(2);
+    const text = await consoleText();
+    if (count(text, 'files 0') !== 2) throw new Error('/flash kept the files of the previous run');
+    if (count(text, 'memoryview TypeError') !== 2) throw new Error('memoryview() without argument');
+    const namespaces = () => evaluate(`
+      ($._data(document.getElementById("steami-right-button_slider"), "events")?.slidechange ?? [])
+        .map(handler => handler.namespace).filter(namespace => namespace.startsWith("steami"))
+    `);
+    const handlers = await namespaces();
+    if (handlers.filter(namespace => namespace === 'steamiExpander').length !== 1 ||
+        handlers.filter(namespace => namespace === 'steamiButtons').length !== 1) {
+      throw new Error('slider listeners of the previous run remain: ' + handlers.join(', '));
+    }
+    await evaluate('void $("#steami-right-button_slider").slider("value", 1)');
+    await until('expander callback', async () => count(await consoleText(), 'callback 0') >= 1);
+    await delay(300);
+    if (count(await consoleText(), 'callback 0') !== 1) throw new Error('a stopped program callback ran again');
+    await evaluate('Simulator.stop()');
+    const leftovers = await evaluate(`({
+      files: Object.keys(Simulator.fileStorage ?? {}),
+      usbFile: Simulator.Mosaic.steamiUsbFile !== undefined,
+      leds: document.getElementById("board-viewer").contentDocument.querySelectorAll(".is-lit").length,
+      memoryview: Sk.builtins.memoryview === Sk.builtin.memoryview,
+    })`);
+    const remaining = await namespaces();
+    if (leftovers.files.length || leftovers.usbFile || leftovers.leds || !leftovers.memoryview || remaining.length) {
+      throw new Error('state left after stop: ' + JSON.stringify({...leftovers, remaining}));
+    }
+  } catch (error) {
+    const failure = revision + '-isolation-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -761,6 +841,11 @@ if (options.wiki) {
     results.push(wiringResult);
     await testWiringView(revision, wiringResult);
     wiringResult.status = wiringResult.error ? 'erreur' : 'verifie';
+    const isolationResult = {scenario: 'Aucun état conservé d’une exécution à la suivante', revision, captures: []};
+    console.log(revision + ' · ' + isolationResult.scenario);
+    results.push(isolationResult);
+    await testRunIsolation(revision, isolationResult);
+    isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
