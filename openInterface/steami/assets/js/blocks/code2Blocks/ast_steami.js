@@ -612,6 +612,20 @@ function cleanupSteamiBoilerplate(p2b) {
 		: STEAMI_EXPORT_NAMES.has(name) && !remainingClasses.has(name) && !otherReferences(bound));
 	const timeNameUnused = ({ name, bound }) => TIME_EXPORT_NAMES.has(name) && !otherReferences(bound);
 
+	// The instances the blocks create (`steami_screen = Screen()`...): an alias to
+	// one the blocks do not create would raise NameError (steamicc/interfaces#99).
+	let generatedCode = null;
+	const blocksCreate = (instance) => {
+		if (generatedCode === null) {
+			try {
+				generatedCode = Blockly.Python.workspaceToCode(ws);
+			} catch (e) {
+				generatedCode = '';
+			}
+		}
+		return new RegExp(`^${escapeRegExp(instance)} = `, 'm').test(generatedCode);
+	};
+
 	const toRemove = [];
 	const toRewrite = new Map();
 	const remainingClasses = new Set();
@@ -627,7 +641,8 @@ function cleanupSteamiBoilerplate(p2b) {
 		} else if (!otherReferences(varName)) {
 			toRemove.push(block);
 		} else if (STEAMI_BLOCK_INSTANCE_CLASSES.has(clsName) && zeroArgInitRe.test(code)
-			&& (block.getSurroundParent()?.type ?? 'on_start') === 'on_start') {
+			&& (block.getSurroundParent()?.type ?? 'on_start') === 'on_start'
+			&& blocksCreate(`steami_${clsName.toLowerCase()}`)) {
 			// Blocks use the instance (`steami_screen`, `steami_temperature`...) and
 			// raw code the program's variable: the variable names the instance of the
 			// blocks, so there is one screen or sensor, begun once (steamicc/interfaces#73).
@@ -1124,7 +1139,9 @@ STEAMI_BOARD_METHODS.begin = function (type, identifier, values, mutations, stat
 
 // Suppress standalone `sensor.begin()` / `screen.begin()` calls.
 // Returning `{ type: '' }` is truthy (so addNestedFieldExpression accepts it)
-// and dropped by getBlockType, then removed by cleanupSteamiBoilerplate.
+// and dropped by getBlockType, then removed by cleanupSteamiBoilerplate when
+// blocks use the instance. begin() makes no block: it does not mark the instance
+// used, or a handle whose other calls stay raw lost its init (steamicc/interfaces#99).
 wrapPrototype('begin', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	if (isSteamiBoard(identifier)) {
 		if (lostArguments(statementsNode)) return rawCall(`${identifier}.begin`, statementsNode);
@@ -1132,7 +1149,6 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 	}
 	const info = steamiClassInfo(identifier);
 	if (info && isStatementContext(parent)) {
-		markInstanceUsed(identifier);
 		return { type: '' };
 	}
 	return null;
