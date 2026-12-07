@@ -4,7 +4,9 @@ from steami import Accelerometer, Gyroscope, Temperature
 
 
 class ISM330DL:
-    def __init__(self, i2c, address=0x6A):
+    def __init__(self, i2c, address=0x6B):
+        if address != 0x6B:
+            raise OSError("ISM330DL not detected at address 0x%02X" % address)
         self._accelerometer = Accelerometer()
         self._gyroscope = Gyroscope()
         self._temperature = Temperature()

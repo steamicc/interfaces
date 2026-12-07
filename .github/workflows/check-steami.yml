@@ -9,6 +9,7 @@ on:
       - "openInterface/wb55/**"
       - "public/content/lang/**"
       - ".github/scripts/check-steami.py"
+      - ".github/scripts/check-steami-autocomplete.py"
       - ".github/scripts/extract-steami-blocks.sh"
       - ".github/scripts/py2vitta.py"
       - ".github/scripts/test_py2vitta_normalize.py"
@@ -44,9 +45,13 @@ jobs:
         working-directory: interfaces
         run: python3 .github/scripts/check-steami.py
 
-      - name: Test firmware selection, WebUSB and upload with mocks
+      - name: Test firmware selection, WebUSB, connection flows and REPL upload with mocks
         working-directory: interfaces
-        run: node --test openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.test.js
+        run: |
+          node --test \
+            openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.test.js \
+            openInterface/steami/assets/js/serial/SteamiInterfaceConnection.test.js \
+            openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.test.js
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,3 +120,7 @@ jobs:
           name: steami-simulator-e2e
           path: ${{ runner.temp }}/steami-e2e-report
           if-no-files-found: ignore
+
+      - name: Check the autocompletion tree against the library API
+        working-directory: interfaces
+        run: python3 .github/scripts/check-steami-autocomplete.py ../validator

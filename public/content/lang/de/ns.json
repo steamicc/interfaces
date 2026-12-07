@@ -8167,40 +8167,40 @@
       }
     },
     "steamiFirmware": {
-      "title": "STeaMi MicroPython Firmware",
-      "warning": "Warning: installing the firmware erases all files stored on the board. Back them up before continuing.",
-      "duration": "Installation takes less than a minute: do not unplug the board or close this page.",
-      "noWebUsb": "WebUSB is not available in this browser (use Chrome or Edge). You can download the firmware below and drag it onto the STEAMI drive.",
-      "progress": "Installing MicroPython firmware {{version}}...",
+      "title": "STeaMi-MicroPython-Firmware",
+      "warning": "Achtung: Bei der Installation der Firmware werden alle auf der Platine gespeicherten Dateien gelöscht. Sichern Sie sie, bevor Sie fortfahren.",
+      "duration": "Die Installation dauert weniger als eine Minute: Trennen Sie die Platine nicht und schließen Sie diese Seite nicht.",
+      "noWebUsb": "WebUSB ist in diesem Browser nicht verfügbar (verwenden Sie Chrome oder Edge). Sie können die Firmware unten herunterladen und auf das Laufwerk STEAMI ziehen.",
+      "progress": "MicroPython-Firmware {{version}} wird installiert...",
       "messages": {
-        "absent": "MicroPython does not appear to be installed on this STeaMi board. Install MicroPython {{version}} to upload your program?",
-        "outdated": "A newer MicroPython firmware ({{version}}) is available for this STeaMi board.",
-        "outdatedWithVersion": "This STeaMi board runs MicroPython {{currentVersion}}, while {{version}} is recommended.",
-        "manual": "Install or reinstall MicroPython firmware {{version}} on the STeaMi board via USB."
+        "absent": "Auf dieser STeaMi-Platine scheint MicroPython nicht installiert zu sein. MicroPython {{version}} installieren, um Ihr Programm hochzuladen?",
+        "outdated": "Für diese STeaMi-Platine ist eine neuere MicroPython-Firmware ({{version}}) verfügbar.",
+        "outdatedWithVersion": "Auf dieser STeaMi-Platine läuft MicroPython {{currentVersion}}, empfohlen wird {{version}}.",
+        "manual": "MicroPython-Firmware {{version}} per USB auf der STeaMi-Platine installieren oder neu installieren."
       },
       "buttons": {
-        "install": "Install MicroPython",
-        "installVersion": "Install MicroPython {{version}}",
-        "download": "Download firmware",
-        "later": "Later",
-        "cancel": "Cancel"
+        "install": "MicroPython installieren",
+        "installVersion": "MicroPython {{version}} installieren",
+        "download": "Firmware herunterladen",
+        "later": "Später",
+        "cancel": "Abbrechen"
       },
       "console": {
-        "flashing": "Installing MicroPython {{version}} via WebUSB (do not unplug the board)...",
-        "flashSuccess": "MicroPython {{version}} installed successfully! Waiting for the board to restart...",
-        "postFlashNoReply": "MicroPython did not respond after installation: press the Reset button on the STeaMi and try again.",
-        "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again.",
-        "uploadFsError": "The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again."
+        "flashing": "MicroPython {{version}} wird über WebUSB installiert (Platine nicht trennen)...",
+        "flashSuccess": "MicroPython {{version}} wurde erfolgreich installiert! Warten auf den Neustart der Platine...",
+        "postFlashNoReply": "MicroPython antwortet nach der Installation nicht: Drücken Sie die Reset-Taste der STeaMi und versuchen Sie es erneut.",
+        "boardBusy": "Die STeaMi-Platine antwortet nicht: Möglicherweise wird sie von einem anderen Werkzeug oder einem laufenden Programm belegt. Drücken Sie Reset und versuchen Sie es erneut.",
+        "uploadFsError": "Das Programm kann nicht in den Ordner /flash der STeaMi-Platine geschrieben werden ({{error}}). Drücken Sie Reset und versuchen Sie es erneut."
       },
       "errors": {
-        "noDevice": "No STeaMi board selected.",
-        "accessDenied": "USB access denied by the system (on Linux, check the STeaMi udev rule) or the board is already in use by another tab.",
-        "claimed": "The STeaMi board is already used by another tab or program. Close it and try again.",
-        "disconnected": "The STeaMi board was disconnected during installation. Reconnect it and try again.",
-        "webusbUnavailable": "WebUSB is not available in this browser. Download the firmware manually and copy it to the STEAMI drive.",
-        "fetchFailed": "Could not download the MicroPython firmware file. Check your Internet connection.",
+        "noDevice": "Keine STeaMi-Platine ausgewählt.",
+        "accessDenied": "USB-Zugriff vom System verweigert (unter Linux die udev-Regel der STeaMi prüfen) oder die Platine wird bereits in einem anderen Tab verwendet.",
+        "claimed": "Die STeaMi-Platine wird bereits von einem anderen Tab oder Programm verwendet. Schließen Sie es und versuchen Sie es erneut.",
+        "disconnected": "Die STeaMi-Platine wurde während der Installation getrennt. Schließen Sie sie wieder an und versuchen Sie es erneut.",
+        "webusbUnavailable": "WebUSB ist in diesem Browser nicht verfügbar. Laden Sie die Firmware manuell herunter und kopieren Sie sie auf das Laufwerk STEAMI.",
+        "fetchFailed": "Die MicroPython-Firmware-Datei konnte nicht heruntergeladen werden. Überprüfen Sie Ihre Internetverbindung.",
         "notSteami": "Das ausgewählte USB-Gerät ist keine STeaMi-Platine. Wählen Sie in der Liste das Gerät mit dem Namen „STeaMi“ (micro:bit verwendet dieselbe USB-Kennung).",
-        "generic": "Failed to install the MicroPython firmware. Press Reset (or unplug and replug the board) and try again."
+        "generic": "Die Installation der MicroPython-Firmware ist fehlgeschlagen. Drücken Sie Reset (oder trennen Sie die Platine und schließen Sie sie wieder an) und versuchen Sie es erneut."
       }
     }
   },

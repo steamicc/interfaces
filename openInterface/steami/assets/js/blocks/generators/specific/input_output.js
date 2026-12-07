@@ -123,14 +123,19 @@ Blockly.Python.io_steami_status = function (block) {
     return [`Status.${STEAMI_STATUSES.has(status) ? status : "OK"}`, Blockly.Python.ORDER_ATOMIC];
 };
 
-Blockly.Python.io_steami_boardClaim = function (block) {
+// With CHIP left empty, the default chip needs its import too.
+function steamiClaimedChip(block) {
     steamiImport("Steami");
-    const chip = steamiValue(block, "CHIP", "Chip.BME280");
-    return `Steami.claim(${chip})` + NEWLINE;
+    const chip = Blockly.Python.valueToCode(block, "CHIP", Blockly.Python.ORDER_NONE);
+    if (chip) return chip;
+    steamiImport("Chip");
+    return "Chip.BME280";
+}
+
+Blockly.Python.io_steami_boardClaim = function (block) {
+    return `Steami.claim(${steamiClaimedChip(block)})` + NEWLINE;
 };
 
 Blockly.Python.io_steami_boardClaimStatus = function (block) {
-    steamiImport("Steami");
-    const chip = steamiValue(block, "CHIP", "Chip.BME280");
-    return [`Steami.claim(${chip})`, Blockly.Python.ORDER_ATOMIC];
+    return [`Steami.claim(${steamiClaimedChip(block)})`, Blockly.Python.ORDER_ATOMIC];
 };

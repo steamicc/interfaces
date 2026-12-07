@@ -5,6 +5,7 @@ const $builtinmodule = function () {
     const js = Sk.ffi.remapToJs;
     const none = Sk.builtin.none.none$;
     const white = py([255, 255, 255]);
+    const light = py([187, 187, 187]);
     const black = py([0, 0, 0]);
     const buttons = ["A", "B", "MENU", "UP", "DOWN", "LEFT", "RIGHT"];
 
@@ -35,7 +36,8 @@ const $builtinmodule = function () {
     const boardDrivers = {
         ism330dl: chips.ISM330DL, lis2mdl: chips.LIS2MDL, bme280: chips.BME280,
         wsen_hids: chips.WSEN_HIDS, wsen_pads: chips.WSEN_PADS, vl53l1x: chips.VL53L1X,
-        bq27441: chips.BQ27441, mcp23009e: chips.MCP23009E, apds9960: chips.APDS9960
+        bq27441: chips.BQ27441, mcp23009e: chips.MCP23009E, apds9960: chips.APDS9960,
+        daplink_bridge: chips.DAPLINK
     };
     const temperatureDrivers = ["ism330dl", "lis2mdl", "bme280", "wsen_hids", "wsen_pads"];
     const routes = new WeakMap();
@@ -98,7 +100,6 @@ const $builtinmodule = function () {
             self.tempOffset = Number(js(offset));
             return none;
         });
-        define(members, "offset", ["self"], self => new Sk.builtin.float_(self.tempOffset || 0));
         define(members, "read", ["self"], self =>
             new Sk.builtin.float_(readSlider("hts221-temp", 20) + (self.tempOffset || 0)));
     });
@@ -195,11 +196,16 @@ const $builtinmodule = function () {
         }
         return view.indices[offset];
     }
-    const originalMemoryView = Sk.builtin.memoryview;
-    Sk.builtins.memoryview = new Sk.builtin.func(buffer => {
-        if (js(buffer.typecode || none) !== "h") return originalMemoryView(buffer);
+    const builtinMemoryView = Sk.builtin.memoryview;
+    Sk.builtins.memoryview = new Sk.builtin.func((...args) => {
+        if (args.length !== 1) throw new Sk.builtin.TypeError("memoryview() takes exactly one argument");
+        const [buffer] = args;
+        if (js(buffer.typecode || none) !== "h") return builtinMemoryView(buffer);
         return audioView(buffer, Array.from({length: js(Sk.builtin.len(buffer))}, (_, index) => index));
     });
+    Simulator.Mosaic.specific.restoreSteamiBuiltins = () => {
+        Sk.builtins.memoryview = builtinMemoryView;
+    };
     function readSignal(_, buffer, block) {
         if (js(buffer.typecode || none) !== "h" && !(buffer instanceof module._AudioBufferView)) {
             throw new Sk.builtin.TypeError("Expected an array('h')");
@@ -217,6 +223,15 @@ const $builtinmodule = function () {
         return count && js(block) ? Simulator.sleep_ms(1000 * count / microphoneRate, count) : py(count);
     }
 
+    // IMP34DT05 driver settings: the Microphone handle of the library has no such methods.
+    define(module, "_microphone_available", [], () => py(availableSamples()));
+    define(module, "_microphone_overruns", [], () => py(0));
+    define(module, "_set_microphone_level_offset", ["offset"], offset => {
+        microphoneLevelOffset = js(offset);
+        return none;
+    });
+    define(module, "_microphone_level_offset", [], () => py(microphoneLevelOffset));
+
     classFor("Microphone", (members) => {
         defineHandle(members, chips.IMP34DT05);
         define(members, "set_window", ["self", "ms"], (_, ms) => {
@@ -225,13 +240,6 @@ const $builtinmodule = function () {
             return none;
         });
         define(members, "window", ["self"], () => py(microphoneWindow));
-        define(members, "available", ["self"], () => py(availableSamples()));
-        define(members, "overruns", ["self"], () => py(0));
-        define(members, "set_level_offset", ["self", "offset"], (_, offset) => {
-            microphoneLevelOffset = js(offset);
-            return none;
-        });
-        define(members, "level_offset", ["self"], () => py(microphoneLevelOffset));
         define(members, "set_offset", ["self", "db"], (self, db) => {
             self.offsetDb = Number(js(db));
             return none;
@@ -333,8 +341,22 @@ const $builtinmodule = function () {
                     setTimeout(sample, Math.min(20, remaining));
                     return;
                 }
-                // The simulated axes need no correction and there is no config flash.
-                resolve(py(!js(save) && high.every((value, index) => value - low[index] >= minimumSpan)));
+                // The simulated axes need no correction: the calibration only goes to the config zone.
+                if (!high.every((value, index) => value - low[index] >= minimumSpan)) {
+                    resolve(py(false));
+                } else if (!js(save)) {
+                    resolve(py(true));
+                } else {
+                    const lsb = value => new Sk.builtin.float_(value / 0.15);
+                    resolve(Sk.misceval.asyncToPromise(() => Sk.misceval.chain(
+                        boardConfigCall("_save_magnetometer_calibration", [
+                            ...low.map((value, index) => lsb((value + high[index]) / 2)),
+                            ...low.map((value, index) => lsb((high[index] - value) / 2))
+                        ]), saved => {
+                            if (js(saved)) calibratedChips.add(chips.LIS2MDL);
+                            return saved;
+                        })));
+                }
             };
             sample();
         }));
@@ -447,6 +469,8 @@ const $builtinmodule = function () {
     classFor("Release", (members) => {
         for (const name of ["V1a", "V1b", "V1c"]) members[name.toUpperCase()] = py(name);
         members.UNKNOWN = py("");
+        // Probing cannot tell V1a from V1b.
+        members.V1AB = py("V1a/V1b");
     });
     for (const [name, constants] of Object.entries({
         Chip: chips, Status: status,
@@ -468,11 +492,39 @@ const $builtinmodule = function () {
         return Sk.misceval.chain(Sk.importModule("steami_config", false, true), config =>
             Sk.misceval.callsimOrSuspendArray(config.$d[name], args));
     }
+    const forceableReleases = ["V1a", "V1b", "V1c"];
+    const sharedMicrophone = () =>
+        Sk.misceval.chain(Sk.importModule("im34dt05", false, true), driver =>
+            Sk.misceval.callsimOrSuspendArray(driver.$d._shared_microphone, []));
     classFor("_Board", (members) => {
-        define(members, "begin", ["self", "release"], () => py(release()), [none]);
-        define(members, "imp34dt05", ["self"], () =>
-            Sk.misceval.chain(Sk.importModule("im34dt05", false, true), driver =>
-                Sk.misceval.callsimOrSuspendArray(driver.$d._shared_microphone, [])));
+        define(members, "begin", ["self", "release"], (_, value) => {
+            const forced = value === none ? "" : js(value);
+            if (forced === "") return py(release());
+            if (!forceableReleases.includes(forced)) {
+                throw new Sk.builtin.ValueError("release must be V1a, V1b or V1c");
+            }
+            // The program names its board: the simulated board becomes that release.
+            if (forced !== release()) {
+                Simulator.Mosaic.updateSteamiRelease(forced);
+                const selector = document.getElementById("steami-simulator-release");
+                if (selector) selector.value = forced;
+            }
+            return py(release());
+        }, [none]);
+        define(members, "imp34dt05", ["self"], () => {
+            claimedChips.add(chips.IMP34DT05);
+            return sharedMicrophone();
+        });
+        define(members, "daplink_flash", ["self"], () => {
+            claimedChips.add(chips.DAPLINK);
+            return boardConfigCall("_board_daplink_flash");
+        });
+        define(members, "display", ["self"], () => {
+            claimedChips.add(screenChip());
+            return boardConfigCall("_board_display", [py(release() === "V1c")]);
+        });
+        // The simulated release is chosen, never read from the config zone.
+        define(members, "revision", ["self"], () => none);
         define(members, "config", ["self"], () => boardConfigCall("_board_config"));
         define(members, "i2c", ["self"], () => boardConfigCall("_board_i2c"));
         for (const [driver, chip] of Object.entries(boardDrivers)) {
@@ -496,6 +548,13 @@ const $builtinmodule = function () {
         define(members, "calibrate", ["self", "chip"], (_, chip) => {
             const name = js(chip);
             if (calibratedChips.has(name)) return py(true);
+            if (name === chips.IMP34DT05) {
+                claimedChips.add(name);
+                return Sk.misceval.chain(boardConfigCall("_apply_microphone_calibration"), result => {
+                    if (js(result)) calibratedChips.add(name);
+                    return result;
+                });
+            }
             const driver = temperatureDrivers.find(driver => boardDrivers[driver] === name);
             if (!driver || chipStatus(name) !== status.OK) return py(false);
             claimedChips.add(name);
@@ -519,10 +578,11 @@ const $builtinmodule = function () {
                 && (release() !== "V1c" || !opticalFunctions.has(name.toLowerCase())));
         });
         define(members, "end", ["self"], () => {
+            // The offset outlives the board only when it came from a stored calibration.
+            if (calibratedChips.has(chips.IMP34DT05)) microphoneLevelOffset = 0;
             claimedChips.clear();
             calibratedChips.clear();
-            microphoneLevelOffset = 0;
-            return none;
+            return Sk.misceval.chain(boardConfigCall("_forget_board_drivers"), () => none);
         });
     });
     module.Steami = Sk.misceval.callsimArray(module._Board, []);
@@ -727,7 +787,7 @@ const $builtinmodule = function () {
             self.pressCounts = new Map();
             for (const name of buttons) {
                 let pressed = buttonPressed(name);
-                $(buttonSlider(name)).on("slidechange", (_, ui) => {
+                $(buttonSlider(name)).on("slidechange.steamiButtons", (_, ui) => {
                     const state = ui.value === 1;
                     if (state === pressed) return;
                     pressed = state;
@@ -1168,7 +1228,7 @@ const $builtinmodule = function () {
             return none;
         }, [py(0), py(100), py([187, 187, 187])]);
 
-        define(members, "menu", ["self", "items", "selected"], (_, items, selected) => {
+        define(members, "menu", ["self", "items", "selected", "color"], (_, items, selected, ink) => {
             const labels = js(items);
             const active = js(selected);
             const visible = Math.min(labels.length, panelSize() === 240 ? 5 : 6);
@@ -1183,33 +1243,33 @@ const $builtinmodule = function () {
                     ctx.fillRect(pixels(17), y - pixels(2), pixels(94), pixels(13));
                 }
                 text((isSelected ? "> " : "  ") + labels[index], pixels(21), y,
-                    isSelected ? "#fff" : "#aaa", "left", pixels(9), pixels(86));
+                    isSelected ? color(ink) : "#aaa", "left", pixels(9), pixels(86));
             }
             return none;
-        }, [py(0)]);
+        }, [py(0), white]);
 
-        define(members, "compass", ["self", "heading"], (_, heading) => {
+        define(members, "compass", ["self", "heading", "color"], (_, heading, ink) => {
             const value = js(heading);
             const hasHeading = Number.isFinite(value);
             drawDial(pixels(52), 24, hasHeading ? -Math.round(value % 360) : 0,
                 [["N", 0], ["E", 90], ["S", 180], ["W", 270]],
-                hasHeading ? [[0, 0.62, 3, "#fff"], [180, 0.40, 2, "#888"]] : []);
+                hasHeading ? [[0, 0.62, 3, color(ink)], [180, 0.40, 2, "#888"]] : []);
             return none;
-        });
+        }, [light]);
 
-        define(members, "watch", ["self", "hours", "minutes", "seconds"], (_, hours, minutes, seconds) => {
+        define(members, "watch", ["self", "hours", "minutes", "seconds", "color"], (_, hours, minutes, seconds, ink) => {
             const h = js(hours);
             const m = js(minutes);
             const s = js(seconds);
             drawDial(pixels(56), 12, 0, [["12", 0], ["3", 90], ["6", 180], ["9", 270]], [
-                [30 * (h % 12 + m / 60), 0.5, 4, "#fff"],
-                [6 * (m + s / 60), 0.75, 3, "#fff"],
+                [30 * (h % 12 + m / 60), 0.5, 4, color(ink)],
+                [6 * (m + s / 60), 0.75, 3, color(ink)],
                 [6 * s, 0.85, 1, "#aaa"]
             ]);
             return none;
-        }, [py(0)]);
+        }, [py(0), light]);
 
-        define(members, "face", ["self", "expression", "compact"], (_, expression, compact) => {
+        define(members, "face", ["self", "expression", "compact", "color"], (_, expression, compact, ink) => {
             const face = js(expression);
             const bitmap = typeof face === "string" ? expressions[face] : face;
             if (!Array.isArray(bitmap)) return none;
@@ -1217,14 +1277,14 @@ const $builtinmodule = function () {
             const x = screenCenter() - 4 * size;
             const y = x - (js(compact) ? Math.floor(size / 2) : 0);
             const ctx = context();
-            ctx.fillStyle = "#fff";
+            ctx.fillStyle = color(ink);
             for (const [row, bits] of bitmap.entries()) {
                 for (let col = 0; col < 8; col++) {
                     if (bits & (0x80 >> col)) ctx.fillRect(x + col * size, y + row * size, size, size);
                 }
             }
             return none;
-        }, [py(false)]);
+        }, [py(false), light]);
     });
     return module;
 };

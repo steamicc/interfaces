@@ -118,6 +118,10 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/steami.js': Simulator.PATH_LIB + 'steami/steami.js',
     'src/lib/steami_screen/__init__.py': Simulator.PATH_LIB + 'steami/steami_screen/__init__.py',
     'src/lib/steami_screen/const.py': Simulator.PATH_LIB + 'steami/steami_screen/const.py',
+    'src/lib/steami_screen/colors.py': Simulator.PATH_LIB + 'steami/steami_screen/colors.py',
+    'src/lib/steami_screen/device.py': Simulator.PATH_LIB + 'steami/steami_screen/device.py',
+    'src/lib/steami_screen/gc9a01.py': Simulator.PATH_LIB + 'steami/steami_screen/gc9a01.py',
+    'src/lib/steami_screen/ssd1327.py': Simulator.PATH_LIB + 'steami/steami_screen/ssd1327.py',
     'src/lib/ssd1327.js': Simulator.PATH_LIB + 'steami/ssd1327.js',
     'src/lib/daplink_bridge/__init__.py': Simulator.PATH_LIB + 'steami/daplink_bridge/__init__.py',
     'src/lib/daplink_bridge/const.py': Simulator.PATH_LIB + 'steami/daplink_bridge/const.py',
@@ -128,6 +132,7 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/wsen_hids.py': Simulator.PATH_LIB + 'steami/wsen_hids.py',
     'src/lib/wsen_pads/__init__.py': Simulator.PATH_LIB + 'steami/wsen_pads/__init__.py',
     'src/lib/wsen_pads/const.py': Simulator.PATH_LIB + 'steami/wsen_pads/const.py',
+    'src/lib/wsen_pads/exceptions.py': Simulator.PATH_LIB + 'steami/wsen_pads/exceptions.py',
     'src/lib/lis2mdl/__init__.py': Simulator.PATH_LIB + 'steami/lis2mdl/__init__.py',
     'src/lib/lis2mdl/device.py': Simulator.PATH_LIB + 'steami/lis2mdl/device.py',
     'src/lib/vl53l1x.js': Simulator.PATH_LIB + 'steami/vl53l1x.js',
@@ -439,6 +444,16 @@ Simulator.Mosaic.specific = {
         Simulator.Mosaic.pendingSteamiGesture = "NONE";
         this.stopSteamiTone?.();
         this.stopSteamiGpio?.();
+        this.restoreSteamiBuiltins?.();
+        // The sliders outlive the run: callbacks of a stopped program must not fire in the next one.
+        $(".ui-slider").off(".steamiExpander .steamiButtons");
+        // Each run starts from an empty /flash and DAPLink file, as after flashing the board.
+        Simulator.fileStorage = {};
+        delete Simulator.Mosaic.steamiUsbFile;
+        const board = document.getElementById("board-viewer")?.contentDocument;
+        for (const led of board?.querySelectorAll("[data-led].is-lit") || []) {
+            led.classList.remove("is-lit");
+        }
     },
 
     createSliders: function () {

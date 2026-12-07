@@ -32,6 +32,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Wait for the DevTools endpoint: the command would otherwise race Chrome's startup.
+for _ in $(seq 1 120); do
+  if python3 -c "import urllib.request, sys; urllib.request.urlopen(sys.argv[1], timeout=1)" \
+    "http://127.0.0.1:$debug_port/json/version" 2>/dev/null; then
+    break
+  fi
+  if ! kill -0 "$chrome_pid" 2>/dev/null; then
+    echo "Chrome exited before DevTools was ready" >&2
+    break
+  fi
+  sleep 0.5
+done
+
 export STEAMI_URL="http://127.0.0.1:$http_port/steami/"
 export CHROME_DEVTOOLS_URL="http://127.0.0.1:$debug_port"
 "$@"

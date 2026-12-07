@@ -134,7 +134,8 @@ var $builtinmodule = function () {
                     if (editor !== undefined && editor.ble_uart._tx_buffer && editor.ble_uart._tx_buffer.length != 0) {
                         const dataArray = editor.ble_uart._tx_buffer;
                         self._rx_buffer = dataArray.map(function (data) {
-                            return data.content;
+                            const content = data.content;
+                            return content && Array.isArray(content.bytes) ? Uint8Array.from(content.bytes) : content;
                         });
                         multiEditor[INTERFACE_NAME][editor.id].dateUpdated = Math.floor(new Date() / 1000);
                         multiEditor[INTERFACE_NAME][editor.id].ble_uart = {
@@ -201,7 +202,9 @@ var $builtinmodule = function () {
                         InterfaceMonitor.writeConsole("BLE Error: no service");
                     }
                 };
-                sendBluetoothData(data.v);
+                const isBytes = data.v instanceof Uint8Array;
+                // JSON turns a Uint8Array into an object of indexes: store bytes as a list of numbers
+                sendBluetoothData(isBytes ? { 'bytes': Array.from(data.v) } : data.v);
                 const date = new Date();
                 let s;
                 if (date.getSeconds() < 10) {
@@ -210,7 +213,8 @@ var $builtinmodule = function () {
                     s = date.getSeconds();
                 }
                 const strClock = date.getHours() + ":" + date.getMinutes() + ":" + s;
-                InterfaceMonitor.writeConsole(strClock + " - Donnée envoyée par le module BLE : '" + data.v + "'\n")
+                const shown = isBytes ? Sk.misceval.objectRepr(data) : "'" + data.v + "'";
+                InterfaceMonitor.writeConsole(strClock + " - Donnée envoyée par le module BLE : " + shown + "\n")
                 // TO DO
                 for (conn_handle in self._connections) {
                     //self._ble.gatts_notify.func_code(ble, conn_handle, self._tx_handle, data);

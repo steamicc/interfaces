@@ -653,12 +653,9 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineCallExpressionBlockType(node, parent = null) {
-		// Argument filtering below cannot represent unpacking in timing calls.
-		if (INTERFACE_NAME === 'steami'
-			&& /^(?:u?time\.)?(?:ticks_ms|ticks_diff|sleep(?:_ms|_us)?)$/.test(node.children[0]?.text)
-			&& node.children.find(child => child.type === 'argument_list')?.children
-				.some(child => child.type === 'list_splat' || child.type === 'dictionary_splat')) {
-			return this.untranslatableExpression(node);
+		for (const interceptor of utils.callInterceptors) {
+			const block = interceptor(node, parent, this);
+			if (block) return block;
 		}
 		let identifier = '';
 		let statementsNode;
@@ -893,9 +890,9 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 */
 	determineAttributeBlockType(node, parent = null) {
-		if (INTERFACE_NAME === 'steami' && utils.prototypeBlocks.steami_attribute) {
-			const steamiAttribute = utils.prototypeBlocks.steami_attribute(node);
-			if (steamiAttribute) return steamiAttribute;
+		for (const interceptor of utils.attributeInterceptors) {
+			const block = interceptor(node, parent, this);
+			if (block) return block;
 		}
 		if (utils.prototypeBlocks[node.text]) {
 			return utils.prototypeBlocks[node.text](node, null, null, null, null, null, parent);
@@ -928,16 +925,25 @@ export default class Python2Blocks {
 	}
 
 	/**
+	 * Operands of a binary operation, out of their parentheses
+	 * @param {object} node - The binary operation node
+	 * @returns {object[]} - [left, right]
+	 * */
+	binaryOperands(node) {
+		const checkType = ['integer', 'identifier', 'subscript_expression', 'binary_operator', 'float', 'call', 'attribute', ...utils.binaryOperandTypes];
+		return [node.children[0], node.children[2]].map((operand) => (operand.type === 'parenthesized_expression' ? utils.checkForNested('parenthesized_expression', checkType, operand) : operand));
+	}
+
+	/**
 	 * Serialize Binary expression block type
 	 * @description Binary expression can generate multiple blocks and may need interceptors to avoid simple math_arithmetic blocks (ex: string concatenation, array length, M_PI and constants, etc)
 	 * @param {object} node - The node to serialize
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineBinaryExpressionBlockType(node) {
-		// A comparison block is binary. Keep chained comparisons as Python so
-		// each middle operand is evaluated once and later operands short-circuit.
-		if (INTERFACE_NAME === 'steami' && node.type === 'comparison_operator' && node.children.length > 3) {
-			return this.untranslatableExpression({ ...node, text: `(${node.text})` });
+		for (const interceptor of utils.binaryExpressionInterceptors) {
+			const block = interceptor(node, this);
+			if (block) return block;
 		}
 
 		const operatorType = {
@@ -958,9 +964,8 @@ export default class Python2Blocks {
 		};
 
 		const operatorText = node.children[1].text;
-		// integer quotient: a dedicated STeaMi block (the other interfaces have none)
-		const operator = operatorType[operatorText] || (INTERFACE_NAME === 'steami' && operatorText === '//' ? 'FLOOR_DIVIDE' : undefined);
-		// operators without block (ex: in, is, <<): kept as code
+		const operator = operatorType[operatorText];
+		// operators without block (ex: //, in, is, <<): kept as code
 		if (!operator) return this.untranslatableExpression(node);
 		if (operator === 'ADD') {
 			let stringNodes = utils.checkForStringLiteralOnly(node);
@@ -968,27 +973,7 @@ export default class Python2Blocks {
 				return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, stringNodes, null);
 			}
 		}
-		const checkType = ['integer', 'identifier', 'subscript_expression', 'binary_operator', 'float', 'call', 'attribute'];
-		if (INTERFACE_NAME === 'steami') checkType.push('comparison_operator', 'boolean_operator');
-		let left = node.children[0];
-		if (left.type === 'parenthesized_expression') {
-			left = utils.checkForNested('parenthesized_expression', checkType, node.children[0]);
-		}
-		let right = node.children[2];
-		if (right.type === 'parenthesized_expression') {
-			right = utils.checkForNested('parenthesized_expression', checkType, node.children[2]);
-		}
-
-		if (operator === 'FLOOR_DIVIDE') {
-			return {
-				type: 'math_steami_intDivide',
-				fields: {},
-				values: { A: null, B: null },
-				mutations: null,
-				statementsNode: { A: left, B: right },
-				statement: null,
-			};
-		}
+		const [left, right] = this.binaryOperands(node);
 
 		const comparisonOperators = ['EQ', 'NEQ', 'GT', 'LT', 'GTE', 'LTE', 'AND', 'OR'];
 		const interceptorResult = utils.checkBinaryInterceptor(left, operator, right);
@@ -1633,9 +1618,9 @@ export default class Python2Blocks {
 				statement: null,
 			};
 		}
-		if (INTERFACE_NAME === 'steami' && utils.prototypeBlocks.steami_assignment) {
-			const steamiAssignment = utils.prototypeBlocks.steami_assignment(node, this);
-			if (steamiAssignment) return steamiAssignment;
+		for (const interceptor of utils.assignmentInterceptors) {
+			const block = interceptor(node, this);
+			if (block) return block;
 		}
 		// attribute assignment ("self.x = 1"): kept as code
 		if (!left || node.children[0]?.type === 'attribute' || node.children[0]?.type === 'tuple_pattern') {
@@ -2886,6 +2871,8 @@ export default class Python2Blocks {
 				...whiles,
 			];
 		};
+		// top-level statements of the program, in their order (interfaces analysing the whole program)
+		this._moduleChildren = [...astJson.children];
 		this.xml = utils.newNode('xml', { xmlns: 'https://developers.google.com/blockly/xml' }, null, null);
 		if (!Blockly.Blocks['on_start']) {
 			// Interface without start block (Python): script whose statements follow each other at the top level,
@@ -2900,9 +2887,6 @@ export default class Python2Blocks {
 			this.serializeMultipleNodes(statements, { type: 'statement', parent: script });
 			if (script.firstElementChild) this.xml.append(script.firstElementChild);
 		} else {
-			if (INTERFACE_NAME === 'steami') {
-				this._steamiModuleChildren = [...astJson.children];
-			}
 			reworkAst(astJson);
 			this.debug && console.log('final ast', astJson);
 			astJson.children.forEach((node) => {
@@ -2974,7 +2958,7 @@ export default class Python2Blocks {
 		this.interface_specific = { ...utils.SPECIFIC_INIT };
 		this.interface_specific_end = {};
 		this.droppedStatements = [];
-		this._steamiModuleChildren = null;
+		this._moduleChildren = null;
 	}
 
 	/**

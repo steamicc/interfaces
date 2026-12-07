@@ -10,7 +10,7 @@ Hello world</field></block></value><next><block type="display_steami_value" id="
 
 Projet généré par Vittascience.
 Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau
-sur l'interface http://vittascience.com/steami
+sur l'interface https://vittascience.com/steami
 
 """
 

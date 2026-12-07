@@ -280,12 +280,13 @@ async function testScreenImport(revision, result) {
   const {evaluate} = browser;
   try {
     // The lib documents `from steami_screen import Screen`: the simulated
-    // package must re-export it, not only the color constants.
+    // package must re-export it, not only the color constants. As in the
+    // lib, it draws through a display adapter (here the board's).
     await startProgram(browser, revision, [
+      'from steami import Steami',
       'from steami_screen import Screen',
       '',
-      's = Screen()',
-      's.begin()',
+      's = Screen(Steami.display())',
       's.clear(1)',
       's.show()',
       '',
@@ -340,6 +341,104 @@ async function testBleImport(revision, result) {
   }
 }
 
+async function testFileErrors(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // Python 3 makes IOError an alias of OSError: both must catch a missing
+    // file. Binary files take bytes only and refuse use after close().
+    await startProgram(browser, revision, [
+      'try:',
+      '    open("absent.txt")',
+      'except IOError:',
+      '    print("ioerror ok")',
+      'try:',
+      '    open("absent.txt")',
+      'except OSError:',
+      '    print("oserror ok")',
+      'f = open("data.bin", "wb")',
+      'try:',
+      '    f.write("abc")',
+      'except TypeError:',
+      '    print("str refused")',
+      'f.write(b"ab\\ncd")',
+      'f.close()',
+      'try:',
+      '    f.write(b"x")',
+      'except ValueError:',
+      '    print("closed refused")',
+      'f = open("data.bin", "rb")',
+      'assert f.readline() == b"ab\\n"',
+      'assert f.read(-1) == b"cd"',
+      'f.seek(0)',
+      'assert f.read(None) == b"ab\\ncd"',
+      'f.close()',
+      'print("files ok")',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('file errors and binary I/O', async () => {
+      const text = await consoleText();
+      if (/Traceback|Error:/.test(text)) throw new Error('file test failed: ' + text.slice(0, 300));
+      return text.includes('files ok');
+    }, 30000);
+    const text = await consoleText();
+    for (const marker of ['ioerror ok', 'oserror ok', 'str refused', 'closed refused']) {
+      if (!text.includes(marker)) throw new Error('missing "' + marker + '": ' + text.slice(0, 300));
+    }
+  } catch (error) {
+    const failure = revision + '-fichiers-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+    result.error = error.message + ' | console: ' + String(text).slice(0, 300);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testBleBytes(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // Bytes written to the BLE UART go through localStorage: they must come
+    // back as the same bytes, not as the text of a JSON-serialized Uint8Array.
+    await startProgram(browser, revision, [
+      'import bluetooth',
+      'from stm32_ble_uart import UART_BLE',
+      '',
+      'uart = UART_BLE(bluetooth.BLE())',
+      'uart.write(b"abc")',
+      'uart.write("d\u00e9")',
+      'if uart.any():',
+      '    print("ble read", uart.read(), uart.read())',
+      '',
+    ].join('\n'));
+    // The STeaMi page does not register itself in the multi-editor storage
+    // the BLE UART goes through: register it, then run the program again.
+    await evaluate(`
+      (() => {
+        const multiEditor = JSON.parse(localStorage.getItem("multiEditor") || "{}");
+        multiEditor[INTERFACE_NAME] = {[VittaInterface.id]: {}};
+        localStorage.setItem("multiEditor", JSON.stringify(multiEditor));
+        document.querySelector("#console").innerHTML = "";
+        document.querySelector("#simulator_replay").click();
+      })()
+    `);
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('UART_BLE reads back the bytes it wrote', async () => {
+      const text = await consoleText();
+      return text.includes("ble read b'abc' b'd\\xc3\\xa9'") && text.includes("BLE : b'abc'");
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-ble-octets-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+    result.error = error.message + ' | console: ' + String(text).slice(0, 300);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testGroveI2c(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -378,6 +477,277 @@ async function testGroveI2c(revision, result) {
     const failure = revision + '-grove-echec.png';
     await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
     result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testWiringView(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    await startProgram(browser, revision, 'print("wiring")\n');
+    await evaluate(`
+      window.steamiE2EErrors = [];
+      window.addEventListener("error", event => window.steamiE2EErrors.push(event.message));
+      switchWiringMode();
+    `);
+    const view = () => evaluate(`
+      (() => {
+        const canvas = WiringSimulator.canvas;
+        const {zoom, x, y} = WiringSimulator.view;
+        return {wiring: Simulator.isInWiringMode, width: canvas.width, outer: canvas.offsetWidth,
+          available: canvas.closest("#simulator-wires").clientWidth,
+          finite: [zoom, x, y, WiringSimulator.getScale()].every(Number.isFinite), errors: window.steamiE2EErrors};
+      })()
+    `);
+    const shown = await until('wiring view sized to the panel', async () => {
+      const state = await view();
+      return state.wiring && state.available > 0 && state.outer <= state.available && state;
+    });
+    const capture = revision + '-cablage.png';
+    await saveScreenshot(browser, capture);
+    result.captures.push(capture);
+    // A hidden panel measures 0 px: the canvas must keep its size and the view stay finite.
+    await evaluate('WiringSimulator.zoom(1); document.querySelector(".ide-simulator").style.display = "none"');
+    await delay(500);
+    const hidden = await view();
+    await evaluate('document.querySelector(".ide-simulator").style.display = ""');
+    await delay(500);
+    const restored = await view();
+    if (hidden.width !== shown.width || !hidden.finite || !restored.finite || restored.errors.length) {
+      throw new Error('Wiring view broken: ' + JSON.stringify({shown, hidden, restored}));
+    }
+  } catch (error) {
+    const failure = revision + '-cablage-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testRunIsolation(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // A second run must start from a clean board: no callback, file, LED or
+    // builtin left over by the first one.
+    await startProgram(browser, revision, [
+      'import os',
+      'import time',
+      'from mcp23009e import MCP23009E',
+      'from steami import Buttons, Led, UsbFile',
+      '',
+      'print("files", len(os.listdir("/flash")))',
+      'mcp = MCP23009E(None)',
+      'mcp.interrupt_on_change(4, lambda level: print("callback", level))',
+      'buttons = Buttons()',
+      'buttons.is_pressed("RIGHT")',
+      'Led().on(Led.RED)',
+      'f = open("/flash/run.txt", "w")',
+      'f.write("x")',
+      'f.close()',
+      'UsbFile().write_line("run")',
+      'try:',
+      '    memoryview()',
+      'except TypeError:',
+      '    print("memoryview TypeError")',
+      'print("ready")',
+      'while True:',
+      '    time.sleep_ms(20)',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    const count = (text, pattern) => (text.match(new RegExp(pattern, 'g')) ?? []).length;
+    const ready = runs => until(`run ${runs} ready`, async () => {
+      const error = await evaluate(`(() => {
+        const element = document.querySelector("#error-message");
+        return element?.getClientRects().length ? element.innerText.trim() : "";
+      })()`);
+      if (error) throw new Error('simulator error: ' + error.slice(0, 200));
+      return count(await consoleText(), '\\bready\\b') === runs;
+    }, 30000);
+    await ready(1);
+    await evaluate('document.querySelector("#simulator_replay").click()');
+    await ready(2);
+    const text = await consoleText();
+    if (count(text, 'files 0') !== 2) throw new Error('/flash kept the files of the previous run');
+    if (count(text, 'memoryview TypeError') !== 2) throw new Error('memoryview() without argument');
+    const namespaces = () => evaluate(`
+      ($._data(document.getElementById("steami-right-button_slider"), "events")?.slidechange ?? [])
+        .map(handler => handler.namespace).filter(namespace => namespace.startsWith("steami"))
+    `);
+    const handlers = await namespaces();
+    if (handlers.filter(namespace => namespace === 'steamiExpander').length !== 1 ||
+        handlers.filter(namespace => namespace === 'steamiButtons').length !== 1) {
+      throw new Error('slider listeners of the previous run remain: ' + handlers.join(', '));
+    }
+    await evaluate('void $("#steami-right-button_slider").slider("value", 1)');
+    await until('expander callback', async () => count(await consoleText(), 'callback 0') >= 1);
+    await delay(300);
+    if (count(await consoleText(), 'callback 0') !== 1) throw new Error('a stopped program callback ran again');
+    await evaluate('Simulator.stop()');
+    const leftovers = await evaluate(`({
+      files: Object.keys(Simulator.fileStorage ?? {}),
+      usbFile: Simulator.Mosaic.steamiUsbFile !== undefined,
+      leds: document.getElementById("board-viewer").contentDocument.querySelectorAll(".is-lit").length,
+      memoryview: Sk.builtins.memoryview === Sk.builtin.memoryview,
+    })`);
+    const remaining = await namespaces();
+    if (leftovers.files.length || leftovers.usbFile || leftovers.leds || !leftovers.memoryview || remaining.length) {
+      throw new Error('state left after stop: ' + JSON.stringify({...leftovers, remaining}));
+    }
+  } catch (error) {
+    const failure = revision + '-isolation-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testLibraryApi(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // Signatures and behaviours of micropython-steami-lib: a program that
+    // runs in the simulator must run the same on the board.
+    const v1c = revision === 'V1c';
+    await startProgram(browser, revision, [
+      'import framebuf',
+      'import im34dt05',
+      'import ism330dl',
+      'import ssd1327',
+      'import steami_config',
+      'from mcp23009e import MCP23009E',
+      'from steami import Chip, Microphone, Release, Screen, Steami, Temperature',
+      'from steami_config import SteamiConfig',
+      'from steami_screen import FACES, GC9A01Display, LIGHT, SSD1327Display',
+      'from steami_screen import Screen as WidgetScreen',
+      'from steami_screen import rgb_to_gray4, rgb_to_rgb8, rgb_to_rgb565',
+      'from wsen_pads.exceptions import WSENPADSDeviceNotFound, WSENPADSError',
+      '',
+      'def check(name, ok):',
+      '    print(("ok " if ok else "FAIL ") + name)',
+      '',
+      's = Screen()',
+      'red = (255, 0, 0)',
+      's.menu(["a", "b"], 0, color=red)',
+      's.compass(10, color=red)',
+      's.watch(1, 2, 3, color=red)',
+      's.face("happy", False, color=red)',
+      'display = Steami.display()',
+      `check("display adapter", isinstance(display, ${v1c ? 'GC9A01Display' : 'SSD1327Display'}))`,
+      'widgets = WidgetScreen(display)',
+      'widgets.title("x")',
+      `check("steami_screen size", widgets.width == ${v1c ? 240 : 128} and widgets.k == ${v1c ? 2 : 1})`,
+      'try:',
+      '    WidgetScreen()',
+      '    check("steami_screen needs a display", False)',
+      'except TypeError:',
+      '    check("steami_screen needs a display", True)',
+      'check("FACES", FACES["happy"][1] == 0x24)',
+      'check("rgb_to_*", rgb_to_gray4(LIGHT) == 11 and rgb_to_rgb8(3) == (51, 51, 51)',
+      '      and rgb_to_rgb565((255, 255, 255)) == 0xFFFF)',
+      'check("Release.V1AB", Release.V1AB == "V1a/V1b")',
+      'check("revision", Steami.revision() is None)',
+      'check("daplink_bridge", Steami.daplink_bridge() is Steami.daplink_bridge())',
+      'check("daplink_flash", Steami.daplink_flash() is Steami.daplink_flash())',
+      'try:',
+      '    Steami.begin("V2")',
+      '    check("begin validates", False)',
+      'except ValueError:',
+      '    check("begin validates", True)',
+      'check("shared microphone", Steami.imp34dt05() is im34dt05._shared_microphone())',
+      'config = Steami.config()',
+      'config.set_microphone_calibration(offset=3.0)',
+      'config.save()',
+      'check("calibrate microphone", Steami.calibrate(Chip.IMP34DT05)',
+      '      and Steami.imp34dt05().level_offset() == 3.0)',
+      'Steami.ism330dl()',
+      'Steami.end()',
+      'check("end forgets drivers", not steami_config._drivers)',
+      'check("end resets offset", im34dt05._shared_microphone().level_offset() == 0)',
+      'for name in ("available", "overruns", "set_level_offset", "level_offset"):',
+      '    check("Microphone." + name, not hasattr(Microphone(), name))',
+      'check("Temperature.offset", not hasattr(Temperature(), "offset"))',
+      'axis = SteamiConfig.unturned_magnetometer_axis',
+      'check("unturned axis", axis(50, 200, 200) == "X" and axis(200, float("nan"), 200) == "Y"',
+      '      and axis(200, 200, 200) is None)',
+      'ism330dl.ISM330DL(None)',
+      'try:',
+      '    ism330dl.ISM330DL(None, 0x6A)',
+      '    check("ISM330DL address", False)',
+      'except OSError:',
+      '    check("ISM330DL address", True)',
+      'expander = MCP23009E(None)',
+      'expander.setup(0, 1, 1, 1)',
+      'check("MCP23009E polarity", expander.get_level(0) == 0)',
+      'check("wsen_pads.exceptions", issubclass(WSENPADSDeviceNotFound, WSENPADSError))',
+      'buffer = framebuf.FrameBuffer(bytearray(8), 8, 8, framebuf.MONO_HLSB)',
+      'buffer.ellipse(3.5, 3.2, 2.0, 1.0, 1)',
+      'check("SSD1327.fill_rect", hasattr(ssd1327.SSD1327, "fill_rect"))',
+      'print("done")',
+      '',
+    ].join('\n'));
+    await until('library API checks', async () => {
+      const state = await evaluate(`({
+        error: (() => {
+          const element = document.querySelector("#error-message");
+          return element?.getClientRects().length ? element.innerText.trim() : "";
+        })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^done$/m.test(state.console) && state.console;
+    }, 30000).then(text => {
+      const failures = text.split('\n').filter(line => line.startsWith('FAIL '));
+      if (failures.length) throw new Error(failures.join(', '));
+    });
+  } catch (error) {
+    const failure = revision + '-api-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testMagnetometerSave(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // calibrate(save=True) stores the calibration in the config zone, and
+    // Steami.begin(release) selects that board.
+    await startProgram(browser, revision, [
+      'from steami import Chip, Magnetometer, Steami',
+      '',
+      'print("calibrating")',
+      'saved = Magnetometer().calibrate(2, save=True)',
+      'stored = Steami.config().get_magnetometer_calibration()',
+      'print("saved", saved, Steami.calibrated(Chip.LIS2MDL), stored is not None)',
+      `print("forced", Steami.begin("${revision === 'V1c' ? 'V1b' : 'V1c'}"))`,
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('calibration started', async () => /calibrating/.test(await consoleText()), 30000);
+    for (const value of [-60, 60]) {
+      await evaluate(`void ["x", "y", "z"].forEach(axis =>
+        $("#steami-magnetic-field-" + axis + "_slider").slider("value", ${value}))`);
+      await delay(300);
+    }
+    await until('calibration saved', async () => /saved True True True/.test(await consoleText()), 10000);
+    const forced = revision === 'V1c' ? 'V1b' : 'V1c';
+    await until('forced release', async () => (await consoleText()).includes('forced ' + forced));
+    const selected = await evaluate(`[Simulator.Mosaic.steamiRelease,
+      document.querySelector("#steami-simulator-release").value]`);
+    if (selected.some(value => value !== forced)) throw new Error('board not switched: ' + selected);
+  } catch (error) {
+    const failure = revision + '-magnetometre-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message + ' | console: ' + String(await evaluate(
+      'document.querySelector("#console").innerText').catch(() => '')).slice(-200);
   } finally {
     await browser.close();
   }
@@ -598,11 +968,41 @@ if (options.wiki) {
     results.push(bleResult);
     await testBleImport(revision, bleResult);
     bleResult.status = bleResult.error ? 'erreur' : 'verifie';
+    const bleBytesResult = {scenario: 'Octets écrits puis relus par stm32_ble_uart.UART_BLE', revision, captures: []};
+    console.log(revision + ' · ' + bleBytesResult.scenario);
+    results.push(bleBytesResult);
+    await testBleBytes(revision, bleBytesResult);
+    bleBytesResult.status = bleBytesResult.error ? 'erreur' : 'verifie';
+    const fileResult = {scenario: 'Erreurs de fichier et fichiers binaires', revision, captures: []};
+    console.log(revision + ' · ' + fileResult.scenario);
+    results.push(fileResult);
+    await testFileErrors(revision, fileResult);
+    fileResult.status = fileResult.error ? 'erreur' : 'verifie';
     const groveResult = {scenario: 'Capteur Grove BMP280 sur le bus I2CEXT', revision, captures: []};
     console.log(revision + ' · ' + groveResult.scenario);
     results.push(groveResult);
     await testGroveI2c(revision, groveResult);
     groveResult.status = groveResult.error ? 'erreur' : 'verifie';
+    const wiringResult = {scenario: 'Vue câblage dans un panneau visible puis masqué', revision, captures: []};
+    console.log(revision + ' · ' + wiringResult.scenario);
+    results.push(wiringResult);
+    await testWiringView(revision, wiringResult);
+    wiringResult.status = wiringResult.error ? 'erreur' : 'verifie';
+    const isolationResult = {scenario: 'Aucun état conservé d’une exécution à la suivante', revision, captures: []};
+    console.log(revision + ' · ' + isolationResult.scenario);
+    results.push(isolationResult);
+    await testRunIsolation(revision, isolationResult);
+    isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
+    for (const [scenario, test] of [
+      ['API identique à micropython-steami-lib', testLibraryApi],
+      ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
+    ]) {
+      const apiResult = {scenario, revision, captures: []};
+      console.log(revision + ' · ' + scenario);
+      results.push(apiResult);
+      await test(revision, apiResult);
+      apiResult.status = apiResult.error ? 'erreur' : 'verifie';
+    }
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');

@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import socket
+import string
 import subprocess
 import sys
 import tempfile
@@ -91,38 +92,124 @@ SCREEN_DRAW_METHODS = {
     "arc",
 }
 
-FORMAT_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 # printf-style placeholders supported by the `"..." % args` rewrite: %s, %d,
 # %i, %.Nf (and the literal %%). Anything else (flags, width, %x...) aborts the
 # rewrite so the expression is left as written.
 PERCENT_PLACEHOLDER_RE = re.compile(r"(?:\.(\d+)(f)|([sdi]))")
+
+# Format specs the string rewrites can express with blocks: `[0][width][.precision][d|f|s]`.
+# Anything else (hex, alignment, sign, grouping, nested `{...}`) is left as written.
+FORMAT_SPEC_RE = re.compile(r"^(?P<zero>0)?(?P<width>[1-9]\d*)?(?:\.(?P<prec>\d+))?(?P<type>[dfs])$")
+
+# Helpers inserted after the imports when a rewrite needs them. Their locals
+# have distinctive names: Blockly variables are workspace-wide, so a local
+# named like a program variable would become the same Blockly variable.
+HELPER_SOURCES = {
+    "repeat_text": (
+        "def repeat_text(ch, count):\n"
+        "    repeat_text_result = ''\n"
+        "    for repeat_text_index in range(count):\n"
+        "        repeat_text_result = repeat_text_result + ch\n"
+        "    return repeat_text_result\n"
+    ),
+    "count_in_list": (
+        "def count_in_list(items, value):\n"
+        "    count_in_list_total = 0\n"
+        "    for count_in_list_item in items:\n"
+        "        if count_in_list_item == value:\n"
+        "            count_in_list_total = count_in_list_total + 1\n"
+        "    return count_in_list_total\n"
+    ),
+    # `{:Nd}` / `{:N.Pf}`: right-align a value on `width` characters. str()
+    # is applied inside: Blockly drops it around a procedure argument.
+    "pad_left": (
+        "def pad_left(value, width):\n"
+        "    pad_left_text = str(value)\n"
+        "    while len(pad_left_text) < width:\n"
+        "        pad_left_text = ' ' + str(pad_left_text)\n"
+        "    return pad_left_text\n"
+    ),
+    # `{:0Nd}`: zeros go between the sign and the digits, like str.format.
+    "zero_pad": (
+        "def zero_pad(number, width):\n"
+        "    zero_pad_value = int(number)\n"
+        "    zero_pad_sign = ''\n"
+        "    if zero_pad_value < 0:\n"
+        "        zero_pad_sign = '-'\n"
+        "        zero_pad_value = 0 - zero_pad_value\n"
+        "    zero_pad_digits = str(zero_pad_value)\n"
+        "    while len(zero_pad_sign) + len(zero_pad_digits) < width:\n"
+        "        zero_pad_digits = '0' + str(zero_pad_digits)\n"
+        "    return str(zero_pad_sign) + str(zero_pad_digits)\n"
+    ),
+}
 
 
 def _is_str_const(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
-def _format_expr(expr: ast.AST, spec: str) -> ast.AST:
-    """Convert a formatted value (e.g. `{x:.1f}` or `{x}`) into Blockly-friendly Python."""
-    m = re.match(r"^\.?(\d+)?f$", spec.strip())
-    if m:
-        digits = int(m.group(1)) if m.group(1) is not None else 0
+def _call(name: str, *args: ast.expr) -> ast.Call:
+    return ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=list(args), keywords=[])
+
+
+def _parse_format_spec(spec: str) -> tuple[str, int, int | None, bool] | None:
+    """`(type, width, precision, zero)` for a spec blocks can express, else None.
+
+    `""` is plain `str()`. `s` takes no width or precision (strings are
+    left-aligned), `d` no precision, and only `d` can be zero-padded.
+    """
+    if spec == "":
+        return ("", 0, None, False)
+    m = FORMAT_SPEC_RE.match(spec)
+    if m is None:
+        return None
+    kind = m.group("type")
+    width = int(m.group("width") or 0)
+    prec = int(m.group("prec")) if m.group("prec") is not None else None
+    zero = bool(m.group("zero")) and width > 0
+    if kind == "s" and (width or prec is not None or m.group("zero")):
+        return None
+    if kind == "d" and prec is not None:
+        return None
+    if kind == "f" and zero:
+        return None
+    return (kind, width, prec, zero)
+
+
+def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | None:
+    """Blockly-friendly Python for a formatted value (`{x:.1f}`, `{x:02d}`, `{x}`).
+
+    Returns None for a spec blocks cannot express: the caller then keeps the
+    original expression. Helpers the result calls are added to `helpers`;
+    their result is wrapped in str() like any other concatenation operand
+    (code2Blocks only builds a text join from literals and str(...)).
+    """
+    parsed = _parse_format_spec(spec)
+    if parsed is None:
+        return None
+    kind, width, prec, zero = parsed
+    if kind == "d" and zero:
+        helpers.add("zero_pad")
+        return _call("str", _call("zero_pad", expr, ast.Constant(value=width)))
+    if kind == "d":
+        value: ast.expr = _call("int", expr)
+    elif kind == "f":
+        # Approximation kept from the original rewrite: round() drops the
+        # trailing zeros that `.Nf` would print.
+        digits = 6 if prec is None else prec
         if digits == 0:
-            rounded: ast.AST = ast.Call(
-                func=ast.Name(id="round", ctx=ast.Load()),
-                args=[expr],
-                keywords=[],
-            )
+            value = _call("round", expr)
         else:
-            rounded = ast.Call(
-                func=ast.Name(id="round", ctx=ast.Load()),
-                args=[expr, ast.Constant(value=digits)],
-                keywords=[],
-            )
-        return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[rounded], keywords=[])
-    if _is_str_const(expr):
+            value = _call("round", expr, ast.Constant(value=digits))
+    elif _is_str_const(expr):
         return expr
-    return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[expr], keywords=[])
+    else:
+        value = expr
+    if width:
+        helpers.add("pad_left")
+        return _call("str", _call("pad_left", value, ast.Constant(value=width)))
+    return _call("str", value)
 
 
 def _concat_parts(parts: list[ast.AST]) -> ast.AST:
@@ -335,6 +422,94 @@ def _collect_indexable_vars(tree: ast.AST) -> set[str]:
     return seq_like - other
 
 
+# Builtins that treat a list argument exactly like a tuple argument.
+SEQUENCE_FUNCS = {"len", "min", "max", "sum", "sorted", "list", "any", "all", "enumerate", "zip"}
+
+
+def _is_sequence_use(node: ast.expr, parents: dict[ast.AST, ast.AST]) -> bool:
+    """True when `node` is only iterated, indexed, measured or searched.
+
+    In these positions a list behaves exactly like a tuple, so a tuple literal
+    there can become a list (the only sequence blocks know).
+    """
+    parent = parents.get(node)
+    if isinstance(parent, ast.Subscript):
+        return parent.value is node and not isinstance(parent.slice, ast.Slice)
+    if isinstance(parent, (ast.For, ast.comprehension)):
+        return parent.iter is node
+    if isinstance(parent, ast.Compare):
+        return any(
+            comp is node and isinstance(op, (ast.In, ast.NotIn))
+            for op, comp in zip(parent.ops, parent.comparators)
+        )
+    if isinstance(parent, ast.Call):
+        return (
+            isinstance(parent.func, ast.Name)
+            and parent.func.id in SEQUENCE_FUNCS
+            and any(arg is node for arg in parent.args)
+        )
+    if isinstance(parent, ast.Attribute) and parent.attr in ("index", "count"):
+        return isinstance(parents.get(parent), ast.Call) and parents[parent].func is parent
+    return False
+
+
+def _collect_sequence_tuple_vars(tree: ast.AST) -> set[str]:
+    """Names only ever assigned tuple literals and only used as sequences.
+
+    These tables (`NAMES = ("A", "B")`) can become lists. A tuple compared
+    with `==`, used as a dict key, passed to an unknown function, returned...
+    keeps its type: a list would change what the program does.
+    """
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    tuple_assigned: set[str] = set()
+    other: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and isinstance(node.value, ast.Tuple):
+                    tuple_assigned.add(target.id)
+                else:
+                    other.update(_iter_target_names(target))
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.For, ast.comprehension)):
+            other.update(_iter_target_names(node.target))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            other.update(_iter_target_names(node.optional_vars))
+        elif isinstance(node, (ast.ExceptHandler, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.name:
+                other.add(node.name)
+        elif isinstance(node, ast.arg):
+            other.add(node.arg)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                other.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            other.update(node.names)
+    candidates = tuple_assigned - other
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and node.id in candidates
+            and not _is_sequence_use(node, parents)
+        ):
+            candidates.discard(node.id)
+    return candidates
+
+
+def _root_name(target: ast.AST) -> str | None:
+    """`a` for `a`, `a.b`, `a[i]`, `a.b[i].c`."""
+    while isinstance(target, (ast.Attribute, ast.Subscript)):
+        target = target.value
+    return target.id if isinstance(target, ast.Name) else None
+
+
+def _has_side_effects(node: ast.AST) -> bool:
+    return any(
+        isinstance(sub, (ast.Call, ast.Await, ast.Yield, ast.YieldFrom, ast.NamedExpr))
+        for sub in ast.walk(node)
+    )
+
+
 def _is_name_bound(tree: ast.AST, name: str) -> bool:
     """True when `name` is bound, imported, or defined anywhere in `tree`."""
     for node in ast.walk(tree):
@@ -522,18 +697,31 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.consumed_consts: set[str] = set()
         self.uses_utime = False
         self.uses_math = False
-        self.uses_repeat_text = False
-        self.uses_count_in_list = False
+        # Names of the HELPER_SOURCES functions the rewrites call.
+        self.helpers: set[str] = set()
         self.list_vars: set[str] = set()
+        self.sequence_tuple_vars: set[str] = set()
         self.indexable_vars: set[str] = set()
         self._zip_shadowed = False
         self.description = ""
         self._module_names: set[str] = set()
+        self._all_names: set[str] = set()
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
         self._module_names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        self._all_names = set(self._module_names)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.arg):
+                self._all_names.add(n.arg)
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                self._all_names.add(n.name)
+            elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                self._all_names.update((a.asname or a.name).split(".")[0] for a in n.names)
+            elif isinstance(n, (ast.Global, ast.Nonlocal)):
+                self._all_names.update(n.names)
         self.list_vars = _collect_list_vars(tree)
+        self.sequence_tuple_vars = _collect_sequence_tuple_vars(tree)
         self.indexable_vars = _collect_indexable_vars(tree)
         self._zip_shadowed = _is_name_bound(tree, "zip")
 
@@ -670,26 +858,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="math", asname=None)]))
         if self.uses_utime and not has_utime_import:
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="utime", asname=None)]))
-        helpers = []
-        if self.uses_repeat_text:
-            helpers.append(
-                "def repeat_text(ch, count):\n"
-                "    out = ''\n"
-                "    for i in range(count):\n"
-                "        out = out + ch\n"
-                "    return out\n"
-            )
-        if self.uses_count_in_list:
-            # Distinctive local names: Blockly procedures declare the
-            # workspace variables they use as `global`.
-            helpers.append(
-                "def count_in_list(items, value):\n"
-                "    count_in_list_total = 0\n"
-                "    for count_in_list_item in items:\n"
-                "        if count_in_list_item == value:\n"
-                "            count_in_list_total = count_in_list_total + 1\n"
-                "    return count_in_list_total\n"
-            )
+        helpers = [source for name, source in HELPER_SOURCES.items() if name in self.helpers]
         insert_at = 0
         while insert_at < len(cleaned_body) and isinstance(
             cleaned_body[insert_at], (ast.Import, ast.ImportFrom)
@@ -814,12 +983,71 @@ class SteamiNormalizer(ast.NodeTransformer):
             and isinstance(node.targets[0], ast.Tuple)
             and isinstance(node.value, (ast.Tuple, ast.List))
             and len(node.targets[0].elts) == len(node.value.elts)
+            and not any(isinstance(e, ast.Starred) for e in node.targets[0].elts + node.value.elts)
         ):
-            out: list[ast.stmt] = []
-            for tgt, val in zip(node.targets[0].elts, node.value.elts):
-                out.append(ast.Assign(targets=[tgt], value=self.visit(val)))
-            return out
+            return self._split_tuple_assign(node.targets[0].elts, node.value.elts)
+        # `NAMES = ("A", "B")` only iterated/indexed -> list (blocks have no tuple)
+        if (
+            len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in self.sequence_tuple_vars
+            and isinstance(node.value, ast.Tuple)
+        ):
+            node.value = self._tuple_to_list(node.value)
         return self.generic_visit(node)
+
+    def _split_tuple_assign(self, targets: list[ast.expr], values: list[ast.expr]) -> list[ast.stmt]:
+        """`t0, t1 = v0, v1` -> `t0 = v0; t1 = v1`, with temporaries when needed.
+
+        Python evaluates every value before assigning: a value that reads a
+        name assigned by an earlier target (`a, b = b, a`) is saved first.
+        """
+        conflicts: list[int] = []
+        touched: set[str] = set()
+        for index, (target, value) in enumerate(zip(targets, values)):
+            reads = {n.id for n in ast.walk(value) if isinstance(n, ast.Name)}
+            if reads & touched:
+                conflicts.append(index)
+            for sub in ast.walk(target):
+                root = _root_name(sub)
+                if root is not None:
+                    touched.add(root)
+        if not conflicts:
+            return [ast.Assign(targets=[t], value=self.visit(v)) for t, v in zip(targets, values)]
+        # Side-effect-free values can be read early in any order: only the
+        # conflicting ones get a temporary. Otherwise all of them, in order.
+        saved = conflicts if not any(_has_side_effects(v) for v in values) else range(len(values))
+        out: list[ast.stmt] = []
+        temps: dict[int, str] = {}
+        for index in saved:
+            root = _root_name(targets[index])
+            temps[index] = self._fresh_name(f"new_{root}" if root else "new_value")
+            out.append(
+                ast.Assign(targets=[ast.Name(id=temps[index], ctx=ast.Store())], value=self.visit(values[index]))
+            )
+        for index, (target, value) in enumerate(zip(targets, values)):
+            if index in temps:
+                value = ast.Name(id=temps[index], ctx=ast.Load())
+            else:
+                value = self.visit(value)
+            out.append(ast.Assign(targets=[target], value=value))
+        return out
+
+    def _fresh_name(self, base: str) -> str:
+        """A name no identifier of the module uses (Blockly ignores case)."""
+        used = {n.lower() for n in self._all_names | self._module_names}
+        name, suffix = base, 2
+        while name.lower() in used:
+            name = f"{base}{suffix}"
+            suffix += 1
+        self._module_names.add(name)
+        self._all_names.add(name)
+        return name
+
+    @staticmethod
+    def _tuple_to_list(node: ast.Tuple) -> ast.List:
+        """Same elements as a list literal (visited later with the parent)."""
+        return ast.copy_location(ast.List(elts=node.elts, ctx=ast.Load()), node)
 
     def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
         # Drop diagnostic `Steami.print_info()` call
@@ -848,6 +1076,10 @@ class SteamiNormalizer(ast.NodeTransformer):
         return self.generic_visit(node)
 
     def visit_Compare(self, node: ast.Compare) -> ast.AST:
+        node.comparators = [
+            self._tuple_to_list(comp) if isinstance(op, (ast.In, ast.NotIn)) and isinstance(comp, ast.Tuple) else comp
+            for op, comp in zip(node.ops, node.comparators)
+        ]
         node = self.generic_visit(node)
         assert isinstance(node, ast.Compare)
         # `x is None` -> `x == None`, `x is not None` -> `x != None`
@@ -864,10 +1096,15 @@ class SteamiNormalizer(ast.NodeTransformer):
         node.ops = new_ops
         return node
 
-    def visit_Tuple(self, node: ast.Tuple) -> ast.AST:
-        # Convert general tuples (used as lists/iterables) to lists for Blockly compatibility.
-        if isinstance(node.ctx, ast.Load):
-            return ast.List(elts=[self.visit(e) for e in node.elts], ctx=ast.Load())
+    # Blocks have no tuple, but a tuple only becomes a list where both behave
+    # the same: iterated (`for`, comprehensions), searched (`in`), passed to
+    # SEQUENCE_FUNCS, or a table in sequence_tuple_vars. Elsewhere (`except
+    # (A, B)`, `isinstance(x, (int, float))`, `s.startswith(("a", "b"))`, dict
+    # keys, `== (0, 0, 0)`...) it stays a tuple, even as an untranslated block.
+
+    def visit_comprehension(self, node: ast.comprehension) -> ast.AST:
+        if isinstance(node.iter, ast.Tuple):
+            node.iter = self._tuple_to_list(node.iter)
         return self.generic_visit(node)
 
     def visit_If(self, node: ast.If) -> ast.AST | list[ast.stmt] | None:
@@ -982,14 +1219,14 @@ class SteamiNormalizer(ast.NodeTransformer):
         # String repetition `"#" * n` or `n * "#"` -> `repeat_text("#", n)`
         if isinstance(node.op, ast.Mult):
             if _is_str_const(node.left):
-                self.uses_repeat_text = True
+                self.helpers.add("repeat_text")
                 return ast.Call(
                     func=ast.Name(id="repeat_text", ctx=ast.Load()),
                     args=[node.left, node.right],
                     keywords=[],
                 )
             if _is_str_const(node.right):
-                self.uses_repeat_text = True
+                self.helpers.add("repeat_text")
                 return ast.Call(
                     func=ast.Name(id="repeat_text", ctx=ast.Load()),
                     args=[node.right, node.left],
@@ -1072,7 +1309,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         ):
             idx_tgt, item_tgt = node.target.elts
             assert isinstance(idx_tgt, ast.Name) and isinstance(item_tgt, ast.Name)
-            seq_expr = self.visit(node.iter.args[0])
+            seq_arg = node.iter.args[0]
+            seq_expr = self.visit(self._tuple_to_list(seq_arg) if isinstance(seq_arg, ast.Tuple) else seq_arg)
             assign_item = ast.Assign(
                 targets=[ast.Name(id=item_tgt.id, ctx=ast.Store())],
                 value=ast.Subscript(
@@ -1208,6 +1446,8 @@ class SteamiNormalizer(ast.NodeTransformer):
             self._module_names.add(fresh)
             node.target = ast.Name(id=fresh, ctx=ast.Store())
 
+        if isinstance(node.iter, ast.Tuple):
+            node.iter = self._tuple_to_list(node.iter)
         return self.generic_visit(node)
 
     def _try_unroll(
@@ -1259,19 +1499,36 @@ class SteamiNormalizer(ast.NodeTransformer):
         )
 
     def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.AST:
+        specs: list[str | None] = []
+        for val in node.values:
+            if not isinstance(val, ast.FormattedValue):
+                continue
+            spec: str | None = ""
+            if val.format_spec is not None:
+                # A spec with a nested `{...}` field is not a constant.
+                pieces = val.format_spec.values if isinstance(val.format_spec, ast.JoinedStr) else []
+                spec = "".join(v.value for v in pieces if _is_str_const(v))
+                if any(not _is_str_const(v) for v in pieces):
+                    spec = None
+            # `!s` is str(); `!r` / `!a` add quotes that str() would not.
+            if val.conversion not in (-1, ord("s")) or spec is None or _parse_format_spec(spec) is None:
+                spec = None
+            specs.append(spec)
+        if any(spec is None for spec in specs):
+            # Keep the f-string: only its embedded expressions are normalized.
+            for val in node.values:
+                if isinstance(val, ast.FormattedValue):
+                    val.value = self.visit(val.value)
+            return node
         parts: list[ast.AST] = []
+        formatted = iter(specs)
         for val in node.values:
             if isinstance(val, ast.Constant):
                 parts.append(ast.Constant(value=str(val.value)))
             elif isinstance(val, ast.FormattedValue):
-                spec = ""
-                if isinstance(val.format_spec, ast.JoinedStr):
-                    spec = "".join(
-                        v.value
-                        for v in val.format_spec.values
-                        if isinstance(v, ast.Constant) and isinstance(v.value, str)
-                    )
-                parts.append(_format_expr(self.visit(val.value), spec))
+                part = _format_expr(self.visit(val.value), next(formatted) or "", self.helpers)
+                assert part is not None
+                parts.append(part)
         return _concat_parts(parts)
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
@@ -1285,7 +1542,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             and len(node.args) == 1
             and not node.keywords
         ):
-            self.uses_count_in_list = True
+            self.helpers.add("count_in_list")
             return ast.Call(
                 func=ast.Name(id="count_in_list", ctx=ast.Load()),
                 args=[ast.Name(id=node.func.value.id, ctx=ast.Load()), self.visit(node.args[0])],
@@ -1388,6 +1645,8 @@ class SteamiNormalizer(ast.NodeTransformer):
                             keywords=[],
                         )
 
+        if isinstance(node.func, ast.Name) and node.func.id in SEQUENCE_FUNCS:
+            node.args = [self._tuple_to_list(a) if isinstance(a, ast.Tuple) else a for a in node.args]
         node = self.generic_visit(node)
         assert isinstance(node, ast.Call)
 
@@ -1469,17 +1728,29 @@ class SteamiNormalizer(ast.NodeTransformer):
         return node
 
     def _rewrite_str_format(self, template: str, args: list[ast.expr]) -> ast.AST | None:
+        """`"{} {:.1f}".format(a, b)` -> concatenation, or None to keep the call.
+
+        string.Formatter parses like str.format (`{{` / `}}` are literal
+        braces). Named or indexed fields (`{x}`, `{0[1]}`), `!r`, nested
+        specs and specs blocks cannot express keep the original call.
+        """
+        if any(isinstance(a, ast.Starred) for a in args):
+            return None
+        try:
+            fields = list(string.Formatter().parse(template))
+        except ValueError:
+            return None
         parts: list[ast.AST] = []
-        pos = 0
+        helpers: set[str] = set()
+        used: list[int] = []
         auto_index = 0
-        for match in FORMAT_PLACEHOLDER_RE.finditer(template):
-            if match.start() > pos:
-                parts.append(ast.Constant(value=template[pos : match.start()]))
-            inside = match.group(1)
-            if ":" in inside:
-                field, spec = inside.split(":", 1)
-            else:
-                field, spec = inside, ""
+        for literal, field, spec, conversion in fields:
+            if literal:
+                parts.append(ast.Constant(value=literal))
+            if field is None:
+                continue
+            if conversion not in (None, "s") or "{" in (spec or ""):
+                return None
             if field == "":
                 idx = auto_index
                 auto_index += 1
@@ -1489,10 +1760,18 @@ class SteamiNormalizer(ast.NodeTransformer):
                 return None
             if idx >= len(args):
                 return None
-            parts.append(_format_expr(args[idx], spec))
-            pos = match.end()
-        if pos < len(template):
-            parts.append(ast.Constant(value=template[pos:]))
+            part = _format_expr(copy.deepcopy(args[idx]) if idx in used else args[idx], spec or "", helpers)
+            if part is None:
+                return None
+            used.append(idx)
+            parts.append(part)
+        # Mixing `{}` and `{0}` is an error in Python; a value used twice
+        # would also run its calls twice once concatenated.
+        if auto_index and len(used) != auto_index:
+            return None
+        if any(used.count(i) > 1 and _has_side_effects(args[i]) for i in set(used)):
+            return None
+        self.helpers |= helpers
         return _concat_parts(parts)
 
     def _rewrite_percent_format(self, template: str, args: list[ast.expr]) -> ast.AST | None:
@@ -1531,10 +1810,11 @@ class SteamiNormalizer(ast.NodeTransformer):
                         keywords=[],
                     )
                 )
-            elif match.group(2) == "f":
-                parts.append(_format_expr(arg, f".{match.group(1)}f"))
             else:
-                parts.append(_format_expr(arg, ""))
+                spec = f".{match.group(1)}f" if match.group(2) == "f" else ""
+                part = _format_expr(arg, spec, self.helpers)
+                assert part is not None  # both specs are always supported
+                parts.append(part)
             pos = match.end()
         if used != len(args):
             return None

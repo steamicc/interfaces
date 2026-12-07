@@ -1000,6 +1000,189 @@ d = (a + 1) // (a - 1)
     expectTypes: ['math_steami_intDivide', 'math_arithmetic'],
     regenMustInclude: ['b = a // 2', 'c = a / 2', 'd = (a + 1) // (a - 1)'],
   },
+  {
+    // time.ticks_diff with the t0 chronometer reuses the shared translation.
+    name: 'ticks-diff-chronometer-from-time-module',
+    code: `import time
+t0 = time.ticks_ms()
+print(time.ticks_diff(time.ticks_ms(), t0))
+`,
+    expectTypes: ['io_getChronometer'],
+    allowGeneric: true,
+    regenMustInclude: ['ticks_diff(utime.ticks_ms(), t0)'],
+  },
+  {
+    // `*` is not a name: the cleanup must neither crash nor keep the star import
+    // once every use is translated.
+    name: 'star-import-converts-and-is-removed',
+    code: `from steami import *
+t = Temperature()
+print(t.read())
+`,
+    expectTypes: ['sensors_steami_temperature'],
+    regenMustExclude: ['import *', 't = Temperature()'],
+  },
+  {
+    name: 'star-import-kept-for-raw-code',
+    code: `from steami import *
+t = Temperature()
+print(t.read())
+Steami.last_error()
+`,
+    expectTypes: ['sensors_steami_temperature'],
+    allowGeneric: true,
+    regenMustInclude: ['from steami import *', 'Steami.last_error()'],
+  },
+  {
+    // triangle(x0, y0, x1, y1, x2, y2, color, fill): the 7th argument is the colour.
+    name: 'screen-triangle-color-and-dynamic-fill-stay-raw',
+    code: `from steami import Screen
+s = Screen()
+s.triangle(0, 0, 10, 0, 5, 8, s.RED, True)
+s.triangle(0, 0, 10, 0, 5, 8, fill=flag)
+s.triangle(0, 0, 10, 0, 5, 8, fill=True)
+`,
+    expectTypes: ['display_steami_triangle'],
+    allowGeneric: true,
+    regenMustInclude: ['s.triangle(0, 0, 10, 0, 5, 8, s.RED, True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
+    regenMustExclude: ['fill=False'],
+  },
+  {
+    // Arguments without a block input (colour, fill, scale, label, offset) keep the call raw.
+    name: 'screen-arguments-without-input-stay-raw',
+    code: `from steami import Screen
+s = Screen()
+s.circle(10, 10, 5, s.RED, True)
+s.rect(1, 2, 3, 4, fill=True)
+s.line(1, 2, 3, 4, s.RED)
+s.pixel(1, 2, (255, 0, 0))
+s.text('a', at='N', color=s.RED, scale=2)
+s.value(3, unit='C', label='T')
+s.bar(3, 10, y_offset=5)
+s.gauge(3, 0, 10, color=s.RED)
+s.graph([1, 2], 0, 10, color=s.RED)
+s.menu(['a', 'b'], 0, s.RED)
+s.compass(90, s.RED)
+s.watch(1, 2, 3, s.RED)
+s.title('x', color=s.RED)
+s.subtitle('a', color=s.RED)
+s.clear(s.RED)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_circle', 'display_steami_rectangle', 'display_steami_drawOledLine',
+      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_value', 'display_steami_bar',
+      'display_steami_gauge', 'display_steami_graph', 'display_steami_menu', 'display_steami_compass',
+      'display_steami_watch', 'display_steami_title', 'display_steami_subtitle', 'display_steami_clearOledScreen',
+      'display_steami_setOledBackground'],
+    regenMustInclude: ['s.RED, True)', 'fill=True)', '3, 4, s.RED)', '(255, 0, 0)', 'scale=2)', "label='T')",
+      'y_offset=5)', 'gauge(3, 0, 10, color=s.RED)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
+      'compass(90, s.RED)', 'watch(1, 2, 3, s.RED)', "title('x', color=s.RED)", "subtitle('a', color=s.RED)",
+      's.clear(s.RED)'],
+  },
+  {
+    // Dynamic or lost arguments (a variable position, a splat, `a or b`) keep the call raw.
+    name: 'screen-dynamic-arguments-stay-raw',
+    code: `from steami import Screen
+s = Screen()
+s.text('a', pos)
+s.text('a', 10, 20)
+s.text('a', at='XX')
+s.text(a or b)
+s.clear(c)
+s.clear(*c)
+s.subtitle(*lines)
+s.subtitle(a, b)
+s.pixel(1, 2, c)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_subtitle',
+      'display_steami_setOledPixel'],
+    regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", 's.text(a or b)',
+      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
+  },
+  {
+    // text() without `at` is centred by the library; a pixel tuple keeps its pixels.
+    name: 'screen-text-default-center-and-positional-pixels',
+    code: `from steami import Screen
+s = Screen()
+s.text('a')
+s.text('b', (10, 20))
+s.clear(WHITE)
+`,
+    expectTypes: ['display_steami_addOledText', 'display_steami_textPixels', 'display_steami_setOledBackground'],
+    regenMustInclude: ["text(str('a'), at=(steami_screen.u(40), steami_screen.u(60)))",
+      "text(str('b'), at=(10, 20))", 'clear((255, 255, 255))'],
+  },
+  {
+    // The subtitle block generates a splat: converting its code back keeps every text.
+    name: 'subtitle-generated-splat-round-trip',
+    code: `from steami import Screen
+s = Screen()
+s.subtitle(*str('A').split("\\n"))
+s.subtitle(*str('B').split("\\n"))
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ["str('A').split", "str('B').split"],
+  },
+  {
+    name: 'subtitle-multiline-keeps-apostrophe',
+    code: `from steami import Screen
+s = Screen()
+s.subtitle("L'eau", "ok")
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ["str('L\\'eau\\nok').split"],
+  },
+  {
+    // A name imported from time and still used by raw code must keep its import.
+    name: 'time-import-kept-for-raw-reference',
+    code: `from time import sleep
+sleep(1)
+f = lambda: sleep(2)
+f()
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['from time import sleep', 'lambda: sleep(2)'],
+  },
+  {
+    name: 'qualified-steami-board-methods',
+    code: `import steami
+steami.Steami.begin()
+print(steami.Steami.release_name())
+if steami.Steami.has(steami.Function.SCREEN) and steami.Steami.is_v1c():
+    steami.Steami.claim(steami.Chip.BME280)
+`,
+    expectTypes: ['io_steami_boardBegin', 'io_steami_release', 'io_steami_hasFunction', 'io_steami_boardIsV1c',
+      'io_steami_boardClaim', 'io_steami_chip'],
+    regenMustInclude: ['Steami.release_name()', 'Steami.has(Function.SCREEN)', 'Steami.claim(Chip.BME280)'],
+  },
+  {
+    name: 'steami-screen-module-screen',
+    code: `import steami_screen
+screen = steami_screen.Screen(display)
+screen.title("ok")
+screen.show()
+`,
+    expectTypes: ['display_steami_title', 'display_steami_show'],
+    regenMustExclude: ['import steami_screen'],
+  },
+  {
+    // The blocks name the screen instance `steami_screen`: when the program uses
+    // the module for more than the constructor, the screen stays raw, in order.
+    name: 'steami-screen-module-used-elsewhere-stays-raw',
+    code: `import steami_screen
+screen = steami_screen.Screen(display)
+screen.text("ok", color=steami_screen.RED)
+screen.show()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_show'],
+    regenMustMatch: ['import steami_screen\\nscreen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
+  },
 ];
 
 const tab = await openTab();
@@ -1017,8 +1200,20 @@ try {
       const code = ${JSON.stringify(tc.code)};
       const p2b = window.Python2Blocks;
       const ws = Blockly.getMainWorkspace();
+      // injectBlocks catches a conversion error, logs it and keeps the previous
+      // workspace: record the errors so that a crash cannot pass unnoticed.
+      const errors = [];
+      const consoleError = console.error;
+      console.error = (...args) => { errors.push(args.map(String).join(' ')); };
+      ws.clear();
       p2b.code = code;
-      p2b.injectBlocks();
+      try {
+        p2b.injectBlocks();
+      } catch (e) {
+        errors.push(String(e));
+      } finally {
+        console.error = consoleError;
+      }
       const blocks = ws.getAllBlocks(false).map(b => b.type);
       const generic = ws.getAllBlocks(false)
         .filter(b => /^(call_expression|untranslatable_)/.test(b.type))
@@ -1026,15 +1221,17 @@ try {
       const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
       const classes = p2b._classes;
       const xmlText = CodeManager.getSharedInstance()._workspaceToXml();
-      return {blocks, generic, regen, classes, xmlLength: xmlText.length};
+      return {errors, blocks, generic, regen, classes, xmlLength: xmlText.length};
     })()`);
 
     const forbidden = (tc.forbiddenTypes || []).filter(t => res.blocks.includes(t));
     const missing = tc.expectTypes.filter(t => !res.blocks.includes(t));
     const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
     const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
+    const regenUnexpected = (tc.regenMustExclude || []).filter(s => res.regen.includes(s));
     const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
-      && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0;
+      && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0
+      && regenUnexpected.length === 0 && res.errors.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
       failed += 1;
@@ -1043,6 +1240,8 @@ try {
       if (forbidden.length) console.log('  forbidden:', forbidden);
       if (regenMissing.length) console.log('  regen missing:', regenMissing);
       if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
+      if (regenUnexpected.length) console.log('  regen unexpected:', regenUnexpected);
+      if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
     }
@@ -1072,6 +1271,96 @@ try {
   })()`);
   console.log(`${stableLoad ? 'PASS' : 'FAIL'} XML reload keeps saved top block order`);
   if (!stableLoad) failed += 1;
+
+  // Legacy log blocks left the toolbox: saved projects still load and write through steami.UsbFile.
+  const legacyLog = await tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    ws.clear();
+    const xml = '<xml><block type="on_start" x="20" y="20"><statement name="DO">' +
+      '<block type="communication_log_setLabel"><mutation items="2"></mutation>' +
+      '<value name="ADD0"><block type="text"><field name="TEXT">Temp "C"</field></block></value>' +
+      '<value name="ADD1"><block type="math_number"><field name="NUM">3</field></block></value>' +
+      '<next><block type="communication_log_addData"><mutation items="1"></mutation>' +
+      '<value name="ADD0"><block type="math_number"><field name="NUM">21</field></block></value>' +
+      '<next><block type="communication_log_deleteLogs"></block></next></block></next>' +
+      '</block></statement></block></xml>';
+    try {
+      CodeManager.getSharedInstance()._xmlToWorkspace(xml);
+      const toolbox = JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT) + JSON.stringify(TOOLBOX_SCRATCH_CONTENT);
+      return {types: ws.getAllBlocks(false).map(b => b.type), code: Blockly.Python.workspaceToCode(ws),
+        inToolbox: /communication_log_(setLabel|addData|deleteLogs)/.test(toolbox)};
+    } catch (e) {
+      return {error: e.message};
+    }
+  })()`);
+  const legacyOk = !legacyLog.error && !legacyLog.inToolbox && legacyLog.types.includes('communication_log_deleteLogs') &&
+    [
+      'from steami import UsbFile',
+      "steami_usbfile.set_name('DATA', 'CSV')",
+      "steami_usbfile.write_line(str('Temp \"C\"') + ',' + str(3))",
+      'steami_usbfile.write_line(str(21))',
+      'steami_usbfile.clear()',
+    ].every(s => legacyLog.code.includes(s)) &&
+    !/DaplinkBridge|machine\.I2C|log_erase/.test(legacyLog.code);
+  console.log(`${legacyOk ? 'PASS' : 'FAIL'} legacy log blocks load and write through UsbFile`);
+  if (!legacyOk) {
+    failed += 1;
+    console.log(legacyLog.error ?? legacyLog.code);
+  }
+
+  // Block programs whose generated code depends on the neighbouring blocks.
+  const GENERATED = [
+    {
+      name: 'claim without chip imports Chip',
+      xml: '<block type="io_steami_boardClaim"></block>',
+      include: ['from steami import Chip', 'Steami.claim(Chip.BME280)'],
+    },
+    {
+      name: 'claim status without chip imports Chip',
+      xml: '<block type="variables_set"><field name="VAR">ok</field>' +
+        '<value name="VALUE"><block type="io_steami_boardClaimStatus"></block></value></block>',
+      include: ['from steami import Chip', 'ok = Steami.claim(Chip.BME280)'],
+    },
+    {
+      name: 'clear shows when the only show is in a branch',
+      xml: '<block type="display_steami_clearOledScreen"><next><block type="controls_if">' +
+        '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field></block></value>' +
+        '<statement name="DO0"><block type="display_steami_show"></block></statement></block></next></block>',
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif False:'],
+    },
+    {
+      name: 'clear leaves the show to the drawing that follows',
+      xml: '<block type="display_steami_clearOledScreen"><next><block type="display_steami_title">' +
+        '<value name="TEXT"><block type="text"><field name="TEXT">T</field></block></value>' +
+        '<next><block type="display_steami_show"></block></next></block></next></block>',
+      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nsteami_screen.show()"],
+    },
+    {
+      name: 'value converts a non-text unit',
+      xml: '<block type="display_steami_value"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
+        '<value name="UNIT"><block type="variables_get"><field name="VAR">u</field></block></value></block>',
+      include: ['steami_screen.value(3, unit=str(u))'],
+    },
+  ];
+  for (const gc of GENERATED) {
+    const code = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(gc.xml)} + '</statement></block></xml>'), ws);
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const ok = gc.include.every(s => code.includes(s));
+    console.log(`${ok ? 'PASS' : 'FAIL'} generated: ${gc.name}`);
+    if (!ok) {
+      failed += 1;
+      console.log(code);
+    }
+  }
 
   // Diagnostic pass on real micropython-steami-lib examples if present
   const libRoot = process.argv[2];

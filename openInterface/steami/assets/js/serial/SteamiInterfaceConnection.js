@@ -21,11 +21,20 @@
 
 	const FS_MARKER = '__STEAMI_FS__';
 	const FS_CHECK_TIMEOUT_MS = 3000;
-	// Move to the flash filesystem, then make sure main.py can be opened for writing.
-	// The upload writes with relative paths, so the current directory must be /flash.
-	const FS_PREPARE_CMD =
-		'exec("import os\\ntry:\\n os.chdir(\'/flash\')\\n open(\'main.py\',\'a\').close()\\n print(\'' + FS_MARKER + '\',\'OK\')\\n' +
-		'except Exception as e:\\n print(\'' + FS_MARKER + '\',\'ERR\',repr(e))")';
+	// Move to the flash filesystem, then (for an upload) make sure main.py can be opened
+	// for writing. The upload writes with relative paths and the file panel lists the
+	// current directory, so the current directory must be /flash.
+	// The write chunk size of the REPL options bounds the payload of each f.write()
+	// command of an upload, not the length of a command: upload commands are usually
+	// longer than these ones.
+	function buildFsPrepareCmd(checkMainWritable) {
+		return 'exec("import os\\ntry:\\n os.chdir(\'/flash\')\\n' +
+			(checkMainWritable ? ' open(\'main.py\',\'a\').close()\\n' : '') +
+			' print(\'' + FS_MARKER + '\',\'OK\')\\n' +
+			'except Exception as e:\\n print(\'' + FS_MARKER + '\',\'ERR\',repr(e))")';
+	}
+	const FS_PREPARE_CMD = buildFsPrepareCmd(true);
+	const FS_CHDIR_CMD = buildFsPrepareCmd(false);
 
 	const VERSION_PROBE_CMD =
 		'exec("try:\\n from steami.version import VERSION as _v\\nexcept:\\n _v=None\\nprint(\'__STEAMI_V__\',_v)\\ndel _v")';
@@ -95,6 +104,7 @@
 
 		const baseUploadPython = conn.uploadPython.bind(conn);
 		const baseOpenRepl = conn.openRepl.bind(conn);
+		const baseToggleFileSystem = typeof conn.toggleFileSystem === 'function' ? conn.toggleFileSystem.bind(conn) : null;
 		const baseDoDisconnect = conn.doDisconnect.bind(conn);
 		const baseReset = conn.reset.bind(conn);
 
@@ -102,6 +112,10 @@
 		conn._firmwareVersionChecked = false;
 		conn._firmwareUpdateDeferred = false;
 		conn._steamiProgressBar = null;
+		// Held while an upload, the REPL opening or the file panel opening prepares the
+		// board (probes, version check, /flash), so that two of them never hook the REPL
+		// output at the same time. Cleared on disconnection in case a flow never ends.
+		conn._steamiLock = null;
 
 		conn._getProgressBar = function () {
 			if (this.repl && this.repl.progressBar) {
@@ -143,6 +157,43 @@
 		};
 
 		/**
+		 * Run task() unless another STeaMi preparation is running.
+		 * Returns false without running it in that case.
+		 */
+		conn._runExclusive = async function (task) {
+			if (this._steamiLock) return false;
+			const token = {};
+			this._steamiLock = token;
+			try {
+				return await task();
+			} finally {
+				if (this._steamiLock === token) {
+					this._steamiLock = null;
+				}
+			}
+		};
+
+		/**
+		 * Normalize the options naming what to do once MicroPython is ready.
+		 * @returns {{ action: 'upload'|'repl'|'fs', runningMain: boolean }|null}
+		 */
+		function resumeFrom({ resumeUpload = false, resumeRepl = false, resumeFileSystem = false, runningMain = true } = {}) {
+			if (resumeUpload) return { action: 'upload', runningMain: true };
+			if (resumeFileSystem) return { action: 'fs', runningMain: false };
+			if (resumeRepl) return { action: 'repl', runningMain: runningMain !== false };
+			return null;
+		}
+
+		function resumeOptions(resume) {
+			return {
+				resumeUpload: resume?.action === 'upload',
+				resumeRepl: resume?.action === 'repl',
+				resumeFileSystem: resume?.action === 'fs',
+				runningMain: resume ? resume.runningMain : true
+			};
+		}
+
+		/**
 		 * Probe the MicroPython REPL with a bounded timeout.
 		 * Returns { status: 'ready' | 'busy' | 'missing' | 'disconnected' }.
 		 */
@@ -154,10 +205,11 @@
 				return { status: 'ready' };
 			}
 
+			const repl = this.repl;
 			let bannerSeen = false;
-			const origPrint = this.repl._printResponseOnConsole;
+			const origPrint = repl._printResponseOnConsole;
 			if (typeof origPrint === 'function') {
-				this.repl._printResponseOnConsole = function (response) {
+				repl._printResponseOnConsole = function (response) {
 					if (flasher && flasher.isMicroPythonBanner(response)) {
 						bannerSeen = true;
 					}
@@ -197,9 +249,14 @@
 					return { status: 'busy' };
 				}
 				return { status: 'missing' };
+			} catch (e) {
+				// The serial port refused the interrupt (lost or held elsewhere): never
+				// report a missing firmware for that, it would offer to wipe the board.
+				console.error(e);
+				return { status: this.serial?.isConnected ? 'busy' : 'disconnected' };
 			} finally {
-				if (this.repl && typeof origPrint === 'function') {
-					this.repl._printResponseOnConsole = origPrint;
+				if (typeof origPrint === 'function') {
+					repl._printResponseOnConsole = origPrint;
 				}
 			}
 		};
@@ -213,10 +270,11 @@
 				return { ok: false, version: null };
 			}
 
+			const repl = this.repl;
 			let parsed = { found: false, version: null };
-			const origPrint = this.repl._printResponseOnConsole;
+			const origPrint = repl._printResponseOnConsole;
 			if (typeof origPrint === 'function') {
-				this.repl._printResponseOnConsole = function (response) {
+				repl._printResponseOnConsole = function (response) {
 					const str = String(response || '');
 					if (str.includes('steami.version')) {
 						this.isCommand = false;
@@ -234,7 +292,7 @@
 			}
 
 			try {
-				await this.repl.write(VERSION_PROBE_CMD + this.repl.END_MPY_CMD);
+				await repl.write(VERSION_PROBE_CMD + repl.END_MPY_CMD);
 				const done = await this._waitUntil(
 					() => !this.serial?.isConnected || (parsed.found && this.repl?.isOpen),
 					timings.versionTimeoutMs
@@ -246,26 +304,28 @@
 			} catch (e) {
 				return { ok: false, version: null };
 			} finally {
-				if (this.repl && typeof origPrint === 'function') {
-					this.repl._printResponseOnConsole = origPrint;
+				if (typeof origPrint === 'function') {
+					repl._printResponseOnConsole = origPrint;
 				}
 			}
 		};
 
 		/**
-		 * Move the board to /flash and check that main.py can be written there.
-		 * The upload uses paths relative to the current directory, which is not
-		 * /flash after e.g. an `mpremote mount` session. Returns { ok, error }.
+		 * Move the board to /flash and, unless checkMainWritable is false, check that
+		 * main.py can be written there. The upload uses paths relative to the current
+		 * directory, which is not /flash after e.g. an `mpremote mount` session.
+		 * Returns { ok, error }.
 		 */
-		conn.prepareUploadFilesystem = async function () {
+		conn.prepareUploadFilesystem = async function ({ checkMainWritable = true } = {}) {
 			if (!this.serial?.isConnected || !this.repl?.isOpen) {
 				return { ok: false, error: 'REPL not open' };
 			}
 
+			const repl = this.repl;
 			let result = null;
-			const origPrint = this.repl._printResponseOnConsole;
+			const origPrint = repl._printResponseOnConsole;
 			if (typeof origPrint === 'function') {
-				this.repl._printResponseOnConsole = function (response) {
+				repl._printResponseOnConsole = function (response) {
 					const str = String(response || '');
 					if (str.includes(FS_MARKER)) {
 						const match = str.match(new RegExp(FS_MARKER + ' (OK|ERR)(?: (.*))?'));
@@ -284,7 +344,8 @@
 			}
 
 			try {
-				await this.repl.write(FS_PREPARE_CMD + this.repl.END_MPY_CMD);
+				const cmd = checkMainWritable ? FS_PREPARE_CMD : FS_CHDIR_CMD;
+				await repl.write(cmd + repl.END_MPY_CMD);
 				const done = await this._waitUntil(
 					() => !this.serial?.isConnected || (result !== null && this.repl?.isOpen),
 					timings.fsCheckTimeoutMs
@@ -296,47 +357,60 @@
 			} catch (e) {
 				return { ok: false, error: String(e && e.message || e) };
 			} finally {
-				if (this.repl && typeof origPrint === 'function') {
-					this.repl._printResponseOnConsole = origPrint;
+				if (typeof origPrint === 'function') {
+					repl._printResponseOnConsole = origPrint;
 				}
 			}
 		};
 
 		/**
 		 * Disconnect Web Serial quickly before WebUSB flashing without waiting on
-		 * an unresponsive REPL.
+		 * an unresponsive REPL. The progress bar is left as is: the flash shows it.
 		 */
 		conn._disconnectForFlash = async function () {
-			if (!this.serial || !this.serial.port) return;
+			const serial = this.serial;
+			if (!serial || !serial.port) return;
+			const port = serial.port;
 			try {
 				if (this.varPanel?.getterActive) {
 					await this.varPanel.close().catch(() => {});
 				}
-				if (this.repl) {
-					this.repl.progressBar?.hideProgressBar();
-					this.repl.Queue?.reset();
-					this.repl.setRepl(false);
-					this.repl.isLoopClosed = true;
+			} catch (e) {
+				// The variables panel is dropped below anyway
+			}
+			if (this.repl) {
+				this.repl.Queue?.reset();
+				this.repl.setRepl(false);
+				this.repl.isLoopClosed = true;
+			}
+			serial.hasToClose = true;
+			try {
+				await serial.close();
+			} catch (e) {
+				// Serial.close() throws before closing the port when the reading loop
+				// has not piped the port yet (readableStreamClosed still null): close
+				// the port here so that it is not left open after the flash.
+				try {
+					await port.close();
+				} catch (closeError) {
+					// Already closed or lost
 				}
-				this.serial.hasToClose = true;
-				await this.serial.close().catch(() => {
-					this.serial.reset();
-				});
+				serial.reset();
+			}
+			try {
 				if (typeof $ !== 'undefined') {
 					$('#disconnect-opt').hide();
 					$('#connected-icon').remove();
 				}
-				if (this.repl) {
-					this.repl = null;
-				}
 				if (this.FileSystem) {
 					this.FileSystem.reset();
-					this.FileSystem = null;
 				}
-				this.varPanel = null;
 			} catch (e) {
-				this.serial.reset();
+				// Interface cleanup only: the flash goes on
 			}
+			this.repl = null;
+			this.FileSystem = null;
+			this.varPanel = null;
 		};
 
 		/**
@@ -344,11 +418,12 @@
 		 * Must be called directly from a user click handler so WebUSB requestDevice()
 		 * keeps user-gesture activation.
 		 *
-		 * @param {{ resumeUpload?: boolean, resumeRepl?: boolean }} [options]
-		 * @returns {Promise<boolean>}
+		 * @param {{ resumeUpload?: boolean, resumeRepl?: boolean, resumeFileSystem?: boolean, runningMain?: boolean }} [options]
+		 * @returns {Promise<boolean>} true when the firmware was installed
 		 */
-		conn.flashFirmware = async function ({ resumeUpload = false, resumeRepl = false } = {}) {
+		conn.flashFirmware = async function (options = {}) {
 			if (this._isFlashingFirmware || !flasher) return false;
+			const resume = resumeFrom(options);
 			if (modalApi) {
 				modalApi.closeModal('modal-steami-firmware');
 			}
@@ -364,7 +439,25 @@
 				return false;
 			}
 
+			// Kept until the resumed action returns, so that no other upload, REPL or
+			// file panel opening can run while the board restarts and reconnects.
 			this._isFlashingFirmware = true;
+			try {
+				const flashed = await this._installFirmware(version);
+				if (flashed && resume) {
+					await this._resumeAfterFlash(resume);
+				}
+				return flashed;
+			} finally {
+				this._isFlashingFirmware = false;
+			}
+		};
+
+		/**
+		 * Flash phase of flashFirmware(): its errors are installation failures.
+		 * @returns {Promise<boolean>}
+		 */
+		conn._installFirmware = async function (version) {
 			let progressBar = null;
 			try {
 				// Request USB device first while user gesture is active.
@@ -422,36 +515,12 @@
 
 				await sleep(timings.bootWaitMs);
 				progressBar.hideProgressBar();
-				this._isFlashingFirmware = false;
-
-				if (resumeUpload || resumeRepl) {
-					await this.connectBoard();
-					if (this.serial && this.serial.isConnected) {
-						const postProbe = await this.probeRepl({ totalTimeoutMs: timings.probePostFlashMs });
-						if (postProbe.status === 'ready') {
-							if (resumeUpload) {
-								await baseUploadPython();
-							} else if (resumeRepl) {
-								await baseOpenRepl();
-							}
-						} else {
-							this._writeConsole(
-								translate(
-									'modals.steamiFirmware.console.postFlashNoReply',
-									'MicroPython did not answer after installation. Press the Reset button on the STeaMi and try again.'
-								),
-								'warning'
-							);
-						}
-					}
-				}
 				return true;
 			} catch (err) {
 				console.error(err);
 				if (progressBar) {
 					progressBar.hideProgressBar();
 				}
-				this._isFlashingFirmware = false;
 				const kind = flasher.classifyFlashError(err);
 				const message = translate(
 					`modals.steamiFirmware.errors.${kind}`,
@@ -466,14 +535,77 @@
 		};
 
 		/**
+		 * Reconnect after a successful flash and resume the interrupted action. The
+		 * firmware is installed at this point: failures here are not reported as an
+		 * installation failure.
+		 */
+		conn._resumeAfterFlash = async function (resume) {
+			const noReply = () => this._writeConsole(
+				translate(
+					'modals.steamiFirmware.console.postFlashNoReply',
+					'MicroPython did not answer after installation. Press the Reset button on the STeaMi and try again.'
+				),
+				'warning'
+			);
+			try {
+				await this._runExclusive(async () => {
+					await this.connectBoard();
+					if (!this.serial?.isConnected) {
+						return;
+					}
+					const postProbe = await this.probeRepl({ totalTimeoutMs: timings.probePostFlashMs });
+					if (postProbe.status !== 'ready') {
+						noReply();
+						return;
+					}
+					await this._runWhenReady(resume);
+				});
+			} catch (err) {
+				console.error(err);
+				noReply();
+			}
+		};
+
+		/**
+		 * Run the resumed action once the REPL is known to be open.
+		 */
+		conn._runWhenReady = async function (resume) {
+			if (!resume) return true;
+			if (resume.action === 'upload') {
+				return this._uploadWhenReady();
+			}
+			if (resume.action === 'fs') {
+				return this._openFileSystemWhenReady();
+			}
+			await baseOpenRepl(resume.runningMain);
+			return true;
+		};
+
+		/**
+		 * Start the action again through its public entry point (connection,
+		 * readiness check and lock included), e.g. after "Later".
+		 */
+		conn._restartAction = async function (resume) {
+			if (!resume) return false;
+			if (resume.action === 'upload') {
+				return this.uploadPython();
+			}
+			if (resume.action === 'fs') {
+				return this._openFileSystem();
+			}
+			return this.openRepl(resume.runningMain);
+		};
+
+		/**
 		 * Open the STeaMi firmware confirmation modal and wire its buttons.
 		 *
-		 * @param {{ reason: 'absent'|'outdated'|'manual', currentVersion?: string|null, resumeUpload?: boolean, resumeRepl?: boolean }} options
+		 * @param {{ reason: 'absent'|'outdated'|'manual', currentVersion?: string|null, resumeUpload?: boolean, resumeRepl?: boolean, resumeFileSystem?: boolean, runningMain?: boolean }} options
 		 */
-		conn.openFirmwareModal = function ({ reason = 'absent', currentVersion = null, resumeUpload = false, resumeRepl = false } = {}) {
+		conn.openFirmwareModal = function ({ reason = 'absent', currentVersion = null, ...options } = {}) {
 			if (!modalApi || !doc) return;
 			const version = getFirmwareVersion();
 			const hasWebUsb = Boolean(flasher && flasher.isWebUsbAvailable());
+			const resume = resumeFrom(options);
 
 			modalApi.openModal('modal-steami-firmware');
 
@@ -523,7 +655,7 @@
 			}
 			if (installBtn) {
 				installBtn.style.display = hasWebUsb ? '' : 'none';
-				installBtn.onclick = () => this.flashFirmware({ resumeUpload, resumeRepl });
+				installBtn.onclick = () => this.flashFirmware(resumeOptions(resume));
 			}
 			if (downloadBtn) {
 				downloadBtn.style.display = hasWebUsb ? 'none' : '';
@@ -540,11 +672,9 @@
 					this._firmwareUpdateDeferred = true;
 					this._firmwareVersionChecked = true;
 					modalApi.closeModal('modal-steami-firmware');
-					if (resumeUpload) {
-						await baseUploadPython();
-					} else if (resumeRepl) {
-						await baseOpenRepl();
-					}
+					// Through the public entry point: the board may have been unplugged
+					// while the dialog was open, and the upload must go to /flash.
+					await this._restartAction(resume);
 				};
 			}
 			if (cancelBtn) {
@@ -559,18 +689,22 @@
 		 */
 		conn.openInstallFirmwareModal = function () {
 			if (this._isFlashingFirmware) return;
-			this.openFirmwareModal({ reason: 'manual', resumeUpload: false, resumeRepl: false });
+			this.openFirmwareModal({ reason: 'manual' });
 		};
 
 		/**
 		 * Ensure MicroPython is present and responsive on the connected STeaMi before
-		 * running uploadPython or openRepl.
+		 * running uploadPython, openRepl or the file panel.
 		 * Returns true if the caller can proceed immediately, false otherwise.
+		 *
+		 * @param {{ resumeUpload?: boolean, resumeRepl?: boolean, resumeFileSystem?: boolean, runningMain?: boolean }} [options]
+		 *   Action resumed from the firmware dialog.
 		 */
-		conn.ensureMicropythonReady = async function ({ resumeUpload = false, resumeRepl = false } = {}) {
+		conn.ensureMicropythonReady = async function (options = {}) {
 			if (!this.serial?.isConnected || !this.repl) {
 				return false;
 			}
+			const resume = resumeOptions(resumeFrom(options));
 			const probe = await this.probeRepl();
 			if (probe.status === 'disconnected') {
 				return false;
@@ -586,7 +720,7 @@
 				return false;
 			}
 			if (probe.status === 'missing') {
-				this.openFirmwareModal({ reason: 'absent', resumeUpload, resumeRepl });
+				this.openFirmwareModal({ reason: 'absent', ...resume });
 				return false;
 			}
 
@@ -603,8 +737,7 @@
 						this.openFirmwareModal({
 							reason: 'outdated',
 							currentVersion: verResult.version,
-							resumeUpload,
-							resumeRepl
+							...resume
 						});
 						return false;
 					}
@@ -613,27 +746,17 @@
 			return true;
 		};
 
-		conn.uploadPython = async function () {
-			await this.waitInitialization();
-			if (this._isFlashingFirmware || this.serial?.isDownloading) {
-				return;
-			}
-			if (monitor && typeof monitor.setup === 'function') {
-				monitor.setup();
-			}
-			if (!this.serial.isConnected) {
-				await this.connectBoard();
-			}
-			if (!this.serial.isConnected) {
+		/**
+		 * Upload once the REPL is open: move to /flash first, then hand over to the
+		 * shared upload.
+		 */
+		conn._uploadWhenReady = async function () {
+			if (!this.serial?.isConnected) {
 				this._writeConsole(
 					translate('code.serialAPI.boardMustBeConnectedForDownload', 'The board must be connected to upload.'),
 					'warning'
 				);
-				return;
-			}
-			const ready = await this.ensureMicropythonReady({ resumeUpload: true });
-			if (!ready) {
-				return;
+				return false;
 			}
 			const fs = await this.prepareUploadFilesystem();
 			if (!fs.ok) {
@@ -645,22 +768,103 @@
 					),
 					'warning'
 				);
-				return;
+				return false;
 			}
 			await baseUploadPython();
+			return true;
+		};
+
+		conn.uploadPython = async function () {
+			await this.waitInitialization();
+			if (this._isFlashingFirmware || this.serial?.isDownloading) {
+				return false;
+			}
+			return this._runExclusive(async () => {
+				if (monitor && typeof monitor.setup === 'function') {
+					monitor.setup();
+				}
+				if (!this.serial.isConnected) {
+					await this.connectBoard();
+				}
+				if (!this.serial.isConnected) {
+					this._writeConsole(
+						translate('code.serialAPI.boardMustBeConnectedForDownload', 'The board must be connected to upload.'),
+						'warning'
+					);
+					return false;
+				}
+				const ready = await this.ensureMicropythonReady({ resumeUpload: true });
+				if (!ready) {
+					return false;
+				}
+				return this._uploadWhenReady();
+			});
 		};
 
 		conn.openRepl = async function (runningMain = true) {
-			if (this._isFlashingFirmware) return;
+			// Also refused while another flow prepares the board: the shared file panel
+			// calls openRepl(false) after this file has already opened the REPL.
+			if (this._isFlashingFirmware || this._steamiLock) return false;
 			if (this.serial?.isConnected && this.repl && !this.repl.isOpen && !this.repl.isRawOpen) {
-				const ready = await this.ensureMicropythonReady({ resumeRepl: true });
-				if (!ready) return;
+				return this._runExclusive(async () => {
+					const ready = await this.ensureMicropythonReady({ resumeRepl: true, runningMain });
+					if (!ready) return false;
+					await baseOpenRepl(runningMain);
+					return true;
+				});
 			}
 			await baseOpenRepl(runningMain);
+			return true;
 		};
+
+		/**
+		 * Open the file panel once the REPL is open: list /flash, like the upload.
+		 */
+		conn._openFileSystemWhenReady = async function () {
+			if (!baseToggleFileSystem) return false;
+			// A failure only leaves the panel on the current directory
+			await this.prepareUploadFilesystem({ checkMainWritable: false });
+			// Same REPL handling as the shared openRepl(false), whose call from the
+			// shared toggleFileSystem() is refused while this flow holds the lock.
+			await baseOpenRepl(false);
+			await baseToggleFileSystem();
+			return true;
+		};
+
+		conn._openFileSystem = async function () {
+			if (this._isFlashingFirmware || this.serial?.isDownloading) return false;
+			return this._runExclusive(async () => {
+				if (!this.serial.isConnected) {
+					await this.connectBoard();
+				}
+				if (!this.serial.isConnected) {
+					this._writeConsole(
+						translate('code.serialAPI.boardMustBeConnectedForDownload', 'The board must be connected to upload.'),
+						'warning'
+					);
+					return false;
+				}
+				const ready = await this.ensureMicropythonReady({ resumeFileSystem: true });
+				if (!ready) return false;
+				if (this.FileSystem?.isOpen) return true;
+				return this._openFileSystemWhenReady();
+			});
+		};
+
+		if (baseToggleFileSystem) {
+			conn.toggleFileSystem = async function () {
+				await this.waitInitialization();
+				if (this.FileSystem?.isOpen) {
+					// Closing (also done by the shared upload): nothing to prepare
+					return baseToggleFileSystem();
+				}
+				return this._openFileSystem();
+			};
+		}
 
 		conn.doDisconnect = async function () {
 			this._firmwareVersionChecked = false;
+			this._steamiLock = null;
 			if (this.repl && !this.repl.isOpen) {
 				// Prevent hanging in waitClosure if REPL never opened (e.g. no firmware).
 				this.repl.isLoopClosed = true;
@@ -670,6 +874,7 @@
 
 		conn.reset = function () {
 			this._firmwareVersionChecked = false;
+			this._steamiLock = null;
 			return baseReset();
 		};
 

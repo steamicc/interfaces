@@ -3,19 +3,6 @@
  */
 'use strict';
 
-// Display - STeaMi OLED (128x128)
-Blockly.Msg['DISPLAY_STEAMI_OLED_ADDTEXT_TITLE'] = '[الشاشة] عرض النص %1 عند الموضع x %2 y %3';
-Blockly.Msg['DISPLAY_STEAMI_OLED_ADDTEXT_TOOLTIP'] = 'يتيح كتابة نص على شاشة OLED لبطاقة STeaMi بحجم 128x128.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETPIXEL_TITLE'] = '[الشاشة] التحكم في البكسل x %1 y %2 الحالة %3';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETPIXEL_TOOLTIP'] = 'يتيح التحكم بكل بكسل في شاشة OLED لبطاقة STeaMi بحجم 128x128.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_DRAWLINE_TITLE'] = '[الشاشة] رسم خط من (%1, %2) إلى (%3, %4)';
-Blockly.Msg['DISPLAY_STEAMI_OLED_DRAWLINE_TOOLTIP'] = 'يتيح رسم خط بين نقطتين على شاشة OLED لبطاقة STeaMi بحجم 128x128.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETBACKGROUND_TITLE'] = '[الشاشة] تعيين الخلفية إلى %1';
-Blockly.Msg['DISPLAY_STEAMI_OLED_WHITE'] = 'أبيض';
-Blockly.Msg['DISPLAY_STEAMI_OLED_BLACK'] = 'أسود';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETBACKGROUND_TOOLTIP'] = 'يتيح عكس إضاءة خلفية الشاشة.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_CLEARSCREEN_TITLE'] = '[الشاشة] مسح الشاشة';
-Blockly.Msg['DISPLAY_STEAMI_OLED_CLEARSCREEN_TOOLTIP'] = 'يتيح مسح محتوى شاشة OLED.';
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'إذا كان الزر %1 %2 ف';
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TOOLTIP'] = 'يتيح تنفيذ تعليمات حسب حالة أزرار بطاقة STeaMi المدمجة (A, B, Menu, Up, Down, Left, Right).';

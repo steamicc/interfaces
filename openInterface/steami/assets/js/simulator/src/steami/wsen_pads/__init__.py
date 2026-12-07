@@ -2,10 +2,7 @@
 
 from steami import Pressure, Steami, Temperature
 from wsen_pads.const import ODR_1_HZ, ODR_200_HZ
-
-
-class WSENPADSDeviceNotFound(OSError):
-    pass
+from wsen_pads.exceptions import WSENPADSDeviceNotFound
 
 
 class WSEN_PADS:

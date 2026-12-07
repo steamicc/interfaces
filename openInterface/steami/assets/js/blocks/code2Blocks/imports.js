@@ -18,6 +18,7 @@ const LIB_IMPORT = {
     IMPORT_STEAMI: "import steami",
     IMPORT_STEAMI_STAR: "from steami import *",
     IMPORT_STEAMI_SCREEN_MOD: "from steami_screen import Screen",
+    IMPORT_STEAMI_SCREEN_MODULE: "import steami_screen",
     IMPORT_STEAMI_TEMPERATURE: "from steami import Temperature",
     IMPORT_STEAMI_HUMIDITY: "from steami import Humidity",
     IMPORT_STEAMI_PRESSURE: "from steami import Pressure",
@@ -185,6 +186,7 @@ const CLASS_METHODS = {
     "steami.Led": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.UsbFile": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.Pad": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
+    "steami_screen.Screen": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
 };
 
 const MICROPYTHON_CLASSES = {

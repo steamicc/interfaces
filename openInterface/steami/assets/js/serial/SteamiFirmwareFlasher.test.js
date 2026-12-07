@@ -23,7 +23,6 @@ const firmwareDeps = {
 	getFirmwareVersion: () => firmwareVersion,
 	getFirmwareFile: () => firmwareFile,
 	getFirmwareUrl: () => `/openInterface/steami/assets/firmware/${firmwareFile}`,
-	notifyError: (m) => events.push(`notifyError:${m}`),
 };
 
 function hexRecord(byteCount, address, recordType, bytes) {
@@ -52,6 +51,9 @@ async function testParseIntelHex() {
 	// 3. Empty input rejected
 	assert.throws(() => flasher.parseIntelHexToBinary('   '), /Empty/);
 
+	// 3b. Truncated file without the end-of-file record (type 01) rejected
+	assert.throws(() => flasher.parseIntelHexToBinary(lines.slice(0, -1).join('\r\n')), /end-of-file/);
+
 	// 4. Real bundled STeaMi MicroPython .bin firmware
 	assert.strictEqual(firmwareFile, `steami-micropython-firmware-${firmwareVersion}.bin`);
 	const firmware = fs.readFileSync(path.resolve(__dirname, '../../firmware', firmwareFile));
@@ -69,6 +71,11 @@ function testVersionAndBannerHelpers() {
 	assert.strictEqual(flasher.compareVersions('v0.28.9', 'v0.28.10'), -1);
 	assert.strictEqual(flasher.compareVersions('v0.62.2', 'v0.62.2'), 0);
 	assert.strictEqual(flasher.compareVersions('v1.0.0', 'v0.62.2'), 1);
+	// A suffix never makes a component NaN: only the numeric core is compared.
+	assert.strictEqual(flasher.compareVersions('v0.63.1-dirty', 'v0.63.1'), 0);
+	assert.strictEqual(flasher.compareVersions('v0.63.2-rc1', 'v0.63.1'), 1);
+	assert.strictEqual(flasher.compareVersions('v0.63.0-3-gabc1234', 'v0.63.1'), -1);
+	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'v0.63.1-dirty' }, 'v0.63.1'), 'up-to-date');
 
 	assert.strictEqual(flasher.decideFirmwareAction({ micropython: false }, 'v0.62.2'), 'absent');
 	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: null }, 'v0.62.2'), 'outdated');
@@ -103,6 +110,36 @@ function testVersionAndBannerHelpers() {
 	assert.strictEqual(flasher.classifyFlashError({ name: 'SecurityError', message: 'Access denied.' }), 'accessDenied');
 	assert.strictEqual(flasher.classifyFlashError(new Error('Unable to claim interface.')), 'claimed');
 	assert.strictEqual(flasher.classifyFlashError(Object.assign(new Error('nope'), { code: 'WEBUSB_UNAVAILABLE' })), 'webusbUnavailable');
+}
+
+async function testFetchFirmwareBinary() {
+	const bytes = new Uint8Array([1, 2, 3]);
+	const okResponse = { ok: true, status: 200, arrayBuffer: async () => bytes.buffer };
+	const buf = await flasher.fetchFirmwareBinary('fw.bin', async () => okResponse);
+	assert.deepStrictEqual([...new Uint8Array(buf)], [1, 2, 3]);
+
+	// Network error ("Failed to fetch"), HTTP error and body cut mid-download
+	// are all reported as fetchFailed, not as the generic WebUSB error.
+	const failures = [
+		async () => {
+			throw new TypeError('Failed to fetch');
+		},
+		async () => ({ ok: false, status: 404 }),
+		async () => ({ ok: true, status: 200, arrayBuffer: async () => { throw new TypeError('network error'); } })
+	];
+	for (const fetchImpl of failures) {
+		await assert.rejects(flasher.fetchFirmwareBinary('fw.bin', fetchImpl), (err) => {
+			assert.strictEqual(err.code, 'FIRMWARE_FETCH_FAILED');
+			assert.strictEqual(flasher.classifyFlashError(err), 'fetchFailed');
+			return true;
+		});
+	}
+
+	// A malformed .hex is a firmware error, not a download error.
+	await assert.rejects(
+		flasher.fetchFirmwareBinary('fw.hex', async () => ({ ok: true, status: 200, text: async () => ':00000001FF' })),
+		(err) => err.code === undefined && /no data records/.test(err.message)
+	);
 }
 
 async function testResyncDaplink() {
@@ -140,6 +177,45 @@ async function testResyncDaplink() {
 	const res2 = await flasher.resyncDaplink(silentTransport, { timeoutMs: 20 });
 	assert.deepStrictEqual(res2, { synced: false, discarded: 0 });
 	assert.strictEqual(silentClosed, true);
+
+	// 3. Zero-length packets are discarded instead of throwing RangeError
+	const zlpReplies = [new DataView(new ArrayBuffer(0)), new DataView(new Uint8Array([0x00, 0x01]).buffer)];
+	const zlpTransport = {
+		async open() {},
+		async write() {},
+		async read() {
+			return zlpReplies.shift();
+		},
+		async close() {}
+	};
+	assert.deepStrictEqual(await flasher.resyncDaplink(zlpTransport, { timeoutMs: 50 }), { synced: true, discarded: 1 });
+
+	// 4. Like WebUSB, close() cancels the read still pending after the timeout:
+	// that late rejection must not surface as an unhandled rejection.
+	const unhandled = [];
+	const onUnhandled = (reason) => unhandled.push(reason);
+	process.on('unhandledRejection', onUnhandled);
+	try {
+		let rejectRead;
+		const cancelTransport = {
+			async open() {},
+			async write() {},
+			read() {
+				return new Promise((resolve, reject) => {
+					rejectRead = reject;
+				});
+			},
+			async close() {
+				rejectRead(new Error('The transfer was cancelled.'));
+			}
+		};
+		const res4 = await flasher.resyncDaplink(cancelTransport, { timeoutMs: 20 });
+		assert.deepStrictEqual(res4, { synced: false, discarded: 0 });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.deepStrictEqual(unhandled, []);
+	} finally {
+		process.off('unhandledRejection', onUnhandled);
+	}
 }
 
 async function testFlashDevice() {
@@ -411,6 +487,7 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 		},
 		document: dom,
 		...firmwareDeps,
+		notifyError: (m) => events.push(`notifyError:${m}`),
 		probeAttemptMs: 30,
 		probeRetryMs: 30,
 		probePostFlashMs: 80,
@@ -545,10 +622,6 @@ async function testConnectionFlows() {
 
 	// 8. Flash error (user cancels WebUSB picker) resets state and does not show danger toast
 	{
-		const ctx = createMockConnection({ mode: 'missing' });
-		const origReq = flasher.requestSteamiUsbDevice;
-		const errConn = createMockConnection({ mode: 'missing' });
-		// Override flashFirmware test with rejecting requestSteamiUsbDevice via a fresh connection
 		const events = [];
 		const dom = createFakeDom();
 		const conn = {
@@ -583,9 +656,51 @@ async function testConnectionFlows() {
 		assert.strictEqual(conn._isFlashingFirmware, false);
 		assert.strictEqual(events.some((e) => e.startsWith('notify:')), false);
 		assert.ok(events.some((e) => e.startsWith('console:warning:')));
-		void origReq;
-		void errConn;
-		void ctx;
+	}
+
+	// 9. Network error while downloading the firmware -> fetchFailed message, not the generic one
+	{
+		const conn = {
+			initialized: true,
+			serial: { isConnected: false, isDownloading: false, port: null, reset() {} },
+			repl: null,
+			async waitInitialization() {},
+			async connectBoard() {},
+			async uploadPython() {},
+			async openRepl() {},
+			async doDisconnect() {},
+			reset() {}
+		};
+		const events = [];
+		enhanceSteamiConnection(conn, {
+			flasher: {
+				...flasher,
+				isWebUsbAvailable: () => true,
+				requestSteamiUsbDevice: async () => ({ fakeUsb: true }),
+				fetchFirmwareBinary: (url) => flasher.fetchFirmwareBinary(url, async () => {
+					throw new TypeError('Failed to fetch');
+				}),
+				flashDevice: async () => {
+					events.push('flashDevice');
+				}
+			},
+			monitor: { setup() {}, writeConsole(msg, color) { events.push(`console:${color}:${msg}`); } },
+			pseudoModal: { openModal() {}, closeModal() {} },
+			document: createFakeDom(),
+			...firmwareDeps,
+			notifyError: (m) => events.push(`notify:${m}`)
+		});
+		// Make translate() show the i18n key so the error kind is visible.
+		globalThis.jsonPath = (key) => `[${key}]`;
+		let ok;
+		try {
+			ok = await conn.flashFirmware({ resumeUpload: false });
+		} finally {
+			delete globalThis.jsonPath;
+		}
+		assert.strictEqual(ok, false);
+		assert.strictEqual(events.includes('flashDevice'), false);
+		assert.ok(events.some((e) => e.startsWith('notify:') && e.includes('errors.fetchFailed')), events.join('\n'));
 	}
 }
 
@@ -772,6 +887,7 @@ async function testMicropythonReplUtf8Upload() {
 (async () => {
 	await testParseIntelHex();
 	testVersionAndBannerHelpers();
+	await testFetchFirmwareBinary();
 	await testResyncDaplink();
 	await testFlashDevice();
 	await testUsbDeviceSelection();

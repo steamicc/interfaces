@@ -1,11 +1,4 @@
-const FUNCTIONS_STEAMI = {
-DEF_LOG_ERASE: `
-def log_erase():
-  flash.clear_flash()
-  sleep_ms(500)
-  print("Flash erased.")`
-
-};
+const FUNCTIONS_STEAMI = {};
 function steamiImport(name) {
     Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));
 }

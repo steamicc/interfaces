@@ -25,17 +25,20 @@ Blockly.Python.display_steami_drawOledLine = function (block) {
     return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
-function steamiHasFollowingShow(block) {
-    for (let next = block && block.getNextBlock(); next; next = next.getNextBlock()) {
-        if (next.type === "display_steami_show") return true;
-        if (next.getDescendants(false).some((desc) => desc.type === "display_steami_show")) return true;
+// True when the next blocks only draw on the screen up to an enabled "show"
+// block. Screen blocks have no statement input, so that "show" always runs
+// right after them. A "show" anywhere else (in a branch, after a loop) may not run.
+function steamiShowFollows(block) {
+    for (let next = block.getNextBlock(); next; next = next.getNextBlock()) {
+        if (next.type === "display_steami_show" && next.isEnabled()) return true;
+        if (!next.type.startsWith("display_steami_")) return false;
     }
     return false;
 }
 
 Blockly.Python.display_steami_clearOledScreen = function (block) {
     const screen = steamiInstance("Screen");
-    if (steamiHasFollowingShow(block)) {
+    if (steamiShowFollows(block)) {
         return `${screen}.clear()` + NEWLINE;
     }
     return `${screen}.clear()` + NEWLINE + `${screen}.show()` + NEWLINE;
@@ -70,8 +73,10 @@ Blockly.Python.display_steami_title = function (block) {
 Blockly.Python.display_steami_value = function (block) {
     const screen = steamiInstance("Screen");
     const value = steamiValue(block, "VALUE", "0");
+    // A text block gives a string literal; any other block (variable, number) may not be a string.
+    const unitBlock = block.getInputTargetBlock("UNIT");
     const unit = steamiValue(block, "UNIT", "''");
-    return `${screen}.value(${value}, unit=${unit})` + NEWLINE;
+    return `${screen}.value(${value}, unit=${!unitBlock || unitBlock.type === "text" ? unit : `str(${unit})`})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_gauge = function (block) {
