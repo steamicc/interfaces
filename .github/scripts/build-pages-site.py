@@ -83,6 +83,13 @@ WIKI_CODE_SOURCE = ".github/pages/wiki-code.js"
 WIKI_CODE_PATH = "/openInterface/steami/assets/js/pages-dev/wiki-code.js"
 WIKI_CODE_ENTRY_POINTS = ("steami/index.html",)
 
+# Dev-site notice: a pseudo-modal, on the first visit only, saying that this is
+# the experimental development version of the editor (see the file). Loaded at
+# the end of <body>; it waits for the modal API and the end of the loading.
+DEV_NOTICE_SOURCE = ".github/pages/dev-notice.js"
+DEV_NOTICE_PATH = "/openInterface/steami/assets/js/pages-dev/dev-notice.js"
+DEV_NOTICE_ENTRY_POINTS = ("steami/index.html",)
+
 # The page carries an empty Content-Security-Policy meta tag. It enforces
 # nothing, but Chrome's preload scanner stops fetching ahead once it meets a
 # CSP meta tag: the ~200 classic scripts are then downloaded one after the
@@ -148,6 +155,19 @@ def add_wiki_code(output):
         page.write_text(html.replace("<head>", tag), encoding="utf-8")
 
 
+def add_dev_notice(output):
+    target = output / DEV_NOTICE_PATH.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / DEV_NOTICE_SOURCE, target)
+    tag = f'<script src="{DEV_NOTICE_PATH}"></script>\n</body>'
+    for rel in DEV_NOTICE_ENTRY_POINTS:
+        page = output / rel
+        html = page.read_text(encoding="utf-8")
+        if html.count("</body>") != 1:
+            raise SystemExit(f"{rel}: expected exactly one </body> for the dev-notice script")
+        page.write_text(html.replace("</body>", tag), encoding="utf-8")
+
+
 def drop_empty_csp(output):
     for rel in EMPTY_CSP_ENTRY_POINTS:
         page = output / rel
@@ -194,6 +214,7 @@ def main():
             stub.write_text(STUB_HEADER + body, encoding="utf-8")
     (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
     add_wiki_code(output)
+    add_dev_notice(output)
     drop_empty_csp(output)
 
     verify_entry_points(output)
