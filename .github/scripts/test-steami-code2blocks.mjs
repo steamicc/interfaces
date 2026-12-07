@@ -1237,6 +1237,46 @@ ecran.show()
       'steami_screen = Screen\\(\\)[\\s\\S]*ecran = steami_screen'],
   },
   {
+    // steamicc/interfaces#99: begin() makes no block, so it does not create the
+    // instance of the blocks: with every other call raw, no alias (NameError).
+    name: 'sensor-with-only-raw-calls-keeps-its-instance',
+    code: `from steami import Pressure
+p = Pressure()
+p.begin()
+print(p.altitude(1013.25))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['from steami import Pressure', 'p = Pressure()', 'p.begin()', 'p.altitude(1013.25)'],
+    regenMustExclude: ['steami_pressure'],
+  },
+  {
+    name: 'screen-with-only-raw-calls-keeps-its-instance',
+    code: `from steami import Screen
+from steami_screen import RED
+ecran = Screen()
+ecran.begin()
+ecran.gauge(50, min_val=0, max_val=100, color=RED)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['from steami import Screen', 'ecran = Screen()', 'ecran.begin()',
+      'ecran.gauge(50, min_val=0, max_val=100, color=RED)'],
+    regenMustExclude: ['= steami_screen', 'steami_screen = ', 'steami_screen.'],
+  },
+  {
+    // begin() alone is not translated: the program keeps its sensor.
+    name: 'begin-only-instance-is-kept',
+    code: `from steami import Temperature
+t = Temperature()
+t.begin()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['from steami import Temperature', 't = Temperature()', 't.begin()'],
+    regenMustExclude: ['steami_temperature'],
+  },
+  {
     // steamicc/interfaces#73: an import over several lines, every name translated.
     name: 'multiline-steami-import-is-removed',
     code: `from steami import (
