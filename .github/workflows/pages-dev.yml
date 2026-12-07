@@ -51,6 +51,9 @@ jobs:
       - name: Test the opening of a wiki program (#code=)
         run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-wiki-code.mjs
 
+      - name: Test the first-visit notice of the dev site
+        run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-dev-notice.mjs
+
       - name: Upload the simulator report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
