@@ -115,3 +115,7 @@ jobs:
           name: steami-simulator-e2e
           path: ${{ runner.temp }}/steami-e2e-report
           if-no-files-found: ignore
+
+      - name: Check the autocompletion tree against the library API
+        working-directory: interfaces
+        run: python3 .github/scripts/check-steami-autocomplete.py ../validator
