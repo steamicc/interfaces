@@ -1,6 +1,6 @@
 // Run via: .github/scripts/with-steami-browser.sh . node .github/scripts/test-steami-code2blocks.mjs
 // Optional argument: path to a micropython-steami-lib checkout for the raw-example diagnostic.
-import {readFile} from 'node:fs/promises';
+import {readdir, readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
@@ -1234,7 +1234,9 @@ ecran.show()
       'from steami_screen import RED'],
     regenMustExclude: ['ecran = Screen()', 'ecran.begin()', 't = Temperature()'],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*screen\\.begin\\(\\))',
-      'steami_screen = Screen\\(\\)[\\s\\S]*ecran = steami_screen'],
+      'steami_screen = Screen\\(\\)[\\s\\S]*ecran = steami_screen',
+      // steamicc/interfaces#101: the raw drawing call runs on to the show()
+      'steami_screen\\.clear\\(\\)\\nsteami_screen\\.title'],
   },
   {
     // steamicc/interfaces#99: begin() makes no block, so it does not create the
@@ -1395,7 +1397,42 @@ finally:
       'gestes = steami_gesture', 'ecran.gauge(h, min_val=0, max_val=100, color=COULEUR_JAUGE)', 'from steami_screen import BLUE, RED'],
     regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
-      'from steami import Gesture, Steami\\n'],
+      'from steami import Gesture, Steami\\n',
+      // steamicc/interfaces#101: the show() after the if/elif/else is enough
+      'steami_screen\\.clear\\(\\)\\n\\s*if page == 0:'],
+  },
+  {
+    // steamicc/interfaces#101: every branch of the if/else shows the screen.
+    name: 'clear-before-an-if-else-showing-in-every-branch',
+    code: `from steami import Screen
+ecran = Screen()
+page = 0
+ecran.clear()
+if page == 0:
+    ecran.title("Page 0")
+    ecran.show()
+else:
+    ecran.title("Page 1")
+    ecran.show()
+`,
+    expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
+    regenMustMatch: ['steami_screen\\.clear\\(\\)\\nif page == 0:'],
+  },
+  {
+    // steamicc/interfaces#101: the else branch does not show the cleared screen.
+    name: 'clear-before-an-if-else-with-a-branch-not-showing',
+    code: `from steami import Screen
+ecran = Screen()
+page = 0
+ecran.clear()
+if page == 0:
+    ecran.title("Page 0")
+    ecran.show()
+else:
+    ecran.title("Page 1")
+`,
+    expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
+    regenMustInclude: ['steami_screen.clear()\nsteami_screen.show()\nif page == 0:'],
   },
 ];
 
@@ -1522,6 +1559,33 @@ try {
     console.log(legacyLog.error ?? legacyLog.code);
   }
 
+  // Block XML for the clear()/show() cases (steamicc/interfaces#101): each
+  // helper takes the XML of the blocks that follow it.
+  const stmt = (type, inner = '', attrs = '') => next =>
+    `<block type="${type}"${attrs}>${inner}${next ? `<next>${next}</next>` : ''}</block>`;
+  const seq = (...blocks) => blocks.reduceRight((next, b) => b(next), '');
+  const textXml = s => `<block type="text"><field name="TEXT">${s}</field></block>`;
+  const cond = name => `<block type="variables_get"><field name="VAR">${name}</field></block>`;
+  const clear = stmt('display_steami_clearOledScreen');
+  const show = stmt('display_steami_show');
+  const title = (s, value = textXml(s)) => stmt('display_steami_title', `<value name="TEXT">${value}</value>`);
+  const setVar = (name, value) => stmt('variables_set', `<field name="VAR">${name}</field>` +
+    `<value name="VALUE"><block type="math_number"><field name="NUM">${value}</field></block></value>`);
+  const pause = (attrs = '') => stmt('io_pause', '<field name="UNIT">MILLI</field>' +
+    '<value name="TIME"><block type="math_number"><field name="NUM">500</field></block></value>', attrs);
+  const flow = kind => stmt('controls_flow_statements', `<field name="FLOW">${kind}</field>`);
+  const raw = code => stmt('untranslatable_block', `<field name="CODE">${code}</field>`);
+  // if/elif.../else: one condition per branch in `branches`, `otherwise` is the else chain.
+  const ifBlock = (branches, otherwise) => stmt('controls_if',
+    `<mutation elseif="${branches.length - 1}" else="${otherwise === undefined ? 0 : 1}"></mutation>` +
+    branches.map((body, i) => `<value name="IF${i}">${cond('c' + i)}</value><statement name="DO${i}">${body}</statement>`).join('') +
+    (otherwise === undefined ? '' : `<statement name="ELSE">${otherwise}</statement>`));
+  const loop = (type, body) => stmt(type, type === 'controls_repeat'
+    ? `<value name="TIMES"><block type="math_number"><field name="NUM">3</field></block></value><statement name="DO">${body}</statement>`
+    : `<field name="MODE">WHILE</field><value name="BOOL">${cond('c')}</value><statement name="DO">${body}</statement>`);
+  // The clear() of the blocks followed by a show(), at any indentation.
+  const CLEAR_THEN_SHOW = /steami_screen\.clear\([^)]*\)\n\s*steami_screen\.show\(\)/;
+
   // Block programs whose generated code depends on the neighbouring blocks.
   const GENERATED = [
     {
@@ -1549,6 +1613,131 @@ try {
         '<next><block type="display_steami_show"></block></next></block></next></block>',
       include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nsteami_screen.show()"],
     },
+    // clear() needs no show() of its own: every path shows the screen next.
+    {
+      name: 'clear leaves the show to a show after an if without else',
+      xml: seq(clear, ifBlock([title('A')(null)]), show),
+      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title(str('A'))\nsteami_screen.show()"],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      // openInterface/steami/examples/07-temperature-barre-ecran.py
+      name: 'clear leaves the show to a show after an if/else that computes and draws',
+      xml: seq(clear, title('T'), ifBlock([title('A')(null)], seq(setVar('temp', 21), title('B'),
+        stmt('display_steami_bar', `<value name="VALUE">${cond('temp')}</value>`))), show),
+      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nif c0:", 'temp = 21', '\nsteami_screen.show()'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to every branch of an if/elif/else',
+      xml: seq(clear, ifBlock([seq(title('A'), show), seq(title('B'), show)], seq(title('C'), show))),
+      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title(str('A'))\n  steami_screen.show()\nelif c1:"],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to nested if/else branches',
+      xml: seq(clear, ifBlock([seq(ifBlock([show(null)], show(null)))], seq(title('C'), show))),
+      include: ['steami_screen.clear()\nif c0:\n  if c0:\n    steami_screen.show()\n  else:\n    steami_screen.show()\nelse:'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a branch that leaves after showing',
+      xml: loop('controls_repeat', seq(clear, ifBlock([seq(title('A'), show, flow('CONTINUE'))]), title('B'), show))(null),
+      include: ["  steami_screen.clear()\n  if c0:\n    steami_screen.title(str('A'))\n    steami_screen.show()\n    continue"],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a block that shows its text',
+      xml: seq(clear, stmt('display_steami_addOledText', `<value name="TEXT">${textXml('A')}</value>`)),
+      include: ['steami_screen.clear()\nsteami_screen.text('],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear skips a disabled pause before the show',
+      xml: seq(clear, pause(' disabled="true"'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()'],
+      exclude: [/sleep/, 'steami_screen.show()\nsteami_screen.show()'],
+    },
+    {
+      name: 'clear leaves the show to a show after a repeat loop that draws',
+      xml: seq(clear, loop('controls_repeat', title('A')(null)), show),
+      include: ['steami_screen.clear()\nfor ', "  steami_screen.title(str('A'))\nsteami_screen.show()"],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear at the end of an if branch leaves the show to a show after the if',
+      xml: seq(ifBlock([seq(title('A'), clear)]), show),
+      include: ['if c0:', '  steami_screen.clear()\nsteami_screen.show()'],
+      exclude: [/steami_screen\.clear\(\)\n  steami_screen\.show\(\)/],
+    },
+    {
+      name: 'clear leaves the show to raw drawing code on the screen of the blocks',
+      xml: seq(raw('ecran = steami_screen'), clear, raw('ecran.graph([1, 2], min_val=0, max_val=3, color=RED)'), show),
+      include: ['steami_screen.clear()\necran.graph('],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'background leaves the show to the drawing that follows',
+      xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A'), show),
+      include: ["steami_screen.clear((255, 255, 255))\nsteami_screen.title(str('A'))\nsteami_screen.show()"],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    // clear() keeps its show(): some path waits or leaves before any show.
+    {
+      name: 'clear shows when one branch of an if/else has no show',
+      xml: seq(clear, ifBlock([show(null)], title('B')(null))),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif c0:'],
+    },
+    {
+      name: 'clear shows when a branch leaves before the show',
+      xml: loop('controls_repeat', seq(clear, ifBlock([flow('BREAK')(null)]), show))(null),
+      include: ['  steami_screen.clear()\n  steami_screen.show()\n  if c0:\n    break'],
+    },
+    {
+      name: 'clear shows before a pause',
+      xml: seq(clear, pause(), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nutime.sleep_ms(500)\nsteami_screen.show()'],
+    },
+    {
+      name: 'clear shows when a branch pauses before the show',
+      xml: seq(clear, ifBlock([pause()(null)]), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif c0:'],
+    },
+    {
+      name: 'clear shows when the only show is in a while loop',
+      xml: seq(clear, loop('controls_whileUntil', show(null))),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nwhile c:'],
+    },
+    {
+      name: 'clear shows when the only show is in a repeat loop',
+      xml: seq(clear, loop('controls_repeat', show(null))),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nfor '],
+    },
+    {
+      name: 'clear shows when a drawing waits for a button',
+      xml: seq(clear, title('', '<block type="io_steami_waitForButton"></block>'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nsteami_screen.title(str(steami_buttons.wait_for_press()))'],
+    },
+    {
+      name: 'clear shows before unknown raw code',
+      xml: seq(clear, raw('sleep(1)'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nsleep(1)'],
+    },
+    {
+      name: 'clear shows before raw drawing code on another screen',
+      xml: seq(clear, raw('other.title(&quot;A&quot;)'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nother.title("A")'],
+    },
+    {
+      name: 'clear shows when the show after the if is in an enclosing loop only',
+      xml: seq(loop('controls_repeat', ifBlock([clear(null)])(null)), show),
+      include: ['    steami_screen.clear()\n    steami_screen.show()'],
+    },
+    {
+      name: 'background shows when nothing shows after it',
+      xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">0</field>'), title('A')),
+      include: ['steami_screen.clear((0, 0, 0))\nsteami_screen.show()'],
+    },
     {
       name: 'value converts a non-text unit',
       xml: '<block type="display_steami_value"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
@@ -1568,11 +1757,37 @@ try {
         return 'ERR: ' + e.message;
       }
     })()`);
-    const ok = gc.include.every(s => code.includes(s));
+    const ok = !code.startsWith('ERR: ') && gc.include.every(s => code.includes(s))
+      && !(gc.exclude || []).some(e => (e instanceof RegExp ? e.test(code) : code.includes(e)));
     console.log(`${ok ? 'PASS' : 'FAIL'} generated: ${gc.name}`);
     if (!ok) {
       failed += 1;
       console.log(code);
+    }
+  }
+
+  // The built-in block examples: their blocks still generate the Python saved
+  // with them (steamicc/interfaces#101: an extra show() after clear() in 07).
+  const examplesDir = new URL('../../openInterface/steami/examples/', import.meta.url);
+  for (const file of (await readdir(examplesDir)).filter(name => name.endsWith('.py')).sort()) {
+    const text = await readFile(new URL(file, examplesDir), 'utf8');
+    const xml = text.match(/^Blocks: ([\s\S]*?<\/xml>)/m)?.[1];
+    const saved = text.split('"""').slice(2).join('"""').trim();
+    const code = xml && await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(${JSON.stringify(xml)}), ws);
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const ok = Boolean(code) && code.trim() === saved;
+    console.log(`${ok ? 'PASS' : 'FAIL'} example blocks generate their saved code: ${file}`);
+    if (!ok) {
+      failed += 1;
+      console.log(code ?? 'no Blocks XML');
     }
   }
 

@@ -25,15 +25,149 @@ Blockly.Python.display_steami_drawOledLine = function (block) {
     return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
-// True when the next blocks only draw on the screen up to an enabled "show"
-// block. Screen blocks have no statement input, so that "show" always runs
-// right after them. A "show" anywhere else (in a branch, after a loop) may not run.
-function steamiShowFollows(block) {
-    for (let next = block.getNextBlock(); next; next = next.getNextBlock()) {
-        if (next.type === "display_steami_show" && next.isEnabled()) return true;
-        if (!next.type.startsWith("display_steami_")) return false;
+// A clear() only fills the frame in memory: the "clear screen" and "background"
+// blocks add a show() unless the screen is surely refreshed right after them.
+// That show() would otherwise send a blank frame before the next one: the
+// screen flickers (steamicc/interfaces#101).
+//
+// The next blocks are walked as a small must-reach analysis with three states:
+// - SHOWS: every path refreshes the screen before it can wait or leave;
+// - FALLTHROUGH: every path runs on to the next block, nothing shown yet;
+// - ABORT: a path may wait, loop with no end, leave (return, break, raise) or
+//   run unknown code: the cleared screen would stay hidden meanwhile.
+const STEAMI_SHOWS = "shows";
+const STEAMI_FALLTHROUGH = "fallthrough";
+const STEAMI_ABORT = "abort";
+
+// Value blocks that wait for the user or for a sensor.
+const STEAMI_BLOCKING_VALUES = new Set([
+    "io_steami_waitForButton",
+    "sensors_steami_gestureTimeout",
+    "sensors_steami_compassCalibrationOk",
+    "sensors_steami_magnetometerCalibrationOk",
+]);
+
+// Blocks that draw and show at once.
+const STEAMI_SELF_SHOWING = new Set([
+    "display_steami_addOledText",
+    "display_steami_setOledPixel",
+    "display_steami_drawOledLine",
+]);
+
+// Statements that neither wait nor leave: computations and one-shot outputs.
+// Every other display_steami_* statement only draws in the frame.
+const STEAMI_STRAIGHT_STATEMENTS = new Set([
+    "variables_set",
+    "math_change",
+    "lists_setIndex",
+    "lists_append",
+    "lists_reverse",
+    "lists_sort",
+    "lists_getIndex",
+    "text_append",
+    "text_comment",
+    "comment_docstrings",
+    "controls_pass_statements",
+    "io_initChronometer",
+    "io_steami_tone",
+    "io_steami_noTone",
+    "io_steami_padInput",
+    "io_steami_padOutput",
+    "io_steami_padWrite",
+]);
+
+// Loops that end: they may run zero times, so they never show for sure.
+const STEAMI_FINITE_LOOPS = new Set(["controls_repeat", "controls_for", "controls_forEach"]);
+
+// Screen methods that only draw in the frame, as raw code keeps them (ex: a
+// colour the blocks cannot express).
+const STEAMI_SCREEN_DRAWING = "title|subtitle|value|gauge|bar|graph|menu|compass|watch|face|text|pixel|line|circle|rect|triangle|arc|clear";
+
+function steamiHasBlockingValue(block) {
+    return block.inputList.some((input) => {
+        if (input.connection?.type !== Blockly.ConnectionType.INPUT_VALUE) return false;
+        const target = input.connection.targetBlock();
+        return target && target.getDescendants(false).some((b) => STEAMI_BLOCKING_VALUES.has(b.type));
+    });
+}
+
+// The names raw code gives to the screen of the blocks: steami_screen, and the
+// program's variable that code-to-blocks rewrites into `ecran = steami_screen`.
+function steamiScreenNames(workspace) {
+    const names = new Set(["steami_screen"]);
+    for (const raw of workspace.getBlocksByType("untranslatable_block", false)) {
+        const alias = (raw.getFieldValue("CODE") || "").trim().match(/^([A-Za-z_]\w*)\s*=\s*steami_screen$/);
+        if (alias && raw.isEnabled()) names.add(alias[1]);
     }
-    return false;
+    return names;
+}
+
+// One raw line calling the screen of the blocks, with no call in its arguments.
+function steamiRawScreenCall(block) {
+    const call = (block.getFieldValue("CODE") || "").trim()
+        .match(new RegExp(`^([A-Za-z_]\\w*)\\.(show|${STEAMI_SCREEN_DRAWING})\\(([^()\\n;]*)\\)$`));
+    if (!call || !steamiScreenNames(block.workspace).has(call[1])) return STEAMI_ABORT;
+    if (call[2] === "show") return call[3].trim() === "" ? STEAMI_SHOWS : STEAMI_ABORT;
+    return STEAMI_FALLTHROUGH;
+}
+
+function steamiBranches(block) {
+    if (block.type === "io_steami_onSwitchButtonState") return {names: ["DO"], exhaustive: false};
+    const names = [];
+    for (let i = 0; block.getInput("IF" + i); i++) names.push("DO" + i);
+    const exhaustive = Boolean(block.getInput("ELSE"));
+    if (exhaustive) names.push("ELSE");
+    return {names, exhaustive};
+}
+
+function steamiAnalyzeBlock(block) {
+    if (steamiHasBlockingValue(block)) return STEAMI_ABORT;
+    const type = block.type;
+    if (type === "display_steami_show" || STEAMI_SELF_SHOWING.has(type)) return STEAMI_SHOWS;
+    if (type === "display_steami_clearOledScreen" || type === "display_steami_setOledBackground") {
+        // Either the screen is shown after it, or it shows itself.
+        return steamiShowFollows(block) ? STEAMI_FALLTHROUGH : STEAMI_SHOWS;
+    }
+    if (type.startsWith("display_steami_") || STEAMI_STRAIGHT_STATEMENTS.has(type)) return STEAMI_FALLTHROUGH;
+    if (type === "untranslatable_block") return steamiRawScreenCall(block);
+    if (type === "controls_if" || type === "io_steami_onSwitchButtonState") {
+        const {names, exhaustive} = steamiBranches(block);
+        const states = names.map((name) => steamiAnalyzeChain(block.getInputTargetBlock(name)));
+        if (states.includes(STEAMI_ABORT)) return STEAMI_ABORT;
+        // A missing else runs on: only every branch of an if/else shows for sure.
+        return exhaustive && states.every((state) => state === STEAMI_SHOWS) ? STEAMI_SHOWS : STEAMI_FALLTHROUGH;
+    }
+    if (STEAMI_FINITE_LOOPS.has(type)) {
+        // Each turn reaches its end or a show (then the screen is up to date).
+        return steamiAnalyzeChain(block.getInputTargetBlock("DO")) === STEAMI_ABORT ? STEAMI_ABORT : STEAMI_FALLTHROUGH;
+    }
+    return STEAMI_ABORT;
+}
+
+function steamiAnalyzeChain(first) {
+    for (let block = first; block; block = block.getNextBlock()) {
+        // Blockly generates no code for a disabled block and runs on with the next one.
+        if (!block.isEnabled()) continue;
+        const state = steamiAnalyzeBlock(block);
+        if (state !== STEAMI_FALLTHROUGH) return state;
+    }
+    return STEAMI_FALLTHROUGH;
+}
+
+// True when the screen is surely shown after this block, before the program
+// can wait or leave. A chain that runs to the end of an if branch goes on
+// after the if: the show may follow it there.
+function steamiShowFollows(block) {
+    let state = steamiAnalyzeChain(block.getNextBlock());
+    for (let inner = block; state === STEAMI_FALLTHROUGH;) {
+        // The block holding this chain in one of its statement inputs. Out of a
+        // loop, a function or the program, the show would come too late.
+        const parent = inner.getSurroundParent();
+        if (!parent || (parent.type !== "controls_if" && parent.type !== "io_steami_onSwitchButtonState")) break;
+        state = steamiAnalyzeChain(parent.getNextBlock());
+        inner = parent;
+    }
+    return state === STEAMI_SHOWS;
 }
 
 Blockly.Python.display_steami_clearOledScreen = function (block) {
@@ -47,6 +181,9 @@ Blockly.Python.display_steami_clearOledScreen = function (block) {
 Blockly.Python.display_steami_setOledBackground = function (block) {
     const screen = steamiInstance("Screen");
     const color = block.getFieldValue("BACKGROUND") === "1" ? "(255, 255, 255)" : "(0, 0, 0)";
+    if (steamiShowFollows(block)) {
+        return `${screen}.clear(${color})` + NEWLINE;
+    }
     return `${screen}.clear(${color})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
