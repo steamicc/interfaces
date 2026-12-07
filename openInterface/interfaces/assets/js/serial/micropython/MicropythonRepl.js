@@ -373,7 +373,7 @@ class MicropythonRepl {
     _wikiAnnexCleanupCommands(requestedLibs, requestedFiles) {
         const annexFiles = (VittaInterface.wikiAnnexFiles || []).filter(name => requestedFiles.has(name));
         // Keep tracked modules that the program or one of its libraries may still reference.
-        const sources = [this._code, ...requestedLibs.map(lib => lib.code)];
+        const sources = [this._code, ...requestedLibs.map(lib => lib.code)].filter(source => typeof source === 'string');
         const referencedFiles = new Set();
         for (const source of sources) {
             for (const statement of source.matchAll(/\b(?:from|import)[ \t]+([^;#\r\n]+)/g)) {
@@ -392,6 +392,34 @@ class MicropythonRepl {
             "      tracked = f.read().splitlines()",
             "  annexes = " + JSON.stringify(annexFiles),
             "  keep = " + JSON.stringify(keepFiles),
+            // A kept module may import other tracked modules that only exist on the board
+            // (after a reload, the annexes are no longer known here): follow the imports of
+            // the kept tracked modules that are not sent again, as the scan above does.
+            "  files = os.listdir()",
+            "  sent = " + JSON.stringify([...requestedFiles]),
+            "  first = '_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'",
+            "  pending = [name for name in keep if name in tracked and name not in sent]",
+            "  while pending:",
+            "    name = pending.pop()",
+            "    if name not in files:",
+            "      continue",
+            "    with open(name, 'r') as f:",
+            "      for line in f:",
+            "        for statement in line.split('#')[0].split(';'):",
+            "          words = statement.split()",
+            "          for i in range(len(words)):",
+            "            if words[i] in ('from', 'import'):",
+            "              for clause in ' '.join(words[i + 1:]).split(','):",
+            "                clause = clause.strip()",
+            "                n = 0",
+            "                while n < len(clause) and (clause[n] in first or (n and clause[n] in '0123456789')):",
+            "                  n += 1",
+            "                module = clause[:n] + '.py'",
+            "                if n and module not in keep:",
+            "                  keep.append(module)",
+            "                  if module in tracked and module not in sent:",
+            "                    pending.append(module)",
+            "              break",
             "  for name in os.listdir():",
             "    if name not in tracked or not name.endswith('.py') or name in ['main.py', 'boot.py', 'variables_getter.py']:",
             "      continue",
