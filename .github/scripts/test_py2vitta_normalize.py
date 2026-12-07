@@ -4,6 +4,9 @@
 Run: python3 .github/scripts/test_py2vitta_normalize.py
 """
 
+import ast
+import contextlib
+import io
 import unittest
 
 from py2vitta import SteamiNormalizer
@@ -11,6 +14,14 @@ from py2vitta import SteamiNormalizer
 
 def normalize(source: str) -> str:
     return SteamiNormalizer().normalize(source)
+
+
+def run(source: str) -> str:
+    """What a script prints under CPython."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        exec(compile(source, "<test>", "exec"), {})  # noqa: S102 - test sources only
+    return out.getvalue()
 
 
 class TimeImportTests(unittest.TestCase):
@@ -247,6 +258,139 @@ class ForLoopRewriteTests(unittest.TestCase):
         src = "totals = [0] * 3\ntotals[next_idx()] += 1\n"
         out = normalize(src)
         self.assertIn("totals[next_idx()] += 1", out)
+
+
+class TupleAssignTests(unittest.TestCase):
+    # `a, b = x, y` is split into one assignment per target; Python evaluates
+    # every value first, so a value reading an earlier target needs a copy.
+    def test_swap_keeps_values(self):
+        src = "a = 1\nb = 2\na, b = b, a\nprint(a, b)\n"
+        out = normalize(src)
+        self.assertNotIn("a, b", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_subscript_swap_keeps_values(self):
+        src = "arr = [1, 2, 3]\ni = 0\nj = 2\narr[i], arr[j] = arr[j], arr[i]\nprint(arr)\n"
+        self.assertEqual(run(normalize(src)), run(src))
+
+    def test_values_with_calls_keep_their_order(self):
+        src = (
+            "log = []\n"
+            "def f(v):\n    log.append(v)\n    return v\n"
+            "x = 1\ny = 2\n"
+            "x, y = f(y), f(x)\n"
+            "print(x, y, log)\n"
+        )
+        self.assertEqual(run(normalize(src)), run(src))
+
+    def test_independent_values_need_no_temporary(self):
+        self.assertEqual(normalize("x, y = 1, 2\n"), "x = 1\ny = 2\n")
+
+    def test_temporary_avoids_existing_names(self):
+        src = "new_b = 9\na = 1\nb = 2\na, b = b, a\nprint(a, b, new_b)\n"
+        self.assertEqual(run(normalize(src)), run(src))
+
+
+class TupleTests(unittest.TestCase):
+    # Blocks only know lists, but a tuple keeps its type wherever a list
+    # would change what the program does.
+    def test_isinstance_tuple_kept(self):
+        out = normalize("def f(x):\n    return isinstance(x, (int, float))\n")
+        self.assertIn("isinstance(x, (int, float))", out)
+
+    def test_except_tuple_kept(self):
+        out = normalize("try:\n    g()\nexcept (OSError, ValueError):\n    pass\n")
+        self.assertIn("except (OSError, ValueError):", out)
+
+    def test_startswith_tuple_kept(self):
+        out = normalize("s = 'abc'\nprint(s.startswith(('a', 'b')))\n")
+        self.assertIn("s.startswith(('a', 'b'))", out)
+
+    def test_dict_key_tuple_kept(self):
+        src = "d = {(1, 2): 3}\nprint(d[1, 2])\n"
+        self.assertEqual(run(normalize(src)), run(src))
+
+    def test_compared_tuple_kept(self):
+        out = normalize("c = read()\nif c == (0, 0, 0):\n    print('off')\n")
+        self.assertIn("c == (0, 0, 0)", out)
+
+    def test_unsupported_percent_tuple_kept(self):
+        out = normalize("x = 3\nprint('%05d %d' % (x, x))\n")
+        self.assertIn("'%05d %d' % (x, x)", out)
+
+    def test_table_used_as_sequence_becomes_list(self):
+        src = (
+            "NAMES = ('A', 'B')\n"
+            "for k in range(len(NAMES)):\n    print(NAMES[k])\n"
+            "for n in NAMES:\n    print(n)\n"
+        )
+        out = normalize(src)
+        self.assertIn("NAMES = ['A', 'B']", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_table_used_otherwise_stays_tuple(self):
+        out = normalize("P = (1, 2)\nprint(P == (1, 2))\n")
+        self.assertIn("P = (1, 2)", out)
+
+    def test_iterated_and_searched_literals_become_lists(self):
+        out = normalize("x = 2\nif x in (1, 2):\n    for v in (3, 4):\n        print(v)\n")
+        self.assertIn("x in [1, 2]", out)
+        self.assertIn("for v in [3, 4]", out)
+
+
+class HelperTests(unittest.TestCase):
+    def test_repeat_text_locals_do_not_reuse_program_names(self):
+        # Blockly variables are workspace-wide: helper locals named `out` or
+        # `i` would be the program's `out` and `i` in the block editor.
+        out = normalize("out = 'x'\nfor i in range(3):\n    print('#' * i)\nprint(out)\n")
+        helper = next(
+            n for n in ast.parse(out).body if isinstance(n, ast.FunctionDef) and n.name == "repeat_text"
+        )
+        stored = {n.id for n in ast.walk(helper) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        self.assertTrue(stored)
+        self.assertTrue(all(name.startswith("repeat_text_") for name in stored), stored)
+
+
+class FormatSpecTests(unittest.TestCase):
+    def test_hex_fstring_kept(self):
+        out = normalize("addr = 16\nprint(f'0x{addr:02x}')\n")
+        self.assertIn("f'0x{addr:02x}'", out)
+
+    def test_hex_format_kept(self):
+        out = normalize("addr = 16\nprint('0x{:02x}'.format(addr))\n")
+        self.assertIn("'0x{:02x}'.format(addr)", out)
+
+    def test_repr_conversion_kept(self):
+        out = normalize("s = 'a'\nprint(f'{s!r}')\n")
+        self.assertIn("f'{s!r}'", out)
+
+    def test_escaped_braces(self):
+        src = "print('{{ {} }}'.format(1))\nprint('{{}} {}'.format(2))\nprint(f'{{x}} {3}')\n"
+        out = normalize(src)
+        self.assertNotIn(".format", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_zero_padded_and_width_integers(self):
+        src = "m = -5\nv = 42\nprint('{:02d}|{:3d}|{:04d}|{:03d}|{:5d}'.format(m, v, v, m, m))\n"
+        out = normalize(src)
+        self.assertNotIn(".format", out)
+        self.assertIn("def zero_pad(number, width):", out)
+        self.assertIn("def pad_left(value, width):", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_plain_f_has_six_decimals(self):
+        self.assertIn("round(x, 6)", normalize("x = 1.5\nprint(f'{x:f}')\n"))
+
+    def test_width_f_is_padded(self):
+        self.assertIn("pad_left(round(x, 2), 6)", normalize("x = 1.5\nprint('{:6.2f}'.format(x))\n"))
+
+    def test_repeated_call_argument_kept(self):
+        out = normalize("print('{0} {0}'.format(f()))\n")
+        self.assertIn("'{0} {0}'.format(f())", out)
+
+    def test_mixed_numbering_kept(self):
+        out = normalize("print('{} {0}'.format(1))\n")
+        self.assertIn("'{} {0}'.format(1)", out)
 
 
 if __name__ == "__main__":
