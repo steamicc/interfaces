@@ -1677,6 +1677,19 @@ try {
       exclude: [CLEAR_THEN_SHOW],
     },
     {
+      // wiki_steami docs/software/blocs/carte.md: a print between the clear and the drawing
+      name: 'clear leaves the show to a show after a print to the serial port',
+      xml: seq(clear, stmt('communication_serialWrite', `<value name="TEXT">${textXml('V1c')}</value>`), title('A'),
+        ifBlock([title('B')(null)], title('C')(null)), show),
+      include: ["steami_screen.clear()\nprint('V1c')\nsteami_screen.title(str('A'))"],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear shows before a graph print, which pauses',
+      xml: seq(clear, stmt('communication_graphSerialWrite', '<mutation items="0"></mutation>'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nprint('],
+    },
+    {
       name: 'background leaves the show to the drawing that follows',
       xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A'), show),
       include: ["steami_screen.clear((255, 255, 255))\nsteami_screen.title(str('A'))\nsteami_screen.show()"],

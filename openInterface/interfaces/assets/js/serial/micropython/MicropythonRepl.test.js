@@ -274,13 +274,15 @@ test('a board that stops answering rejects the upload after the silence delay', 
 test('abortUpload frees the page, and interrupts a board that went silent', { timeout: 5000 }, async () => {
 	const { repl, serial, consoleMessages, progress } = loadUploadingRepl(preparation());
 	serial.isDownloading = true;
+	repl.isOpen = true; // back at the prompt after the Traceback
 	repl.enqueueCommand('f = open("main.py", "w")');
 	const sandboxError = Object.assign(new Error('x'), { name: 'BoardStepError', boardError: 'MemoryError: no memory', silent: false });
 	await repl.abortUpload(sandboxError);
 	assert.strictEqual(serial.isDownloading, false);
 	assert.ok(repl.Queue.isEmpty());
 	assert.deepStrictEqual(progress, ['hide']);
-	assert.deepStrictEqual(consoleMessages, ['code.repl.uploadPreparationError (MemoryError: no memory)']);
+	assert.deepStrictEqual(consoleMessages, ['code.repl.uploadPreparationError (MemoryError: no memory)', '>>> '],
+		'a new prompt after the message: typed text does not stick to it');
 	assert.deepStrictEqual(serial.writes, [], 'a board that raised is already at its prompt');
 
 	consoleMessages.length = 0;
