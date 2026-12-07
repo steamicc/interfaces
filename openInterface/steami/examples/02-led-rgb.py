@@ -9,7 +9,7 @@ Blocks: <xml xmlns="https://developers.google.com/blockly/xml"><block type="on_s
 
 Projet généré par Vittascience.
 Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau
-sur l'interface http://vittascience.com/steami
+sur l'interface https://vittascience.com/steami
 
 """
 
