@@ -70,8 +70,10 @@
 	function enhanceSteamiConnection(conn, deps = {}) {
 		const flasher = deps.flasher || (typeof SteamiFirmwareFlasher !== 'undefined' ? SteamiFirmwareFlasher : null);
 		const monitor = deps.monitor || (typeof InterfaceMonitor !== 'undefined' ? InterfaceMonitor : null);
-		const modalApi = deps.pseudoModal || (typeof pseudoModal !== 'undefined' ? pseudoModal : null);
-		const vittaInterface = deps.vittaInterface || (typeof VittaInterface !== 'undefined' ? VittaInterface : null);
+		// Resolved when used: modal.js is a module script, so pseudoModal is defined
+		// after this classic script has enhanced the connection.
+		const getModalApi = () => deps.pseudoModal || (typeof pseudoModal !== 'undefined' ? pseudoModal : null);
+		const getVittaInterface = () => deps.vittaInterface || (typeof VittaInterface !== 'undefined' ? VittaInterface : null);
 		const doc = deps.document || (typeof document !== 'undefined' ? document : null);
 		const getFirmwareVersion = deps.getFirmwareVersion || (() => STEAMI_FIRMWARE_VERSION);
 		const getFirmwareFile = deps.getFirmwareFile || (() => STEAMI_FIRMWARE_FILE);
@@ -424,6 +426,7 @@
 		conn.flashFirmware = async function (options = {}) {
 			if (this._isFlashingFirmware || !flasher) return false;
 			const resume = resumeFrom(options);
+			const modalApi = getModalApi();
 			if (modalApi) {
 				modalApi.closeModal('modal-steami-firmware');
 			}
@@ -602,6 +605,7 @@
 		 * @param {{ reason: 'absent'|'outdated'|'manual', currentVersion?: string|null, resumeUpload?: boolean, resumeRepl?: boolean, resumeFileSystem?: boolean, runningMain?: boolean }} options
 		 */
 		conn.openFirmwareModal = function ({ reason = 'absent', currentVersion = null, ...options } = {}) {
+			const modalApi = getModalApi();
 			if (!modalApi || !doc) return;
 			const version = getFirmwareVersion();
 			const hasWebUsb = Boolean(flasher && flasher.isWebUsbAvailable());
@@ -661,6 +665,7 @@
 				downloadBtn.style.display = hasWebUsb ? 'none' : '';
 				downloadBtn.onclick = () => {
 					modalApi.closeModal('modal-steami-firmware');
+					const vittaInterface = getVittaInterface();
 					if (vittaInterface && typeof vittaInterface.downloadFirmware === 'function') {
 						vittaInterface.downloadFirmware(getFirmwareFile());
 					}

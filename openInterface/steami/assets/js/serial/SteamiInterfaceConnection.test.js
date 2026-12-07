@@ -42,13 +42,19 @@ function createContext({
 	version = firmwareVersion,
 	fsMode = 'ok',
 	connected = true,
-	readerStarted = true
+	readerStarted = true,
+	globalModal = false
 } = {}) {
 	const events = [];
 	const consoleMessages = [];
 	const notifications = [];
 	const dom = createFakeDom();
 	const state = { mode, version, fsMode, writeError: null, connectError: null, uploadError: null, onConnect: null };
+
+	const modalApi = {
+		openModal(id) { events.push(`modal.open:${id}`); },
+		closeModal(id) { events.push(`modal.close:${id}`); }
+	};
 
 	const progressBar = {
 		displayProgressBar() { events.push('progress.show'); },
@@ -208,10 +214,7 @@ function createContext({
 				consoleMessages.push({ msg, color });
 			}
 		},
-		pseudoModal: {
-			openModal(id) { events.push(`modal.open:${id}`); },
-			closeModal(id) { events.push(`modal.close:${id}`); }
-		},
+		pseudoModal: globalModal ? undefined : modalApi,
 		vittaInterface: { downloadFirmware() {} },
 		document: dom,
 		getFirmwareVersion: () => firmwareVersion,
@@ -229,7 +232,7 @@ function createContext({
 		interruptDelayMs: 2
 	});
 
-	return { conn, events, consoleMessages, notifications, dom, state, printResponseOnConsole, port };
+	return { conn, events, consoleMessages, notifications, dom, state, printResponseOnConsole, port, modalApi };
 }
 
 async function connected(options) {
@@ -488,4 +491,21 @@ test('a serial write error during the probe never offers to install the firmware
 	assert.strictEqual(warnings(ctx).length, 1);
 	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
 	assert.strictEqual(ctx.conn._steamiLock, null);
+});
+
+test('the firmware dialog opens when pseudoModal is defined after the connection is enhanced', async () => {
+	// modal.js is a module script: it defines pseudoModal after SteamiInterfaceConnection.js has run.
+	const ctx = await connected({ mode: 'missing', globalModal: true });
+	globalThis.pseudoModal = ctx.modalApi;
+	try {
+		const ok = await ctx.conn.uploadPython();
+		assert.strictEqual(ok, false);
+		assert.strictEqual(count(ctx.events, 'modal.open:modal-steami-firmware'), 1);
+		assert.notStrictEqual(ctx.dom.elements['steami-firmware-message'].textContent, '');
+		await ctx.dom.elements['steami-firmware-install-btn'].onclick();
+		assert.ok(ctx.events.includes('modal.close:modal-steami-firmware'));
+		assert.ok(ctx.events.includes('webusb.flashDevice'));
+	} finally {
+		delete globalThis.pseudoModal;
+	}
 });
