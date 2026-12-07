@@ -54,6 +54,7 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "previousStatement": null,
         "nextStatement": null
     },
+    // Legacy log blocks: not in the toolbox, kept so that saved projects still load.
     {
         "type": "communication_log_setLabel",
         "message0": "%{BKY_COMMUNICATION_LOG_SETLABEL_TITLE}",

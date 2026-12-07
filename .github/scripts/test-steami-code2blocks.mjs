@@ -1073,6 +1073,42 @@ try {
   console.log(`${stableLoad ? 'PASS' : 'FAIL'} XML reload keeps saved top block order`);
   if (!stableLoad) failed += 1;
 
+  // Legacy log blocks left the toolbox: saved projects still load and write through steami.UsbFile.
+  const legacyLog = await tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    ws.clear();
+    const xml = '<xml><block type="on_start" x="20" y="20"><statement name="DO">' +
+      '<block type="communication_log_setLabel"><mutation items="2"></mutation>' +
+      '<value name="ADD0"><block type="text"><field name="TEXT">Temp "C"</field></block></value>' +
+      '<value name="ADD1"><block type="math_number"><field name="NUM">3</field></block></value>' +
+      '<next><block type="communication_log_addData"><mutation items="1"></mutation>' +
+      '<value name="ADD0"><block type="math_number"><field name="NUM">21</field></block></value>' +
+      '<next><block type="communication_log_deleteLogs"></block></next></block></next>' +
+      '</block></statement></block></xml>';
+    try {
+      CodeManager.getSharedInstance()._xmlToWorkspace(xml);
+      const toolbox = JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT) + JSON.stringify(TOOLBOX_SCRATCH_CONTENT);
+      return {types: ws.getAllBlocks(false).map(b => b.type), code: Blockly.Python.workspaceToCode(ws),
+        inToolbox: /communication_log_(setLabel|addData|deleteLogs)/.test(toolbox)};
+    } catch (e) {
+      return {error: e.message};
+    }
+  })()`);
+  const legacyOk = !legacyLog.error && !legacyLog.inToolbox && legacyLog.types.includes('communication_log_deleteLogs') &&
+    [
+      'from steami import UsbFile',
+      "steami_usbfile.set_name('DATA', 'CSV')",
+      "steami_usbfile.write_line(str('Temp \"C\"') + ',' + str(3))",
+      'steami_usbfile.write_line(str(21))',
+      'steami_usbfile.clear()',
+    ].every(s => legacyLog.code.includes(s)) &&
+    !/DaplinkBridge|machine\.I2C|log_erase/.test(legacyLog.code);
+  console.log(`${legacyOk ? 'PASS' : 'FAIL'} legacy log blocks load and write through UsbFile`);
+  if (!legacyOk) {
+    failed += 1;
+    console.log(legacyLog.error ?? legacyLog.code);
+  }
+
   // Diagnostic pass on real micropython-steami-lib examples if present
   const libRoot = process.argv[2];
   const sampleFiles = libRoot

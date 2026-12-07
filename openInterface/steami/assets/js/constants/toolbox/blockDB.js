@@ -116,9 +116,6 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_uartWrite": this.Set.text("TEXT", "{hello}"),
             // communication - LoRa
             "communication_loraInit": this.Set.text("APPEUI", "01 01 01 01 01 01 01 02") + this.Set.text("APPKEY", "2B 7E 15 16 28 AE D2 A6 AB F7 15 88 09 CF 4F 3C") + '<mutation devaddr="false"></mutation>',
-            // communication - log
-            "communication_log_setLabel": "<mutation items='1'></mutation><value name='ADD0'><block type='text'><field name='TEXT'>Label1</field></block></value>",
-            "communication_log_addData": "<mutation items='1'></mutation><value name='ADD0'><block type='text'><field name='TEXT'>Data1</field></block></value>",
             // sensors - gas
             "sensors_SCD30_forcedCalibration": this.Set.number('DEFAULT', 420),
             // actuators - motors

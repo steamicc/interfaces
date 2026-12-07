@@ -581,9 +581,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
-                        'communication_log_setLabel',
-                        'communication_log_addData',
-                        'communication_log_deleteLogs',
                         'communication_steami_usb_name',
                         'communication_steami_usb_write',
                         'communication_steami_usb_clear',
