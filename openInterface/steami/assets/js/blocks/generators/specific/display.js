@@ -60,10 +60,12 @@ const STEAMI_SELF_SHOWING = new Set([
     "display_steami_drawOledLine",
 ]);
 
-// Statements that neither wait nor leave: computations and one-shot outputs.
+// Statements that neither wait nor leave: computations and one-shot outputs
+// (a print takes a few milliseconds on the serial port, as a sensor reading).
 // Every other display_steami_* statement only draws in the frame.
 const STEAMI_STRAIGHT_STATEMENTS = new Set([
     "variables_set",
+    "communication_serialWrite",
     "math_change",
     "lists_setIndex",
     "lists_append",
