@@ -509,3 +509,36 @@ test('the firmware dialog opens when pseudoModal is defined after the connection
 		delete globalThis.pseudoModal;
 	}
 });
+
+test('translated messages keep their version numbers', async () => {
+	// Like the real i18next: t(key) without variables empties {{...}}, and values are HTML-escaped unless told not to.
+	const resources = {
+		'modals.steamiFirmware.messages.outdatedWithVersion': 'MicroPython {{currentVersion}}, version {{version}} recommended.',
+		'modals.steamiFirmware.buttons.installVersion': 'Install MicroPython {{version}}'
+	};
+	const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	globalThis.i18next = {
+		language: 'en',
+		store: { data: { en: { translation: {} } } },
+		t(key, options = {}) {
+			if (!(key in resources)) return key;
+			const raw = options.interpolation?.escapeValue === false;
+			return resources[key].replace(/\{\{(\w+)\}\}/g, (_, name) => (name in options ? (raw ? String(options[name]) : escape(options[name])) : ''));
+		}
+	};
+	globalThis.jsonPath = (key) => globalThis.i18next.t(key);
+	try {
+		const current = 'v0.29.0-4593a9e1b6-dirty';
+		const ctx = await connected({ mode: 'outdated', version: current });
+		await ctx.conn.uploadPython();
+		assert.ok(ctx.events.includes('modal.open:modal-steami-firmware'));
+		assert.strictEqual(
+			ctx.dom.elements['steami-firmware-message'].textContent,
+			`MicroPython ${current}, version ${firmwareVersion} recommended.`
+		);
+		assert.strictEqual(ctx.dom.elements['steami-firmware-install-label'].textContent, `Install MicroPython ${firmwareVersion}`);
+	} finally {
+		delete globalThis.i18next;
+		delete globalThis.jsonPath;
+	}
+});
