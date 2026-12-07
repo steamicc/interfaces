@@ -393,6 +393,8 @@
 					repl.readingStatus.isError = false;
 				}
 			}
+			// The reset erased the previous program's globals: its rows would stay frozen
+			this.varPanel?.empty?.();
 			if (this.varPanel?.getterActive) {
 				// variables_getter stopped with the reset; relaunch it with the next main.py
 				this.varPanel.getterActive = false;

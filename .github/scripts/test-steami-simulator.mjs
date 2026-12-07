@@ -554,6 +554,48 @@ async function testWiringView(revision, result) {
   }
 }
 
+async function testVariablesPanel(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    await startProgram(browser, revision, 'print("variables")\n');
+    // The panel needs the board, and InterfaceConnection.varPanel is only built on connection:
+    // the button, the table and their display are checked with a panel built the same way.
+    const state = await until('variables panel button in the monitor', () => evaluate(`
+      !!document.querySelector("#monitor-div-btn #repl-variables") &&
+      !!document.querySelector("#monitor-debugger #variables-table-body-repl")
+    `));
+    if (!state) throw new Error('No variables panel in the STeaMi monitor');
+    const shown = await evaluate(`
+      (() => {
+        window.steamiE2EVarPanel = new VariablesPanel(null);
+        steamiE2EVarPanel.setVariablesPanel(true);
+        steamiE2EVarPanel.updateDOM();
+        return {
+          visible: getComputedStyle(document.querySelector("#monitor-debugger")).display !== "none",
+          active: document.querySelector("#repl-variables").classList.contains("activated"),
+          rows: document.querySelectorAll("#variables-table-body-repl tr").length,
+        };
+      })()
+    `);
+    const hidden = await evaluate(`
+      (() => {
+        steamiE2EVarPanel.setVariablesPanel(false);
+        return getComputedStyle(document.querySelector("#monitor-debugger")).display === "none";
+      })()
+    `);
+    if (!shown.visible || !shown.active || shown.rows !== 1 || !hidden) {
+      throw new Error('Variables panel not shown or hidden: ' + JSON.stringify({shown, hidden}));
+    }
+  } catch (error) {
+    const failure = revision + '-variables-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testRunIsolation(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1023,6 +1065,7 @@ if (options.wiki) {
     for (const [scenario, test] of [
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
+      ['Panneau des variables dans le moniteur', testVariablesPanel],
     ]) {
       const apiResult = {scenario, revision, captures: []};
       console.log(revision + ' · ' + scenario);

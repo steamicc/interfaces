@@ -641,3 +641,19 @@ test('an active variables panel is relaunched after the soft reset without askin
 	assert.strictEqual(count(ctx.events, 'varPanel.launch'), 1);
 	assert.strictEqual(ctx.conn.repl.runFile, runFile, 'runFile is given back');
 });
+
+test('the variables panel drops the previous program variables after the soft reset', async () => {
+	const ctx = await connected({ mode: 'up-to-date' });
+	ctx.conn.varPanel = {
+		getterActive: true,
+		isOpen: true,
+		variables: [{ name: 'compteur', value: '26', type: 'int' }],
+		async close() { ctx.events.push('varPanel.close'); },
+		launchGetterCommands() { ctx.events.push('varPanel.launch'); },
+		empty() { this.variables = []; ctx.events.push('varPanel.empty'); }
+	};
+	await ctx.conn.uploadPython();
+	assert.deepStrictEqual(ctx.conn.varPanel.variables, []);
+	assert.ok(ctx.events.indexOf('varPanel.empty') > ctx.events.indexOf('board.softReset'));
+	assert.ok(ctx.events.indexOf('varPanel.empty') < ctx.events.indexOf('baseUploadPython'));
+});
