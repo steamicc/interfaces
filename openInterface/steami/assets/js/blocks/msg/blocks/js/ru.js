@@ -3,19 +3,6 @@
  */
 'use strict';
 
-// Display - STeaMi OLED (128x128)
-Blockly.Msg['DISPLAY_STEAMI_OLED_ADDTEXT_TITLE'] = '[Экран] вывести текст %1 по координатам x %2 y %3';
-Blockly.Msg['DISPLAY_STEAMI_OLED_ADDTEXT_TOOLTIP'] = 'Позволяет вывести текст на OLED‑экран платы STeaMi размером 128x128.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETPIXEL_TITLE'] = '[Экран] установить пиксель x %1 y %2 состояние %3';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETPIXEL_TOOLTIP'] = 'Позволяет управлять отдельными пикселями OLED‑экрана платы STeaMi размером 128x128.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_DRAWLINE_TITLE'] = '[Экран] нарисовать линию от (%1, %2) до (%3, %4)';
-Blockly.Msg['DISPLAY_STEAMI_OLED_DRAWLINE_TOOLTIP'] = 'Позволяет нарисовать линию между двумя точками на OLED‑экране платы STeaMi размером 128x128.';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETBACKGROUND_TITLE'] = '[Экран] установить фон %1';
-Blockly.Msg['DISPLAY_STEAMI_OLED_WHITE'] = 'белый';
-Blockly.Msg['DISPLAY_STEAMI_OLED_BLACK'] = 'чёрный';
-Blockly.Msg['DISPLAY_STEAMI_OLED_SETBACKGROUND_TOOLTIP'] = 'Позволяет инвертировать отображение экрана (инверсия цветов).';
-Blockly.Msg['DISPLAY_STEAMI_OLED_CLEARSCREEN_TITLE'] = '[Экран] очистить экран';
-Blockly.Msg['DISPLAY_STEAMI_OLED_CLEARSCREEN_TOOLTIP'] = 'Очищает содержимое OLED‑экрана.';
 // Input/Output - STeaMi Buttons
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TITLE'] = 'если кнопка %1 %2, то';
 Blockly.Msg['IO_STEAMI_ONSWITCHBUTTONPRESSED_TOOLTIP'] = 'Позволяет выполнять действия в зависимости от состояния встроенных кнопок платы STeaMi (A, B, Menu, Up, Down, Left, Right).';
