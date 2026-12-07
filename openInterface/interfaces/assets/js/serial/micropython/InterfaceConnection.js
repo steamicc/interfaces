@@ -135,7 +135,14 @@ const InterfaceConnection = {
 						]);
 					}
 					this.repl.readingDelay = 20;
-					await this.repl.uploadUserCode(code);
+					try {
+						await this.repl.uploadUserCode(code);
+					} catch (error) {
+						// The preparation failed on the board: main.py was not written
+						console.error(error);
+						await this.repl.abortUpload(error);
+						return;
+					}
 					if (INTERFACE_NAME == 'esp32') {
 						this.repl.enqueueCommand(this.repl._MPY_CMD.stopPwm(pin));
 					}
