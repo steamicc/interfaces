@@ -207,7 +207,7 @@ function analyzeThreeAxisSensors(p2b) {
 		safeVars: new Map(),
 		declaredNames: new Set(),
 	};
-	const topLevel = p2b?._steamiModuleChildren;
+	const topLevel = p2b?._moduleChildren;
 	if (!Array.isArray(topLevel)) return result;
 
 	const shadowedNames = new Set();
@@ -484,7 +484,7 @@ function screenModuleUsedElsewhere() {
 			}
 			for (const child of node.children || []) walk(child, node);
 		};
-		for (const stmt of utils.python2Blocks?._steamiModuleChildren || []) walk(stmt, null);
+		for (const stmt of utils.python2Blocks?._moduleChildren || []) walk(stmt, null);
 		state.screenModuleUsedElsewhere = used;
 	}
 	return state.screenModuleUsedElsewhere;
@@ -975,7 +975,7 @@ for (const qualifiedName of [
 // Guard three-axis constructor calls with arguments or shadowed classes, and
 // convert `x, y, z = sensor.read()` via `variables_set_tuple` only when the
 // single-instance, zero-arg, single-read fidelity checks succeed.
-utils.prototypeBlocks.steami_assignment = function (node, p2b) {
+function steamiAssignment(node, p2b) {
 	if (!node || node.children?.length !== 3 || node.children[1]?.type !== '=') return null;
 	const [left, , right] = node.children;
 
@@ -1053,7 +1053,9 @@ utils.prototypeBlocks.steami_assignment = function (node, p2b) {
 		statementsNode,
 		statement: null,
 	};
-};
+}
+
+utils.assignmentInterceptors.push(steamiAssignment);
 
 // Steami board methods, called on `Steami` (from steami import Steami) or on
 // `steami.Steami` (import steami).
@@ -1088,7 +1090,7 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 });
 
 function isHandleSafeForError(p2b, identifier, clsName) {
-	const topLevel = p2b?._steamiModuleChildren;
+	const topLevel = p2b?._moduleChildren;
 	if (!Array.isArray(topLevel)) return true;
 	const isKnownMethod = (method) => method === 'begin' || method === 'chip' || method === 'error'
 		|| Boolean(STEAMI_SENSOR_ZERO_ARG[clsName]?.[method])
@@ -1621,7 +1623,7 @@ wrapPrototype('text_height', function (type, identifier, values, mutations, stat
 // Screen properties read as attributes: `screen.width`, `screen.center`...
 const STEAMI_SCREEN_DIMENSIONS = new Set(['width', 'height', 'radius', 'max_chars']);
 
-utils.prototypeBlocks.steami_attribute = function (node) {
+function steamiAttribute(node) {
 	if (node?.children?.length !== 3 || node.children[0]?.type !== 'identifier') return null;
 	const identifier = node.children[0].text;
 	const property = node.children[2]?.text;
@@ -1635,7 +1637,9 @@ utils.prototypeBlocks.steami_attribute = function (node) {
 		return makeBlock('display_steami_center');
 	}
 	return null;
-};
+}
+
+utils.attributeInterceptors.push(steamiAttribute);
 
 wrapPrototype('text_width', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
@@ -1823,7 +1827,7 @@ function getOpenFileWritePositions(p2b) {
 	if (!state) return new Set();
 	if (state.openFileWritePositions) return state.openFileWritePositions;
 	const positions = new Set();
-	const topLevel = p2b?._steamiModuleChildren;
+	const topLevel = p2b?._moduleChildren;
 	if (!Array.isArray(topLevel)) {
 		state.openFileWritePositions = positions;
 		return positions;
@@ -1945,3 +1949,44 @@ utils.prototypeBlocks.ticks_ms = function (type, identifier, values, mutations, 
 	markTimeUsed();
 	return makeBlock('io_initChronometer_simple');
 };
+
+// Python constructs that the generic translation gets wrong in STeaMi programs.
+
+// The argument filtering of the generic call translation cannot represent
+// unpacking in timing calls: they stay as code.
+utils.callInterceptors.push((node, parent, p2b) => {
+	if (/^(?:u?time\.)?(?:ticks_ms|ticks_diff|sleep(?:_ms|_us)?)$/.test(node.children[0]?.text)
+		&& node.children.find((child) => child.type === 'argument_list')?.children
+			.some((child) => child.type === 'list_splat' || child.type === 'dictionary_splat')) {
+		return p2b.untranslatableExpression(node);
+	}
+	return null;
+});
+
+utils.binaryExpressionInterceptors.push((node, p2b) => {
+	// A comparison block is binary. Keep chained comparisons as Python so
+	// each middle operand is evaluated once and later operands short-circuit.
+	if (node.type === 'comparison_operator' && node.children.length > 3) {
+		return p2b.untranslatableExpression({ ...node, text: `(${node.text})` });
+	}
+	// Integer quotient: a dedicated block.
+	if (node.children?.[1]?.text === '//') {
+		const [left, right] = p2b.binaryOperands(node);
+		return {
+			type: 'math_steami_intDivide',
+			fields: {},
+			values: { A: null, B: null },
+			mutations: null,
+			statementsNode: { A: left, B: right },
+			statement: null,
+		};
+	}
+	return null;
+});
+
+// Parenthesized comparisons and boolean operations are operands of the
+// arithmetic and logic blocks.
+utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator');
+
+// `try: ... finally:` (e.g. turning the LED off) uses the finally option of the try block.
+utils.translateFinallyClause = true;
