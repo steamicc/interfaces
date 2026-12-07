@@ -39,6 +39,12 @@ const AUTHORIZED_BLOCKS_DISPLAY = [
     "display_steami_face",
     "display_steami_triangle",
     "display_steami_arc",
+    "display_steami_center",
+    "display_steami_dimension",
+    "display_steami_textHeight",
+    "display_steami_textPixels",
+    "display_steami_textWidth",
+    "display_steami_toPixels",
 ];
 
 const AUTHORIZED_BLOCKS_SENSORS = [
