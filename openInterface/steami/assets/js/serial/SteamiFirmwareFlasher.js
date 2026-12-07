@@ -51,6 +51,7 @@
 		let upperAddress = 0;
 		let minAddress = Infinity;
 		let maxAddress = 0;
+		let sawEof = false;
 		const records = [];
 
 		for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
@@ -90,6 +91,7 @@
 					records.push({ address: fullAddress, data });
 				}
 			} else if (recordType === 0x01) {
+				sawEof = true;
 				break;
 			} else if (recordType === 0x02) {
 				if (byteCount !== 2) throw new Error(`Invalid extended segment address at line ${lineIndex + 1}.`);
@@ -104,6 +106,10 @@
 			}
 		}
 
+		// A missing end-of-file record means a truncated download or file.
+		if (!sawEof) {
+			throw new Error('Intel HEX firmware has no end-of-file record.');
+		}
 		if (records.length === 0 || !Number.isFinite(minAddress) || maxAddress <= minAddress) {
 			throw new Error('Intel HEX firmware contains no data records.');
 		}
@@ -116,16 +122,25 @@
 		return output;
 	}
 
+	// Numeric core of "vX.Y.Z[-suffix][+build]": the suffix ("-dirty", "-rc1",
+	// "-3-gabc1234") is dropped, so it never turns a component into NaN.
+	function _versionCore(version) {
+		const core = String(version).trim().replace(/^v/i, '').split(/[-+]/)[0];
+		return core.split('.').map((part) => parseInt(part, 10) || 0);
+	}
+
 	/**
 	 * Compare two semantic versions ("vX.Y.Z" or "X.Y.Z") numerically.
+	 * Only the numeric core is compared: "v0.63.1-dirty" equals "v0.63.1" and
+	 * "v0.63.2-rc1" is newer than "v0.63.1".
 	 *
 	 * @param {string} a
 	 * @param {string} b
 	 * @returns {-1|0|1}
 	 */
 	function compareVersions(a, b) {
-		const pa = String(a).replace(/^v/, '').split('.').map(Number);
-		const pb = String(b).replace(/^v/, '').split('.').map(Number);
+		const pa = _versionCore(a);
+		const pb = _versionCore(b);
 		const len = Math.max(pa.length, pb.length);
 		for (let i = 0; i < len; i++) {
 			const x = pa[i] || 0;
@@ -202,7 +217,8 @@
 			while (discarded < maxReads) {
 				const response = await _readWithTimeout(transport, timeoutMs);
 				if (!response) return { synced: false, discarded };
-				if (response.getUint8(0) === DAP_INFO_VERSION[0]) {
+				// A zero-length packet carries no command id: discard it.
+				if (response.byteLength > 0 && response.getUint8(0) === DAP_INFO_VERSION[0]) {
 					return { synced: true, discarded };
 				}
 				discarded += 1;
@@ -264,6 +280,23 @@
 		return device;
 	}
 
+	function fetchFailedError(detail, cause) {
+		const err = new Error(`Failed to fetch firmware (${detail}).`);
+		err.code = 'FIRMWARE_FETCH_FAILED';
+		if (cause !== undefined) err.cause = cause;
+		return err;
+	}
+
+	// Network errors (offline, "Failed to fetch", body cut mid-download) are
+	// tagged FIRMWARE_FETCH_FAILED so the user sees the download message.
+	async function _withFetchFailed(promiseFactory) {
+		try {
+			return await promiseFactory();
+		} catch (e) {
+			throw fetchFailedError(e && e.message ? e.message : String(e), e);
+		}
+	}
+
 	/**
 	 * Fetch a STeaMi firmware (.hex or .bin) and return its raw binary ArrayBuffer.
 	 *
@@ -273,18 +306,16 @@
 	 */
 	async function fetchFirmwareBinary(url, fetchImpl) {
 		const doFetch = fetchImpl || fetch;
-		const response = await doFetch(url, { cache: 'no-cache' });
+		const response = await _withFetchFailed(() => doFetch(url, { cache: 'no-cache' }));
 		if (!response.ok) {
-			const err = new Error(`Failed to fetch firmware (${response.status}).`);
-			err.code = 'FIRMWARE_FETCH_FAILED';
-			throw err;
+			throw fetchFailedError(response.status);
 		}
 		if (/\.hex(\?|$)/i.test(url)) {
-			const hexText = await response.text();
+			const hexText = await _withFetchFailed(() => response.text());
 			const bin = parseIntelHexToBinary(hexText);
 			return bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength);
 		}
-		return response.arrayBuffer();
+		return _withFetchFailed(() => response.arrayBuffer());
 	}
 
 	/**
