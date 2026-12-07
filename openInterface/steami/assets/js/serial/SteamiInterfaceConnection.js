@@ -45,7 +45,10 @@
 
 	function translate(key, fallback, vars) {
 		let text = '';
-		if (typeof jsonPath === 'function') {
+		if (vars && typeof i18next !== 'undefined' && typeof i18next.t === 'function') {
+			// i18next.t(key) alone empties {{...}}: give it the values, unescaped since callers use textContent.
+			text = i18next.t(key, { ...vars, interpolation: { escapeValue: false } });
+		} else if (typeof jsonPath === 'function') {
 			text = jsonPath(key);
 		}
 		if (!text || text === key) {
