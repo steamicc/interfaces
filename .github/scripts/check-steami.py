@@ -31,14 +31,30 @@ class EntryPoint(HTMLParser):
         super().__init__()
         self.scripts = []
         self.assets = []
+        # InterfaceMonitor fills #monitor-div-btn: a button written in the HTML shows twice
+        self.monitor_depth = 0
+        self.monitor_tags = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if self.monitor_depth:
+            self.monitor_tags.append(tag)
+            self.monitor_depth += 1
+        elif tag == "div" and attrs.get("id") == "monitor-div-btn":
+            self.monitor_depth = 1
         if tag == "script" and attrs.get("src"):
             self.scripts.append(urlsplit(attrs["src"]).path)
             self.assets.append(attrs["src"])
         elif tag == "link" and attrs.get("rel") == "stylesheet" and attrs.get("href"):
             self.assets.append(attrs["href"])
+
+    def handle_startendtag(self, tag, attrs):
+        if self.monitor_depth:
+            self.monitor_tags.append(tag)
+
+    def handle_endtag(self, tag):
+        if self.monitor_depth:
+            self.monitor_depth -= 1
 
 
 def check_entry_point(path):
@@ -49,6 +65,9 @@ def check_entry_point(path):
         if not asset.netloc and asset.path.startswith(("/openInterface/", "/public/")):
             if not (ROOT / asset.path.lstrip("/")).is_file():
                 raise SystemExit(f"{path.relative_to(ROOT)}: missing asset {asset.path}")
+
+    if entry.monitor_tags:
+        raise SystemExit(f"{path.relative_to(ROOT)}: #monitor-div-btn must stay empty, InterfaceMonitor adds its buttons")
 
     required = (INIT, DAPLINK, FLASHER, CONNECTION)
     required += tuple(
