@@ -340,6 +340,61 @@ async function testBleImport(revision, result) {
   }
 }
 
+async function testFileErrors(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // Python 3 makes IOError an alias of OSError: both must catch a missing
+    // file. Binary files take bytes only and refuse use after close().
+    await startProgram(browser, revision, [
+      'try:',
+      '    open("absent.txt")',
+      'except IOError:',
+      '    print("ioerror ok")',
+      'try:',
+      '    open("absent.txt")',
+      'except OSError:',
+      '    print("oserror ok")',
+      'f = open("data.bin", "wb")',
+      'try:',
+      '    f.write("abc")',
+      'except TypeError:',
+      '    print("str refused")',
+      'f.write(b"ab\\ncd")',
+      'f.close()',
+      'try:',
+      '    f.write(b"x")',
+      'except ValueError:',
+      '    print("closed refused")',
+      'f = open("data.bin", "rb")',
+      'assert f.readline() == b"ab\\n"',
+      'assert f.read(-1) == b"cd"',
+      'f.seek(0)',
+      'assert f.read(None) == b"ab\\ncd"',
+      'f.close()',
+      'print("files ok")',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('file errors and binary I/O', async () => {
+      const text = await consoleText();
+      if (/Traceback|Error:/.test(text)) throw new Error('file test failed: ' + text.slice(0, 300));
+      return text.includes('files ok');
+    }, 30000);
+    const text = await consoleText();
+    for (const marker of ['ioerror ok', 'oserror ok', 'str refused', 'closed refused']) {
+      if (!text.includes(marker)) throw new Error('missing "' + marker + '": ' + text.slice(0, 300));
+    }
+  } catch (error) {
+    const failure = revision + '-fichiers-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+    result.error = error.message + ' | console: ' + String(text).slice(0, 300);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testGroveI2c(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -597,6 +652,11 @@ if (options.wiki) {
     results.push(bleResult);
     await testBleImport(revision, bleResult);
     bleResult.status = bleResult.error ? 'erreur' : 'verifie';
+    const fileResult = {scenario: 'Erreurs de fichier et fichiers binaires', revision, captures: []};
+    console.log(revision + ' · ' + fileResult.scenario);
+    results.push(fileResult);
+    await testFileErrors(revision, fileResult);
+    fileResult.status = fileResult.error ? 'erreur' : 'verifie';
     const groveResult = {scenario: 'Capteur Grove BMP280 sur le bus I2CEXT', revision, captures: []};
     console.log(revision + ' · ' + groveResult.scenario);
     results.push(groveResult);
