@@ -235,12 +235,14 @@ class CodeManager {
 
         // Blockly can bump blocks while rendering the XML. Restore the saved
         // positions before generation, which visits blocks in spatial order.
-        const roots = Array.from(dom.children).filter(el => el.localName === 'block' || el.localName === 'shadow');
+        // Same selection as Blockly.Xml.domToWorkspace, so that ids[index] is the block of the index-th element.
+        const roots = Array.from(dom.childNodes).filter(node => ['block', 'shadow'].includes(node.nodeName.toLowerCase()));
         roots.forEach((element, index) => {
             const x = parseInt(element.getAttribute('x'), 10);
             const y = parseInt(element.getAttribute('y'), 10);
             if (!Number.isFinite(x) || !Number.isFinite(y)) return;
             const block = ws.getBlockById(ids[index]);
+            if (!block) return;
             const pos = block.getRelativeToSurfaceXY();
             const left = ws.RTL ? ws.getWidth() - x : x;
             if (left !== pos.x || y !== pos.y) block.moveBy(left - pos.x, y - pos.y);
