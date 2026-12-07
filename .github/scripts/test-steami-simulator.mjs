@@ -438,6 +438,51 @@ async function testGroveI2c(revision, result) {
   }
 }
 
+async function testWiringView(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    await startProgram(browser, revision, 'print("wiring")\n');
+    await evaluate(`
+      window.steamiE2EErrors = [];
+      window.addEventListener("error", event => window.steamiE2EErrors.push(event.message));
+      switchWiringMode();
+    `);
+    const view = () => evaluate(`
+      (() => {
+        const canvas = WiringSimulator.canvas;
+        const {zoom, x, y} = WiringSimulator.view;
+        return {wiring: Simulator.isInWiringMode, width: canvas.width, outer: canvas.offsetWidth,
+          available: canvas.closest("#simulator-wires").clientWidth,
+          finite: [zoom, x, y, WiringSimulator.getScale()].every(Number.isFinite), errors: window.steamiE2EErrors};
+      })()
+    `);
+    const shown = await until('wiring view sized to the panel', async () => {
+      const state = await view();
+      return state.wiring && state.available > 0 && state.outer <= state.available && state;
+    });
+    const capture = revision + '-cablage.png';
+    await saveScreenshot(browser, capture);
+    result.captures.push(capture);
+    // A hidden panel measures 0 px: the canvas must keep its size and the view stay finite.
+    await evaluate('WiringSimulator.zoom(1); document.querySelector(".ide-simulator").style.display = "none"');
+    await delay(500);
+    const hidden = await view();
+    await evaluate('document.querySelector(".ide-simulator").style.display = ""');
+    await delay(500);
+    const restored = await view();
+    if (hidden.width !== shown.width || !hidden.finite || !restored.finite || restored.errors.length) {
+      throw new Error('Wiring view broken: ' + JSON.stringify({shown, hidden, restored}));
+    }
+  } catch (error) {
+    const failure = revision + '-cablage-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -663,6 +708,11 @@ if (options.wiki) {
     results.push(groveResult);
     await testGroveI2c(revision, groveResult);
     groveResult.status = groveResult.error ? 'erreur' : 'verifie';
+    const wiringResult = {scenario: 'Vue câblage dans un panneau visible puis masqué', revision, captures: []};
+    console.log(revision + ' · ' + wiringResult.scenario);
+    results.push(wiringResult);
+    await testWiringView(revision, wiringResult);
+    wiringResult.status = wiringResult.error ? 'erreur' : 'verifie';
   }
 }
 await writeFile(join(reportDir, 'resultats.json'), JSON.stringify(results, null, 2) + '\n');
