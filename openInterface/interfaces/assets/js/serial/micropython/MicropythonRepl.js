@@ -60,6 +60,7 @@ class MicropythonRepl {
         // Preparation script pasted on the board, waiting for its marker (see _waitForBoardStep)
         this._boardStep = null;
         this._lastReceivedAt = 0;
+        this._readingActive = false;
         this._progressHideTimeout = null;
         this.upload_t0 = null;
         this.readingDelay = 50;
@@ -391,18 +392,23 @@ class MicropythonRepl {
                 setResolve(null);
             };
             setResolve(() => { finish(); resolve(); });
-            step.fail = (silent) => {
+            step.fail = (silent, disconnected = false) => {
                 finish();
                 // The script may have stopped while collecting, or before defining
                 // _readFileFromFS: the next upload starts from scratch.
                 this._collectingLibs = false;
                 this.libDownloaderReady = false;
                 const error = /(Error|Exception)\b/.test(step.lastLine) ? step.lastLine : '';
-                reject(new BoardStepError(name, error, silent));
+                reject(new BoardStepError(name, error, silent, disconnected));
             };
             this._lastReceivedAt = Date.now();
             const timer = setInterval(() => {
-                if (Date.now() - this._lastReceivedAt > this.boardStepSilenceMs) step.fail(true);
+                if (!this._readingActive) {
+                    // Disconnected: this REPL no longer reads the board
+                    step.fail(false, true);
+                } else if (Date.now() - this._lastReceivedAt > this.boardStepSilenceMs) {
+                    step.fail(true);
+                }
             }, 250);
             this._boardStep = step;
         });
@@ -412,6 +418,8 @@ class MicropythonRepl {
      * commands, hide the progress bar and tell why, so that the next upload,
      * REPL or file action works. A board that raised is already back at its
      * prompt; a silent one gets a CTRL-C, in case it still waits in paste mode.
+     * After a disconnection, the serial port may already serve a new REPL:
+     * only this REPL's queue is dropped.
      * @public
      * @param {Error} error
      * @returns {Promise<void>}
@@ -419,14 +427,20 @@ class MicropythonRepl {
      */
     async abortUpload(error) {
         this.Queue.reset();
+        if (error?.disconnected) {
+            return;
+        }
         this.readingStatus.isError = false;
         this.readingDelay = 50;
         this.upload_t0 = null;
         this.serial.isDownloading = false;
         this.progressBar?.hideProgressBar(50);
-        const message = error?.silent
-            ? jsonPath('code.repl.uploadPreparationSilent')
-            : jsonPath('code.repl.uploadPreparationError').replace('%1', error?.boardError || error?.message || String(error));
+        let message = jsonPath('code.repl.commandError');
+        if (error?.silent) {
+            message = jsonPath('code.repl.uploadPreparationSilent');
+        } else if (error?.name === 'BoardStepError') {
+            message = jsonPath('code.repl.uploadPreparationError').replace('%1', error.boardError || error.step);
+        }
         InterfaceMonitor.writeConsole(message, 'warning', true, true);
         if (error?.silent && this.serial.isConnected) {
             await this.open();
@@ -859,6 +873,14 @@ def base64_decode(data):
      * @memberof MicropythonRepl
      */
     async readingLoop() {
+        this._readingActive = true;
+        try {
+            await this._readingLoop();
+        } finally {
+            this._readingActive = false;
+        }
+    };
+    async _readingLoop() {
         const REPL = '>>> ';
         this.isLoopClosed = false;
         this.readingStatus = {
@@ -1645,15 +1667,19 @@ def base64_decode(data):
 
 /**
  * A preparation script pasted on the board failed: it raised (boardError holds
- * its last line, ex: "MemoryError: ...") or the board went silent.
+ * its last line, ex: "MemoryError: ..."), the board went silent or it was
+ * disconnected.
  */
 class BoardStepError extends Error {
-    constructor(step, boardError = '', silent = false) {
-        super(silent ? `The board stopped answering during the ${step}` : `The ${step} failed on the board${boardError ? ': ' + boardError : ''}`);
+    constructor(step, boardError = '', silent = false, disconnected = false) {
+        super(disconnected ? `The board was disconnected during the ${step}`
+            : silent ? `The board stopped answering during the ${step}`
+                : `The ${step} failed on the board${boardError ? ': ' + boardError : ''}`);
         this.name = 'BoardStepError';
         this.step = step;
         this.boardError = boardError;
         this.silent = silent;
+        this.disconnected = disconnected;
     }
 };
 

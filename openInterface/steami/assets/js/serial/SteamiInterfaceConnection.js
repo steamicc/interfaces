@@ -883,10 +883,12 @@
 			const repl = this.repl;
 			const baseRunFile = this._relaunchGetter && repl && typeof repl.runFile === 'function' ? repl.runFile : null;
 			this._relaunchGetter = false;
+			let relaunched = false;
 			if (baseRunFile) {
 				// One shot: the shared upload relaunches the getter only if it saw it active
 				repl.runFile = function (...args) {
 					repl.runFile = baseRunFile;
+					relaunched = true;
 					conn.varPanel?.launchGetterCommands?.();
 					return baseRunFile.apply(this, args);
 				};
@@ -896,6 +898,10 @@
 			} finally {
 				if (baseRunFile) {
 					repl.runFile = baseRunFile;
+					if (!relaunched) {
+						// main.py did not run (ex: the preparation failed): relaunch with the next one
+						this._relaunchGetter = true;
+					}
 				}
 			}
 			return true;

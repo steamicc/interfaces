@@ -191,7 +191,7 @@ function loadUploadingRepl(run, options = {}) {
 		setInterval,
 		clearInterval,
 		INTERFACE_NAME: 'steami',
-		jsonPath: (k) => k + (k.endsWith('Error') ? ' (%1)' : ''),
+		jsonPath: (k) => k + (k === 'code.repl.uploadPreparationError' ? ' (%1)' : ''),
 		AnsiUp: class {},
 		$: () => ({ addClass() {}, removeClass() {} }),
 		InterfaceMonitor: { writeConsole(message) { consoleMessages.push(message); }, scrollToBottom() {}, playMusicMessage() {} },
@@ -275,7 +275,7 @@ test('abortUpload frees the page, and interrupts a board that went silent', { ti
 	const { repl, serial, consoleMessages, progress } = loadUploadingRepl(preparation());
 	serial.isDownloading = true;
 	repl.enqueueCommand('f = open("main.py", "w")');
-	const sandboxError = Object.assign(new Error('x'), { boardError: 'MemoryError: no memory', silent: false });
+	const sandboxError = Object.assign(new Error('x'), { name: 'BoardStepError', boardError: 'MemoryError: no memory', silent: false });
 	await repl.abortUpload(sandboxError);
 	assert.strictEqual(serial.isDownloading, false);
 	assert.ok(repl.Queue.isEmpty());
@@ -354,4 +354,33 @@ test('a failed preparation leaves the page ready for the next upload', { timeout
 		serial.isConnected = false;
 		await loop;
 	}
+});
+
+test('a disconnection during the preparation stops the step without touching the port', { timeout: 5000 }, async () => {
+	// The board never answers the removal; the port is closed meanwhile.
+	const { repl, serial, consoleMessages } = loadUploadingRepl(preparation({ 'mpy_removeLibrariesFromFS()': null }), { boardStepSilenceMs: 60000 });
+	const loop = repl.readingLoop();
+	await repl.open();
+	while (!repl.isOpen) await new Promise((resolve) => setTimeout(resolve, 5));
+	const upload = repl.uploadUserCode('print(1)\n').then(() => null, (error) => error);
+	while (!repl._boardStep?.armed) await new Promise((resolve) => setTimeout(resolve, 5));
+	serial.isConnected = false;
+	await loop;
+	const error = await upload;
+	assert.ok(error?.disconnected, 'not left waiting, nor taken for a silent board');
+
+	// A new REPL may already use the same port: no CTRL-C, no flag, no message.
+	serial.isConnected = true;
+	serial.isDownloading = true;
+	const written = serial.writes.length;
+	await repl.abortUpload(error);
+	assert.strictEqual(serial.writes.length, written);
+	assert.strictEqual(serial.isDownloading, true);
+	assert.deepStrictEqual(consoleMessages, []);
+});
+
+test('abortUpload does not blame the board for an error of the page', { timeout: 5000 }, async () => {
+	const { repl, consoleMessages } = loadUploadingRepl(preparation());
+	await repl.abortUpload(new TypeError('x is undefined'));
+	assert.deepStrictEqual(consoleMessages, ['code.repl.commandError']);
 });

@@ -135,12 +135,24 @@ const InterfaceConnection = {
 						]);
 					}
 					this.repl.readingDelay = 20;
+					// A reconnection replaces this.repl: stop this upload's REPL only
+					const repl = this.repl;
 					try {
-						await this.repl.uploadUserCode(code);
+						await repl.uploadUserCode(code);
 					} catch (error) {
 						// The preparation failed on the board: main.py was not written
 						console.error(error);
-						await this.repl.abortUpload(error);
+						await repl.abortUpload(error);
+						if (error?.silent || error?.disconnected) {
+							return;
+						}
+						if (INTERFACE_NAME == 'esp32') {
+							await repl.sendCommand(repl._MPY_CMD.stopPwm(pin) + repl.END_MPY_CMD);
+						}
+						if (varPanelWasActive) {
+							// Its getter stopped and no program runs: close it
+							this.varPanel.reset();
+						}
 						return;
 					}
 					if (INTERFACE_NAME == 'esp32') {

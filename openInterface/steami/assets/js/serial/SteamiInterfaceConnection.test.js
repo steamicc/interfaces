@@ -50,7 +50,7 @@ function createContext({
 	const consoleMessages = [];
 	const notifications = [];
 	const dom = createFakeDom();
-	const state = { mode, version, fsMode, resetMode, raw: false, writeError: null, connectError: null, uploadError: null, onConnect: null };
+	const state = { mode, version, fsMode, resetMode, raw: false, writeError: null, connectError: null, uploadError: null, uploadAborted: false, onConnect: null };
 
 	const modalApi = {
 		openModal(id) { events.push(`modal.open:${id}`); },
@@ -187,6 +187,8 @@ function createContext({
 		async uploadPython() {
 			events.push('baseUploadPython');
 			if (state.uploadError) throw state.uploadError;
+			// The preparation failed on the board: the shared upload stops before main.py
+			if (state.uploadAborted) return;
 			const varPanelWasActive = Boolean(this.varPanel?.getterActive);
 			if (varPanelWasActive) await this.varPanel.close(true);
 			if (varPanelWasActive) this.varPanel.launchGetterCommands();
@@ -640,6 +642,27 @@ test('an active variables panel is relaunched after the soft reset without askin
 	assert.ok(launchAt >= 0 && launchAt < ctx.events.indexOf('repl.runFile'), 'getter relaunched before main.py');
 	assert.strictEqual(count(ctx.events, 'varPanel.launch'), 1);
 	assert.strictEqual(ctx.conn.repl.runFile, runFile, 'runFile is given back');
+});
+
+test('an aborted upload leaves the getter relaunch to the next upload', async () => {
+	const ctx = await connected({ mode: 'up-to-date' });
+	ctx.conn.varPanel = {
+		getterActive: true,
+		async close() { ctx.events.push('varPanel.close'); },
+		launchGetterCommands() { ctx.events.push('varPanel.launch'); }
+	};
+	const runFile = ctx.conn.repl.runFile;
+	ctx.state.uploadAborted = true;
+	await ctx.conn.uploadPython();
+	assert.strictEqual(count(ctx.events, 'varPanel.launch'), 0, 'no main.py, no getter');
+	assert.strictEqual(ctx.conn.repl.runFile, runFile, 'runFile is given back');
+
+	ctx.state.uploadAborted = false;
+	ctx.events.length = 0;
+	await ctx.conn.uploadPython();
+	const launchAt = ctx.events.indexOf('varPanel.launch');
+	assert.ok(launchAt >= 0 && launchAt < ctx.events.indexOf('repl.runFile'), 'getter relaunched with the next main.py');
+	assert.strictEqual(count(ctx.events, 'varPanel.launch'), 1);
 });
 
 test('the variables panel drops the previous program variables after the soft reset', async () => {
