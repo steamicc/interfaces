@@ -17,7 +17,7 @@ const MANIFEST = '.vitta-wiki-annexes';
 // Commands sent by MicropythonRepl._removeLibrariesFromFS for a program and its state
 async function cleanupCommands({code, libraries = {}, annexes, requestedLibs}) {
   const sandbox = {
-    console, Promise, JSON, RegExp, Set, Object, Array,
+    console, Promise, JSON, RegExp, Set, Object, Array, setInterval, clearInterval,
     INTERFACE_NAME: 'steami',
     AnsiUp: class {},
     jsonPath: (key) => key,
