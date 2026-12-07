@@ -6,7 +6,7 @@ const $builtinmodule = function () {
     const integer = value => new Sk.builtin.int_(value);
     const channels = ["pad-p28", "pad-p29", "pad-p24", "pad-p25",
         "right-button", "down-button", "left-button", "up-button"];
-    const pins = channels.map(() => ({direction: 1, pullup: 1, latch: 1}));
+    const pins = channels.map(() => ({direction: 1, pullup: 1, latch: 1, polarity: 0}));
 
     function pinIndex(pin) {
         const index = Sk.ffi.remapToJs(pin);
@@ -22,18 +22,23 @@ const $builtinmodule = function () {
         locals[name] = new Sk.builtin.func(implementation);
     }
 
-    function setup(index, direction, pullup) {
+    function setup(index, direction, pullup, polarity) {
         pins[index].direction = Sk.ffi.remapToJs(direction);
         pins[index].pullup = Number(Sk.misceval.isTrue(pullup));
+        pins[index].polarity = Number(Sk.misceval.isTrue(polarity));
     }
 
     function read(index) {
-        const {direction, pullup, latch} = pins[index];
+        const {direction, pullup, latch, polarity} = pins[index];
         if (direction === 0) return integer(latch);
         const id = "steami-" + channels[index];
-        if (!document.getElementById(id)) return integer(index < 4 ? pullup : 1);
-        const value = Number(Simulator.getSliderValue(id));
-        return integer(index < 4 ? value : Number(!value));
+        let level = index < 4 ? pullup : 1;
+        if (document.getElementById(id)) {
+            const value = Number(Simulator.getSliderValue(id));
+            level = index < 4 ? value : Number(!value);
+        }
+        // IPOL inverts the level read on an input.
+        return integer(level ^ polarity);
     }
 
     function write(index, value) {
@@ -94,10 +99,11 @@ const $builtinmodule = function () {
             self.interrupt_pin = interruptPin;
             return none;
         }, [none, integer(0x20), none, none]);
-        register(locals, "setup", ["self", "btn_pin", "direction", "pullup"], (_self, pin, direction, pullup) => {
-            setup(pinIndex(pin), direction, pullup);
-            return none;
-        }, [integer(0)]);
+        register(locals, "setup", ["self", "gpx", "direction", "pullup", "polarity"],
+            (_self, pin, direction, pullup, polarity) => {
+                setup(pinIndex(pin), direction, pullup, polarity);
+                return none;
+            }, [integer(0), integer(0)]);
         register(locals, "get_level", ["self", "btn_pin"], (_self, pin) => read(pinIndex(pin)));
         register(locals, "set_level", ["self", "btn_pin", "level"], (_self, pin, level) => write(pinIndex(pin), level));
         for (const [name, edges] of [["falling", 1], ["rising", 2], ["change", 3]]) {

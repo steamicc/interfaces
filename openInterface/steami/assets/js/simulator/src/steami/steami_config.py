@@ -137,11 +137,15 @@ class SteamiConfig:
                 calibration["soft_iron_" + axis] = values.get("s" + axis, 1.0)
             return calibration
 
+    MIN_MAGNETOMETER_RANGE_LSB = 200
+
     @staticmethod
     def unturned_magnetometer_axis(soft_iron_x, soft_iron_y, soft_iron_z):
-        for axis, scale in zip("xyz", (soft_iron_x, soft_iron_y, soft_iron_z)):
-            if scale * 2 < 200:
+        for axis, scale in (("X", soft_iron_x), ("Y", soft_iron_y), ("Z", soft_iron_z)):
+            # Written so that NaN is refused too: every comparison with NaN is False.
+            if not 2 * scale >= SteamiConfig.MIN_MAGNETOMETER_RANGE_LSB:
                 return axis
+        return None
 
     def apply_magnetometer_calibration(self, sensor):
         calibration = self.get_magnetometer_calibration()
@@ -217,7 +221,61 @@ def _driver_type(name):
     if name == "apds9960":
         from apds9960 import uAPDS9960
         return uAPDS9960
+    if name == "daplink_bridge":
+        return DaplinkBridge
     raise ValueError("Unknown board driver")
+
+
+def _board_daplink_flash():
+    if "daplink_flash" not in _drivers:
+        from daplink_flash import DaplinkFlash
+        _drivers["daplink_flash"] = DaplinkFlash(_board_driver("daplink_bridge"))
+    return _drivers["daplink_flash"]
+
+
+def _board_display(v1c):
+    if "display" not in _drivers:
+        from machine import SPI, Pin
+        spi = SPI(1)
+        dc = Pin("DATA_COMMAND_DISPLAY")
+        cs = Pin("CS_DISPLAY")
+        rst = Pin("RST_DISPLAY")
+        if v1c:
+            from gc9a01 import GC9A01
+            from steami_screen import GC9A01Display
+            raw = GC9A01(spi, dc, cs, rst)
+            raw.init()
+            _drivers["display"] = GC9A01Display(raw)
+        else:
+            from ssd1327 import WS_OLED_128X128_SPI
+            from steami_screen import SSD1327Display
+            _drivers["display"] = SSD1327Display(WS_OLED_128X128_SPI(spi, dc, rst, cs))
+    return _drivers["display"]
+
+
+def _forget_board_drivers():
+    _drivers.clear()
+    from im34dt05 import _forget_shared_microphone
+    _forget_shared_microphone()
+
+
+def _apply_microphone_calibration():
+    from im34dt05 import _shared_microphone
+    return _board_config().apply_microphone_calibration(_shared_microphone())
+
+
+def _save_magnetometer_calibration(hard_iron_x, hard_iron_y, hard_iron_z,
+                                   soft_iron_x, soft_iron_y, soft_iron_z):
+    if SteamiConfig.unturned_magnetometer_axis(soft_iron_x, soft_iron_y, soft_iron_z) is not None:
+        return False
+    config = _board_config()
+    config.set_magnetometer_calibration(hard_iron_x, hard_iron_y, hard_iron_z,
+                                        soft_iron_x, soft_iron_y, soft_iron_z)
+    try:
+        config.save()
+    except SteamiConfigSaveError:
+        return False
+    return True
 
 
 def _apply_board_calibration(name):
