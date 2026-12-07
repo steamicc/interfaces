@@ -234,7 +234,7 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
         {
             "kind": "category",
             "toolboxitemid": "communication_log_log",
-            "name": "Log",
+            "name": "%{BKY_SUBCATEGORY_DATA_LOGGING}",
             "style": "communication_category",
             "cssConfig": {
                 "icon": "icon_blockly fas fa-file-lines"

@@ -8167,40 +8167,40 @@
       }
     },
     "steamiFirmware": {
-      "title": "STeaMi MicroPython Firmware",
-      "warning": "Warning: installing the firmware erases all files stored on the board. Back them up before continuing.",
-      "duration": "Installation takes less than a minute: do not unplug the board or close this page.",
-      "noWebUsb": "WebUSB is not available in this browser (use Chrome or Edge). You can download the firmware below and drag it onto the STEAMI drive.",
-      "progress": "Installing MicroPython firmware {{version}}...",
+      "title": "Прошивка MicroPython для STeaMi",
+      "warning": "Внимание: установка прошивки удаляет все файлы, сохранённые на плате. Сделайте их резервную копию, прежде чем продолжить.",
+      "duration": "Установка занимает меньше минуты: не отключайте плату и не закрывайте эту страницу.",
+      "noWebUsb": "WebUSB недоступен в этом браузере (используйте Chrome или Edge). Вы можете скачать прошивку ниже и перетащить её на диск STEAMI.",
+      "progress": "Установка прошивки MicroPython {{version}}...",
       "messages": {
-        "absent": "MicroPython does not appear to be installed on this STeaMi board. Install MicroPython {{version}} to upload your program?",
-        "outdated": "A newer MicroPython firmware ({{version}}) is available for this STeaMi board.",
-        "outdatedWithVersion": "This STeaMi board runs MicroPython {{currentVersion}}, while {{version}} is recommended.",
-        "manual": "Install or reinstall MicroPython firmware {{version}} on the STeaMi board via USB."
+        "absent": "Похоже, на этой плате STeaMi не установлен MicroPython. Установить MicroPython {{version}}, чтобы загрузить вашу программу?",
+        "outdated": "Для этой платы STeaMi доступна более новая прошивка MicroPython ({{version}}).",
+        "outdatedWithVersion": "На этой плате STeaMi установлен MicroPython {{currentVersion}}, а рекомендуется {{version}}.",
+        "manual": "Установить или переустановить прошивку MicroPython {{version}} на плату STeaMi через USB."
       },
       "buttons": {
-        "install": "Install MicroPython",
-        "installVersion": "Install MicroPython {{version}}",
-        "download": "Download firmware",
-        "later": "Later",
-        "cancel": "Cancel"
+        "install": "Установить MicroPython",
+        "installVersion": "Установить MicroPython {{version}}",
+        "download": "Скачать прошивку",
+        "later": "Позже",
+        "cancel": "Отмена"
       },
       "console": {
-        "flashing": "Installing MicroPython {{version}} via WebUSB (do not unplug the board)...",
-        "flashSuccess": "MicroPython {{version}} installed successfully! Waiting for the board to restart...",
-        "postFlashNoReply": "MicroPython did not respond after installation: press the Reset button on the STeaMi and try again.",
-        "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again.",
-        "uploadFsError": "The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again."
+        "flashing": "Установка MicroPython {{version}} через WebUSB (не отключайте плату)...",
+        "flashSuccess": "MicroPython {{version}} успешно установлен! Ожидание перезапуска платы...",
+        "postFlashNoReply": "MicroPython не отвечает после установки: нажмите кнопку Reset на STeaMi и повторите попытку.",
+        "boardBusy": "Плата STeaMi не отвечает: возможно, её занимает другой инструмент или запущенная программа. Нажмите Reset и повторите попытку.",
+        "uploadFsError": "Не удаётся записать программу в папку /flash платы STeaMi ({{error}}). Нажмите Reset и повторите попытку."
       },
       "errors": {
-        "noDevice": "No STeaMi board selected.",
-        "accessDenied": "USB access denied by the system (on Linux, check the STeaMi udev rule) or the board is already in use by another tab.",
-        "claimed": "The STeaMi board is already used by another tab or program. Close it and try again.",
-        "disconnected": "The STeaMi board was disconnected during installation. Reconnect it and try again.",
-        "webusbUnavailable": "WebUSB is not available in this browser. Download the firmware manually and copy it to the STEAMI drive.",
-        "fetchFailed": "Could not download the MicroPython firmware file. Check your Internet connection.",
+        "noDevice": "Плата STeaMi не выбрана.",
+        "accessDenied": "Система запретила доступ к USB (в Linux проверьте правило udev для STeaMi), или плата уже используется в другой вкладке.",
+        "claimed": "Плата STeaMi уже используется другой вкладкой или программой. Закройте её и повторите попытку.",
+        "disconnected": "Плата STeaMi была отключена во время установки. Подключите её снова и повторите попытку.",
+        "webusbUnavailable": "WebUSB недоступен в этом браузере. Скачайте прошивку вручную и скопируйте её на диск STEAMI.",
+        "fetchFailed": "Не удалось скачать файл прошивки MicroPython. Проверьте подключение к Интернету.",
         "notSteami": "Выбранное USB-устройство не является платой STeaMi. Выберите в списке устройство с именем «STeaMi» (micro:bit использует тот же USB-идентификатор).",
-        "generic": "Failed to install the MicroPython firmware. Press Reset (or unplug and replug the board) and try again."
+        "generic": "Не удалось установить прошивку MicroPython. Нажмите Reset (или отключите и снова подключите плату) и повторите попытку."
       }
     }
   },
