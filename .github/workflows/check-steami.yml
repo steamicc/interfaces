@@ -15,6 +15,7 @@ on:
       - ".github/scripts/test_py2vitta_normalize.py"
       - ".github/scripts/test-steami-code2blocks.mjs"
       - ".github/scripts/test-steami-simulator.mjs"
+      - ".github/scripts/test-blocks-to-python.mjs"
       - ".github/scripts/with-steami-browser.sh"
       - ".github/workflows/check-steami.yml"
   workflow_dispatch:
@@ -112,6 +113,11 @@ jobs:
         run: |
           bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
             node interfaces/.github/scripts/test-steami-simulator.mjs "$RUNNER_TEMP/steami-e2e-report"
+
+      - name: Test that editing the blocks updates the Python editor, with or without a project manager
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/test-blocks-to-python.mjs --checkout
 
       - name: Upload the simulator report and screenshots
         if: always()
