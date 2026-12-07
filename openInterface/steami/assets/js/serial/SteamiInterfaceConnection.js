@@ -8,6 +8,7 @@
  * - Distinguishes a missing firmware from a busy/blocked MicroPython board
  *   (startup banner detected) so user files are never wiped accidentally.
  * - Checks the frozen steami.version.VERSION once per connection.
+ * - Soft-resets the board before each upload to free the previous program's memory.
  * - Opens a confirmation modal and flashes the STeaMi MicroPython firmware via
  *   WebUSB + DAP.js (with progress bar), then automatically resumes the upload.
  */
@@ -18,6 +19,9 @@
 	const VERSION_TIMEOUT_MS = 2000;
 	const BOOT_WAIT_MS = 1800;
 	const POLL_INTERVAL_MS = 50;
+	const RAW_REPL_TIMEOUT_MS = 1500;
+	const SOFT_RESET_TIMEOUT_MS = 6000;
+	const RAW_REPL_BANNER = 'raw REPL; CTRL-B to exit';
 
 	const FS_MARKER = '__STEAMI_FS__';
 	const FS_CHECK_TIMEOUT_MS = 3000;
@@ -104,7 +108,9 @@
 			fsCheckTimeoutMs: deps.fsCheckTimeoutMs ?? FS_CHECK_TIMEOUT_MS,
 			bootWaitMs: deps.bootWaitMs ?? BOOT_WAIT_MS,
 			pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
-			interruptDelayMs: deps.interruptDelayMs ?? 100
+			interruptDelayMs: deps.interruptDelayMs ?? 100,
+			rawReplTimeoutMs: deps.rawReplTimeoutMs ?? RAW_REPL_TIMEOUT_MS,
+			softResetTimeoutMs: deps.softResetTimeoutMs ?? SOFT_RESET_TIMEOUT_MS
 		};
 
 		const baseUploadPython = conn.uploadPython.bind(conn);
@@ -121,6 +127,7 @@
 		// board (probes, version check, /flash), so that two of them never hook the REPL
 		// output at the same time. Cleared on disconnection in case a flow never ends.
 		conn._steamiLock = null;
+		conn._relaunchGetter = false;
 
 		conn._getProgressBar = function () {
 			if (this.repl && this.repl.progressBar) {
@@ -312,6 +319,84 @@
 				if (typeof origPrint === 'function') {
 					repl._printResponseOnConsole = origPrint;
 				}
+			}
+		};
+
+		/**
+		 * Soft-reset the board from the raw REPL (Ctrl-A, Ctrl-D, Ctrl-B) to free the
+		 * memory of the previous program: the shared REPL runs main.py with
+		 * exec(..., globals()), so an interrupted program keeps its objects until a
+		 * reset. From the raw REPL, MicroPython runs boot.py but not main.py. Ctrl-D is
+		 * sent only once the raw REPL has answered: from the friendly REPL it would start
+		 * the previous main.py again. Ctrl-C first empties the REPL line, since Ctrl-A on a
+		 * non-empty line only moves the cursor. The reset output stays out of the console.
+		 * After a reset, the helpers the REPL defined on the board are gone: the page no
+		 * longer counts on them, and a variables getter that was running is relaunched
+		 * with the next main.py instead of being stopped on the fresh board, which would
+		 * never answer.
+		 * Returns { status: 'reset' | 'skipped' | 'failed' }.
+		 */
+		conn.softResetBoard = async function () {
+			if (!this.serial?.isConnected || !this.repl?.isOpen) {
+				return { status: 'skipped' };
+			}
+			const repl = this.repl;
+			let rawBanners = 0;
+			const origPrint = repl._printResponseOnConsole;
+			if (typeof origPrint === 'function') {
+				repl._printResponseOnConsole = function (response) {
+					if (String(response || '').includes(RAW_REPL_BANNER)) {
+						rawBanners += 1;
+					}
+					this.isCommand = false;
+				};
+			}
+			const connected = () => this.serial?.isConnected;
+			try {
+				await repl.write('\x03');
+				await sleep(timings.interruptDelayMs);
+				if (!connected()) return { status: 'failed' };
+				await repl.write('\x01');
+				if (!await this._waitUntil(() => !connected() || rawBanners > 0, timings.rawReplTimeoutMs) || !connected()) {
+					// No raw REPL: leave it in case the answer was only late, and upload as before
+					if (connected()) await repl.write('\x02');
+					return { status: 'skipped' };
+				}
+				await repl.write('\x04');
+				const rebooted = await this._waitUntil(() => !connected() || rawBanners > 1, timings.softResetTimeoutMs);
+				if (!connected()) return { status: 'failed' };
+				await repl.write('\x02');
+				const open = await this._waitUntil(() => !connected() || this.repl?.isOpen, timings.rawReplTimeoutMs);
+				if (rebooted) {
+					this._forgetBoardState();
+				}
+				return { status: rebooted && open && connected() && this.repl?.isOpen ? 'reset' : 'failed' };
+			} catch (e) {
+				console.error(e);
+				return { status: 'failed' };
+			} finally {
+				if (typeof origPrint === 'function') {
+					repl._printResponseOnConsole = origPrint;
+				}
+			}
+		};
+
+		/**
+		 * After a soft reset: drop what the page knew about the board's RAM.
+		 */
+		conn._forgetBoardState = function () {
+			const repl = this.repl;
+			if (repl) {
+				// _readFileFromFS is gone: let the next library download define it again
+				repl.libDownloaderReady = false;
+				if (repl.readingStatus) {
+					repl.readingStatus.isError = false;
+				}
+			}
+			if (this.varPanel?.getterActive) {
+				// variables_getter stopped with the reset; relaunch it with the next main.py
+				this.varPanel.getterActive = false;
+				this._relaunchGetter = true;
 			}
 		};
 
@@ -766,6 +851,21 @@
 				);
 				return false;
 			}
+			const reset = await this.softResetBoard();
+			if (reset.status === 'failed') {
+				// The board may still answer a plain interrupt; never offer the firmware here
+				const probe = await this.probeRepl();
+				if (probe.status !== 'ready') {
+					this._writeConsole(
+						translate(
+							'modals.steamiFirmware.console.boardBusy',
+							'The STeaMi board is not responding: another tool or a running program may be blocking it. Press Reset and try again.'
+						),
+						'warning'
+					);
+					return false;
+				}
+			}
 			const fs = await this.prepareUploadFilesystem();
 			if (!fs.ok) {
 				this._writeConsole(
@@ -778,7 +878,24 @@
 				);
 				return false;
 			}
-			await baseUploadPython();
+			const repl = this.repl;
+			const baseRunFile = this._relaunchGetter && repl && typeof repl.runFile === 'function' ? repl.runFile : null;
+			this._relaunchGetter = false;
+			if (baseRunFile) {
+				// One shot: the shared upload relaunches the getter only if it saw it active
+				repl.runFile = function (...args) {
+					repl.runFile = baseRunFile;
+					conn.varPanel?.launchGetterCommands?.();
+					return baseRunFile.apply(this, args);
+				};
+			}
+			try {
+				await baseUploadPython();
+			} finally {
+				if (baseRunFile) {
+					repl.runFile = baseRunFile;
+				}
+			}
 			return true;
 		};
 
@@ -883,6 +1000,7 @@
 		conn.reset = function () {
 			this._firmwareVersionChecked = false;
 			this._steamiLock = null;
+			this._relaunchGetter = false;
 			return baseReset();
 		};
 
