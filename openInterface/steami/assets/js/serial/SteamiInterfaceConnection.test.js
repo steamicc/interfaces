@@ -43,13 +43,14 @@ function createContext({
 	fsMode = 'ok',
 	connected = true,
 	readerStarted = true,
-	globalModal = false
+	globalModal = false,
+	resetMode = 'ok'
 } = {}) {
 	const events = [];
 	const consoleMessages = [];
 	const notifications = [];
 	const dom = createFakeDom();
-	const state = { mode, version, fsMode, writeError: null, connectError: null, uploadError: null, onConnect: null };
+	const state = { mode, version, fsMode, resetMode, raw: false, writeError: null, connectError: null, uploadError: null, onConnect: null };
 
 	const modalApi = {
 		openModal(id) { events.push(`modal.open:${id}`); },
@@ -81,7 +82,30 @@ function createContext({
 			if (state.writeError) throw state.writeError;
 			events.push(`repl.write:${JSON.stringify(cmd)}`);
 			await new Promise((resolve) => setTimeout(resolve, 1));
-			if (cmd.includes('\x03')) {
+			if (cmd === '\x01') {
+				// Raw REPL: the shared reader leaves the friendly REPL on its first line
+				if (state.resetMode !== 'noraw') {
+					state.raw = true;
+					this.isOpen = false;
+					this._printResponseOnConsole('raw REPL; CTRL-B to exit\r\n');
+				}
+			} else if (cmd === '\x04') {
+				if (!state.raw) {
+					events.push('board.runMain');
+				} else if (state.resetMode === 'hang') {
+					state.mode = 'hung';
+				} else {
+					events.push('board.softReset');
+					this._printResponseOnConsole('MPY: soft reboot\r\n');
+					this._printResponseOnConsole('raw REPL; CTRL-B to exit\r\n');
+				}
+			} else if (cmd === '\x02' && state.raw) {
+				state.raw = false;
+				if (state.mode !== 'hung') {
+					this._printResponseOnConsole('MicroPython v0.63.11 on 2026-12-07; STEAM32-WB55\r\n');
+					this.isOpen = true;
+				}
+			} else if (cmd.includes('\x03')) {
 				if (['up-to-date', 'outdated', 'dev'].includes(state.mode)) {
 					this.isOpen = true;
 				} else if (state.mode === 'busy') {
@@ -229,7 +253,9 @@ function createContext({
 		fsCheckTimeoutMs: 100,
 		bootWaitMs: 5,
 		pollIntervalMs: 2,
-		interruptDelayMs: 2
+		interruptDelayMs: 2,
+		rawReplTimeoutMs: 40,
+		softResetTimeoutMs: 80
 	});
 
 	return { conn, events, consoleMessages, notifications, dom, state, printResponseOnConsole, port, modalApi };
@@ -541,4 +567,38 @@ test('translated messages keep their version numbers', async () => {
 		delete globalThis.i18next;
 		delete globalThis.jsonPath;
 	}
+});
+
+test('an upload soft-resets the board from the raw REPL before writing /flash', async () => {
+	const ctx = await connected({ mode: 'up-to-date' });
+	await ctx.conn.uploadPython();
+	const rawAt = indexOfWrite(ctx.events, '\\u0001');
+	const resetAt = indexOfWrite(ctx.events, '\\u0004');
+	const backAt = indexOfWrite(ctx.events, '\\u0002', resetAt);
+	const fsAt = indexOfWrite(ctx.events, FS_CMD);
+	assert.ok(rawAt >= 0 && rawAt < resetAt && resetAt < backAt && backAt < fsAt, 'Ctrl-A, Ctrl-D, Ctrl-B, then /flash');
+	assert.strictEqual(count(ctx.events, 'board.softReset'), 1);
+	assert.strictEqual(count(ctx.events, 'board.runMain'), 0, 'main.py is not started again');
+	assert.ok(ctx.events.indexOf('baseUploadPython') > fsAt);
+	// The reset output stays out of the console, and the console output is given back
+	assert.ok(!ctx.events.some((e) => e.startsWith('repl.print:') && /soft reboot|raw REPL/.test(e)));
+	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+});
+
+test('a board that never enters the raw REPL is not reset and still gets the upload', async () => {
+	const ctx = await connected({ mode: 'up-to-date', resetMode: 'noraw' });
+	await ctx.conn.uploadPython();
+	assert.strictEqual(indexOfWrite(ctx.events, '\\u0004'), -1, 'no Ctrl-D outside the raw REPL');
+	assert.strictEqual(count(ctx.events, 'board.runMain'), 0);
+	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 1);
+});
+
+test('a board that stops answering after the soft reset stops the upload without offering the firmware', async () => {
+	const ctx = await connected({ mode: 'up-to-date', resetMode: 'hang' });
+	const ok = await ctx.conn.uploadPython();
+	assert.strictEqual(ok, false);
+	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 0);
+	assert.ok(!ctx.events.includes('modal.open:modal-steami-firmware'));
+	assert.strictEqual(warnings(ctx).length, 1);
+	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
 });

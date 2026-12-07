@@ -8,6 +8,7 @@
  * - Distinguishes a missing firmware from a busy/blocked MicroPython board
  *   (startup banner detected) so user files are never wiped accidentally.
  * - Checks the frozen steami.version.VERSION once per connection.
+ * - Soft-resets the board before each upload to free the previous program's memory.
  * - Opens a confirmation modal and flashes the STeaMi MicroPython firmware via
  *   WebUSB + DAP.js (with progress bar), then automatically resumes the upload.
  */
@@ -18,6 +19,9 @@
 	const VERSION_TIMEOUT_MS = 2000;
 	const BOOT_WAIT_MS = 1800;
 	const POLL_INTERVAL_MS = 50;
+	const RAW_REPL_TIMEOUT_MS = 1500;
+	const SOFT_RESET_TIMEOUT_MS = 6000;
+	const RAW_REPL_BANNER = 'raw REPL; CTRL-B to exit';
 
 	const FS_MARKER = '__STEAMI_FS__';
 	const FS_CHECK_TIMEOUT_MS = 3000;
@@ -104,7 +108,9 @@
 			fsCheckTimeoutMs: deps.fsCheckTimeoutMs ?? FS_CHECK_TIMEOUT_MS,
 			bootWaitMs: deps.bootWaitMs ?? BOOT_WAIT_MS,
 			pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
-			interruptDelayMs: deps.interruptDelayMs ?? 100
+			interruptDelayMs: deps.interruptDelayMs ?? 100,
+			rawReplTimeoutMs: deps.rawReplTimeoutMs ?? RAW_REPL_TIMEOUT_MS,
+			softResetTimeoutMs: deps.softResetTimeoutMs ?? SOFT_RESET_TIMEOUT_MS
 		};
 
 		const baseUploadPython = conn.uploadPython.bind(conn);
@@ -308,6 +314,54 @@
 				return { ok: true, version: parsed.version };
 			} catch (e) {
 				return { ok: false, version: null };
+			} finally {
+				if (typeof origPrint === 'function') {
+					repl._printResponseOnConsole = origPrint;
+				}
+			}
+		};
+
+		/**
+		 * Soft-reset the board from the raw REPL (Ctrl-A, Ctrl-D, Ctrl-B) to free the
+		 * memory of the previous program: the shared REPL runs main.py with
+		 * exec(..., globals()), so an interrupted program keeps its objects until a
+		 * reset. From the raw REPL, MicroPython runs boot.py but not main.py. Ctrl-D is
+		 * sent only once the raw REPL has answered: from the friendly REPL it would start
+		 * the previous main.py again. The reset output stays out of the console.
+		 * Returns { status: 'reset' | 'skipped' | 'failed' }.
+		 */
+		conn.softResetBoard = async function () {
+			if (!this.serial?.isConnected || !this.repl?.isOpen) {
+				return { status: 'skipped' };
+			}
+			const repl = this.repl;
+			let rawBanners = 0;
+			const origPrint = repl._printResponseOnConsole;
+			if (typeof origPrint === 'function') {
+				repl._printResponseOnConsole = function (response) {
+					if (String(response || '').includes(RAW_REPL_BANNER)) {
+						rawBanners += 1;
+					}
+					this.isCommand = false;
+				};
+			}
+			const connected = () => this.serial?.isConnected;
+			try {
+				await repl.write('\x01');
+				if (!await this._waitUntil(() => !connected() || rawBanners > 0, timings.rawReplTimeoutMs) || !connected()) {
+					// No raw REPL: leave it in case the answer was only late, and upload as before
+					if (connected()) await repl.write('\x02');
+					return { status: 'skipped' };
+				}
+				await repl.write('\x04');
+				const rebooted = await this._waitUntil(() => !connected() || rawBanners > 1, timings.softResetTimeoutMs);
+				if (!connected()) return { status: 'failed' };
+				await repl.write('\x02');
+				const open = await this._waitUntil(() => !connected() || this.repl?.isOpen, timings.rawReplTimeoutMs);
+				return { status: rebooted && open && connected() && this.repl?.isOpen ? 'reset' : 'failed' };
+			} catch (e) {
+				console.error(e);
+				return { status: 'failed' };
 			} finally {
 				if (typeof origPrint === 'function') {
 					repl._printResponseOnConsole = origPrint;
@@ -765,6 +819,21 @@
 					'warning'
 				);
 				return false;
+			}
+			const reset = await this.softResetBoard();
+			if (reset.status === 'failed') {
+				// The board may still answer a plain interrupt; never offer the firmware here
+				const probe = await this.probeRepl();
+				if (probe.status !== 'ready') {
+					this._writeConsole(
+						translate(
+							'modals.steamiFirmware.console.boardBusy',
+							'The STeaMi board is not responding: another tool or a running program may be blocking it. Press Reset and try again.'
+						),
+						'warning'
+					);
+					return false;
+				}
 			}
 			const fs = await this.prepareUploadFilesystem();
 			if (!fs.ok) {
