@@ -77,6 +77,9 @@ function createContext({
 		Queue: { reset() {} },
 		progressBar,
 		setRepl(v) { this.isOpen = v; },
+		libDownloaderReady: false,
+		readingStatus: { isError: false, isFirmware13: false },
+		runFile() { events.push('repl.runFile'); },
 		_printResponseOnConsole: printResponseOnConsole,
 		async write(cmd) {
 			if (state.writeError) throw state.writeError;
@@ -180,9 +183,14 @@ function createContext({
 			this.repl = makeRepl();
 			this.FileSystem = makeFileSystem();
 		},
+		// Same variables panel steps as the shared uploadPython()
 		async uploadPython() {
 			events.push('baseUploadPython');
 			if (state.uploadError) throw state.uploadError;
+			const varPanelWasActive = Boolean(this.varPanel?.getterActive);
+			if (varPanelWasActive) await this.varPanel.close(true);
+			if (varPanelWasActive) this.varPanel.launchGetterCommands();
+			this.repl.runFile();
 		},
 		async openRepl(runningMain = true) {
 			events.push(`baseOpenRepl:${runningMain}`);
@@ -601,4 +609,35 @@ test('a board that stops answering after the soft reset stops the upload without
 	assert.ok(!ctx.events.includes('modal.open:modal-steami-firmware'));
 	assert.strictEqual(warnings(ctx).length, 1);
 	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+});
+
+test('the soft reset starts from an empty REPL line and forgets the helpers the board lost', async () => {
+	const ctx = await connected({ mode: 'up-to-date' });
+	ctx.conn.repl.libDownloaderReady = true;
+	ctx.conn.repl.readingStatus.isError = true;
+	await ctx.conn.uploadPython();
+	const rawAt = indexOfWrite(ctx.events, '\\u0001');
+	const before = ctx.events.slice(0, rawAt).filter((e) => e.startsWith('repl.write:')).pop();
+	assert.ok(before.includes('\\u0003'), 'Ctrl-C clears the REPL line before Ctrl-A');
+	assert.strictEqual(ctx.conn.repl.libDownloaderReady, false);
+	assert.strictEqual(ctx.conn.repl.readingStatus.isError, false);
+});
+
+test('an active variables panel is relaunched after the soft reset without asking the fresh board to stop it', async () => {
+	const ctx = await connected({ mode: 'up-to-date' });
+	ctx.conn.varPanel = {
+		getterActive: true,
+		// On the fresh board variables_getter is gone: the shared close() would wait forever
+		async close() { ctx.events.push('varPanel.close'); },
+		launchGetterCommands() { ctx.events.push('varPanel.launch'); }
+	};
+	const runFile = ctx.conn.repl.runFile;
+	await ctx.conn.uploadPython();
+	assert.strictEqual(count(ctx.events, 'board.softReset'), 1);
+	assert.strictEqual(count(ctx.events, 'varPanel.close'), 0);
+	assert.strictEqual(ctx.conn.varPanel.getterActive, false);
+	const launchAt = ctx.events.indexOf('varPanel.launch');
+	assert.ok(launchAt >= 0 && launchAt < ctx.events.indexOf('repl.runFile'), 'getter relaunched before main.py');
+	assert.strictEqual(count(ctx.events, 'varPanel.launch'), 1);
+	assert.strictEqual(ctx.conn.repl.runFile, runFile, 'runFile is given back');
 });

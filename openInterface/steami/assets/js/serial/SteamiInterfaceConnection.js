@@ -127,6 +127,7 @@
 		// board (probes, version check, /flash), so that two of them never hook the REPL
 		// output at the same time. Cleared on disconnection in case a flow never ends.
 		conn._steamiLock = null;
+		conn._relaunchGetter = false;
 
 		conn._getProgressBar = function () {
 			if (this.repl && this.repl.progressBar) {
@@ -327,7 +328,12 @@
 		 * exec(..., globals()), so an interrupted program keeps its objects until a
 		 * reset. From the raw REPL, MicroPython runs boot.py but not main.py. Ctrl-D is
 		 * sent only once the raw REPL has answered: from the friendly REPL it would start
-		 * the previous main.py again. The reset output stays out of the console.
+		 * the previous main.py again. Ctrl-C first empties the REPL line, since Ctrl-A on a
+		 * non-empty line only moves the cursor. The reset output stays out of the console.
+		 * After a reset, the helpers the REPL defined on the board are gone: the page no
+		 * longer counts on them, and a variables getter that was running is relaunched
+		 * with the next main.py instead of being stopped on the fresh board, which would
+		 * never answer.
 		 * Returns { status: 'reset' | 'skipped' | 'failed' }.
 		 */
 		conn.softResetBoard = async function () {
@@ -347,6 +353,9 @@
 			}
 			const connected = () => this.serial?.isConnected;
 			try {
+				await repl.write('\x03');
+				await sleep(timings.interruptDelayMs);
+				if (!connected()) return { status: 'failed' };
 				await repl.write('\x01');
 				if (!await this._waitUntil(() => !connected() || rawBanners > 0, timings.rawReplTimeoutMs) || !connected()) {
 					// No raw REPL: leave it in case the answer was only late, and upload as before
@@ -358,6 +367,9 @@
 				if (!connected()) return { status: 'failed' };
 				await repl.write('\x02');
 				const open = await this._waitUntil(() => !connected() || this.repl?.isOpen, timings.rawReplTimeoutMs);
+				if (rebooted) {
+					this._forgetBoardState();
+				}
 				return { status: rebooted && open && connected() && this.repl?.isOpen ? 'reset' : 'failed' };
 			} catch (e) {
 				console.error(e);
@@ -366,6 +378,25 @@
 				if (typeof origPrint === 'function') {
 					repl._printResponseOnConsole = origPrint;
 				}
+			}
+		};
+
+		/**
+		 * After a soft reset: drop what the page knew about the board's RAM.
+		 */
+		conn._forgetBoardState = function () {
+			const repl = this.repl;
+			if (repl) {
+				// _readFileFromFS is gone: let the next library download define it again
+				repl.libDownloaderReady = false;
+				if (repl.readingStatus) {
+					repl.readingStatus.isError = false;
+				}
+			}
+			if (this.varPanel?.getterActive) {
+				// variables_getter stopped with the reset; relaunch it with the next main.py
+				this.varPanel.getterActive = false;
+				this._relaunchGetter = true;
 			}
 		};
 
@@ -847,7 +878,24 @@
 				);
 				return false;
 			}
-			await baseUploadPython();
+			const repl = this.repl;
+			const baseRunFile = this._relaunchGetter && repl && typeof repl.runFile === 'function' ? repl.runFile : null;
+			this._relaunchGetter = false;
+			if (baseRunFile) {
+				// One shot: the shared upload relaunches the getter only if it saw it active
+				repl.runFile = function (...args) {
+					repl.runFile = baseRunFile;
+					conn.varPanel?.launchGetterCommands?.();
+					return baseRunFile.apply(this, args);
+				};
+			}
+			try {
+				await baseUploadPython();
+			} finally {
+				if (baseRunFile) {
+					repl.runFile = baseRunFile;
+				}
+			}
 			return true;
 		};
 
@@ -952,6 +1000,7 @@
 		conn.reset = function () {
 			this._firmwareVersionChecked = false;
 			this._steamiLock = null;
+			this._relaunchGetter = false;
 			return baseReset();
 		};
 
