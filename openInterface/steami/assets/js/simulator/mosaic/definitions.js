@@ -439,6 +439,16 @@ Simulator.Mosaic.specific = {
         Simulator.Mosaic.pendingSteamiGesture = "NONE";
         this.stopSteamiTone?.();
         this.stopSteamiGpio?.();
+        this.restoreSteamiBuiltins?.();
+        // The sliders outlive the run: callbacks of a stopped program must not fire in the next one.
+        $(".ui-slider").off(".steamiExpander .steamiButtons");
+        // Each run starts from an empty /flash and DAPLink file, as after flashing the board.
+        Simulator.fileStorage = {};
+        delete Simulator.Mosaic.steamiUsbFile;
+        const board = document.getElementById("board-viewer")?.contentDocument;
+        for (const led of board?.querySelectorAll("[data-led].is-lit") || []) {
+            led.classList.remove("is-lit");
+        }
     },
 
     createSliders: function () {
