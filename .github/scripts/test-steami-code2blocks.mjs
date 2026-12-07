@@ -1109,6 +1109,60 @@ try {
     console.log(legacyLog.error ?? legacyLog.code);
   }
 
+  // Block programs whose generated code depends on the neighbouring blocks.
+  const GENERATED = [
+    {
+      name: 'claim without chip imports Chip',
+      xml: '<block type="io_steami_boardClaim"></block>',
+      include: ['from steami import Chip', 'Steami.claim(Chip.BME280)'],
+    },
+    {
+      name: 'claim status without chip imports Chip',
+      xml: '<block type="variables_set"><field name="VAR">ok</field>' +
+        '<value name="VALUE"><block type="io_steami_boardClaimStatus"></block></value></block>',
+      include: ['from steami import Chip', 'ok = Steami.claim(Chip.BME280)'],
+    },
+    {
+      name: 'clear shows when the only show is in a branch',
+      xml: '<block type="display_steami_clearOledScreen"><next><block type="controls_if">' +
+        '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field></block></value>' +
+        '<statement name="DO0"><block type="display_steami_show"></block></statement></block></next></block>',
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif False:'],
+    },
+    {
+      name: 'clear leaves the show to the drawing that follows',
+      xml: '<block type="display_steami_clearOledScreen"><next><block type="display_steami_title">' +
+        '<value name="TEXT"><block type="text"><field name="TEXT">T</field></block></value>' +
+        '<next><block type="display_steami_show"></block></next></block></next></block>',
+      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nsteami_screen.show()"],
+    },
+    {
+      name: 'value converts a non-text unit',
+      xml: '<block type="display_steami_value"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
+        '<value name="UNIT"><block type="variables_get"><field name="VAR">u</field></block></value></block>',
+      include: ['steami_screen.value(3, unit=str(u))'],
+    },
+  ];
+  for (const gc of GENERATED) {
+    const code = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(gc.xml)} + '</statement></block></xml>'), ws);
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const ok = gc.include.every(s => code.includes(s));
+    console.log(`${ok ? 'PASS' : 'FAIL'} generated: ${gc.name}`);
+    if (!ok) {
+      failed += 1;
+      console.log(code);
+    }
+  }
+
   // Diagnostic pass on real micropython-steami-lib examples if present
   const libRoot = process.argv[2];
   const sampleFiles = libRoot
