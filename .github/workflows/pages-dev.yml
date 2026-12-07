@@ -37,6 +37,9 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
+      - name: Test the cleanup of the wiki annex modules
+        run: node --test .github/scripts/test-wiki-annexes.mjs
+
       - name: Build the pruned site
         run: python3 .github/scripts/build-pages-site.py --output _site
 
