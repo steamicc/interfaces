@@ -1,13 +1,21 @@
-// Dev site only: checks that editing the blocks by hand updates the Python editor
-// (steamicc/interfaces#90). The interface regenerates the code on Blockly events
-// only once `projectManager` exists; the closed-source loadingPrivate creates it in
-// production and the pruned site stubs it. The test drives the page with real mouse
-// events through Chrome DevTools, as a user would: drag a block from the toolbox,
-// snap it, take it out again, pick a value in a dropdown.
-// Run with with-steami-browser.sh on the built site (Node 22+, local HTTP site and
-// Chrome DevTools).
+// Checks that editing the blocks by hand updates the Python editor
+// (steamicc/interfaces#90, #92). The test drives the page with real mouse events
+// through Chrome DevTools, as a user would: drag a block from the toolbox, snap it,
+// take it out again, pick a value in a dropdown.
+//
+// Code.renderContent (the Blockly change listener) waits for `projectManager`,
+// created by the closed-source loadingPrivate, but only while loadingPrivate runs:
+// - on the pruned dev site, loadingPrivate is a stub that creates a project manager;
+// - with --checkout, on a plain checkout, the real loadingPrivate creates a visitor
+//   project manager. The test then replaces loadingPrivate with an empty function
+//   (the dev site before #90), then makes ProjectManagerVisitor.js fail to load (a
+//   network error: loadingPrivate throws). No project manager is created, and the
+//   blocks must still update the Python editor.
+// Run with with-steami-browser.sh (Node 22+, local HTTP site and Chrome DevTools).
 import {setTimeout as delay} from 'node:timers/promises';
+import {parseArgs} from 'node:util';
 
+const {values: options} = parseArgs({options: {checkout: {type: 'boolean', default: false}}});
 const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
 const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
 for (const url of [page, devtools]) {
@@ -16,10 +24,10 @@ for (const url of [page, devtools]) {
   }
 }
 
-async function openTab(url) {
+// intercept: {pattern, status, body} served instead of the requests matching pattern
+async function openTab(url, {intercept = null} = {}) {
   const created = new URL('/json/new', devtools);
-  // encoded: DevTools cuts the address at the first "&"
-  created.search = encodeURIComponent(url);
+  created.search = 'about:blank';
   const response = await fetch(created, {method: 'PUT', signal: AbortSignal.timeout(5000)});
   if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
   const tab = await response.json();
@@ -32,6 +40,13 @@ async function openTab(url) {
   let lastId = 0;
   socket.addEventListener('message', event => {
     const message = JSON.parse(event.data);
+    if (message.method === 'Fetch.requestPaused') {
+      send('Fetch.fulfillRequest', {
+        requestId: message.params.requestId, responseCode: intercept.status,
+        responseHeaders: [{name: 'Content-Type', value: 'text/javascript'}],
+        body: Buffer.from(intercept.body ?? '', 'utf8').toString('base64'),
+      }).catch((error) => console.error('intercepted request not answered:', error.message));
+    }
     pending.get(message.id)?.(message);
   });
   async function send(method, params) {
@@ -59,6 +74,10 @@ async function openTab(url) {
     socket.close();
     await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)});
   }
+  if (intercept) await send('Fetch.enable', {patterns: [{urlPattern: intercept.pattern}]});
+  // wide enough for the toolbox, the flyout and the workspace side by side
+  await send('Emulation.setDeviceMetricsOverride', {width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false});
+  await send('Page.navigate', {url});
   return {send, evaluate, close};
 }
 
@@ -147,6 +166,8 @@ const helpers = `window.__blocksTest = {
     return JSON.stringify({
       editor: Main.getCodeEditor().container.getValue(),
       generated: CodeManager.getSharedInstance()._generator.workspaceToCode(workspace),
+      projectManager: typeof projectManager === 'undefined' || !projectManager ? 'none'
+        : projectManager.constructor === Object ? 'stub' : projectManager.constructor.name,
       pauses: this.pauses().map((block) => ({
         parent: block.getParent()?.type ?? null,
         enabled: block.isEnabled(),
@@ -154,14 +175,17 @@ const helpers = `window.__blocksTest = {
       })),
     });
   },
+  // as a user who types a program in code mode, then goes back to mixed mode
+  // (the opening of a wiki program on the dev site does the same)
+  async openProgram(program) {
+    switchCodeMode(false);
+    Main.importCode(program);
+    await switchMixedMode(false);
+  },
 };`;
 
-async function openInterface(fragment = '') {
-  const url = new URL(page);
-  url.hash = fragment;
-  const tab = await openTab(url.href);
-  // wide enough for the toolbox, the flyout and the workspace side by side
-  await tab.send('Emulation.setDeviceMetricsOverride', {width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false});
+async function openInterface(options) {
+  const tab = await openTab(page.href, options);
   await until('interface loading', () => tab.evaluate(`(() => {
     const loader = document.querySelector('#index-loader');
     return typeof Main !== 'undefined' && Boolean(Main.getCodeEditor()?.container)
@@ -178,12 +202,14 @@ const check = (condition, message, detail) => {
   if (!condition) failures.push(message + ': ' + JSON.stringify(detail));
 };
 
-// 1. Default project: drag a pause block from the toolbox into the forever loop,
-//    then take it out of the loop.
-{
-  const tab = await openInterface();
+// Default project: drag a pause block from the toolbox into the forever loop,
+// then take it out of the loop.
+async function dragPause(label, options, expectedManager) {
+  const tab = await openInterface(options);
   try {
     const pointer = mouse(tab);
+    const {projectManager} = await state(tab);
+    check(projectManager === expectedManager, label + ': unexpected project manager', projectManager);
     // "Temps" is a subcategory: open "Entrées/Sorties" first
     for (const name of ['Entrées/Sorties', 'Temps']) {
       const category = await until('toolbox category ' + name, () => tab.evaluate(`(() => {
@@ -199,9 +225,9 @@ const check = (condition, message, detail) => {
       `JSON.stringify(__blocksTest.dropOn(__blocksTest.forever().getInput('DO').connection, ${x}, ${y}))`)));
     const snapped = await state(tab);
     check(snapped.pauses.length === 1 && snapped.pauses[0].parent === 'forever' && snapped.pauses[0].enabled,
-      'pause block not snapped into the forever loop', snapped.pauses);
-    check(snapped.editor.includes('utime.sleep('), 'Python editor not updated after snapping a block', snapped.editor);
-    check(snapped.editor === snapped.generated, 'Python editor differs from the blocks after snapping a block', snapped);
+      label + ': pause block not snapped into the forever loop', snapped.pauses);
+    check(snapped.editor.includes('utime.sleep('), label + ': Python editor not updated after snapping a block', snapped.editor);
+    check(snapped.editor === snapped.generated, label + ': Python editor differs from the blocks after snapping a block', snapped);
 
     // out of the loop, on an empty part of the workspace: a floating block is
     // disabled and leaves the code
@@ -212,23 +238,26 @@ const check = (condition, message, detail) => {
     await pointer.drag(grip, empty);
     const floating = await state(tab);
     check(floating.pauses.length === 1 && floating.pauses[0].parent === null && !floating.pauses[0].enabled,
-      'floating pause block not disabled', floating.pauses);
-    check(!floating.editor.includes('utime.sleep'), 'Python editor still runs a floating block', floating.editor);
-    check(floating.editor === floating.generated, 'Python editor differs from the blocks after a move', floating);
+      label + ': floating pause block not disabled', floating.pauses);
+    check(!floating.editor.includes('utime.sleep'), label + ': Python editor still runs a floating block', floating.editor);
+    check(floating.editor === floating.generated, label + ': Python editor differs from the blocks after a move', floating);
   } finally {
     await tab.close();
   }
 }
 
-// 2. Program opened from the wiki (#code=): the first interaction is a value
-//    picked in a dropdown, whose menu lives outside the blocks area.
-{
+// Program opened without touching the blocks: the first interaction is a value
+// picked in a dropdown, whose menu lives outside the blocks area.
+async function changeUnit(label, options = {}) {
   const program = 'import utime\n\nwhile True:\n    utime.sleep(1)\n';
-  const tab = await openInterface('code=' + Buffer.from(program, 'utf8').toString('base64url'));
+  const tab = await openInterface(options);
   try {
     const pointer = mouse(tab);
+    await tab.evaluate(`__blocksTest.openProgram(${JSON.stringify(program)})`);
+    await until('program translated into blocks', () => tab.evaluate('__blocksTest.pauses().length === 1'), 15000);
+    await delay(1000);
     const opened = await state(tab);
-    check(opened.pauses.length === 1 && opened.pauses[0].unit === 'SEC', 'program not translated into a pause block', opened);
+    check(opened.pauses.length === 1 && opened.pauses[0].unit === 'SEC', label + ': program not translated into a pause block', opened);
     const field = await tab.evaluate(`JSON.stringify(__blocksTest.center(__blocksTest.pauses()[0].getField('UNIT').getSvgRoot()))`);
     await pointer.click(JSON.parse(field));
     const option = await until('unit menu', () => tab.evaluate(`(() => {
@@ -238,16 +267,32 @@ const check = (condition, message, detail) => {
     })()`), 10000);
     await pointer.click(JSON.parse(option));
     const changed = await state(tab);
-    check(changed.pauses[0]?.unit === 'MILLI', 'unit not changed in the block', changed.pauses);
-    check(changed.editor.includes('utime.sleep_ms(1)'), 'Python editor not updated after a dropdown change', changed.editor);
-    check(changed.editor === changed.generated, 'Python editor differs from the blocks after a dropdown change', changed);
+    check(changed.pauses[0]?.unit === 'MILLI', label + ': unit not changed in the block', changed.pauses);
+    check(changed.editor.includes('utime.sleep_ms(1)'), label + ': Python editor not updated after a dropdown change', changed.editor);
+    check(changed.editor === changed.generated, label + ': Python editor differs from the blocks after a dropdown change', changed);
   } finally {
     await tab.close();
   }
+}
+
+if (options.checkout) {
+  const emptyLoading = {intercept: {pattern: '*/interfaces/assets/js/events/loadingPrivate.js*', status: 200,
+    body: 'async function loadingPrivate() {}\n'}};
+  const failedLoading = {intercept: {pattern: '*/interfaces/assets/js/main/ProjectManagerVisitor.js*', status: 404}};
+  await dragPause('visitor', {}, 'ProjectManagerVisitor');
+  await changeUnit('visitor');
+  await dragPause('empty loadingPrivate', emptyLoading, 'none');
+  await changeUnit('empty loadingPrivate', emptyLoading);
+  await dragPause('ProjectManagerVisitor.js not loaded', failedLoading, 'none');
+  await changeUnit('ProjectManagerVisitor.js not loaded', failedLoading);
+} else {
+  await dragPause('dev site', {}, 'stub');
+  await changeUnit('dev site');
 }
 
 if (failures.length) {
   console.error(failures.join('\n'));
   process.exit(1);
 }
-console.log('blocks-to-python: snapping, moving out and changing a dropdown of a block update the Python editor');
+console.log('blocks-to-python: snapping, moving out and changing a dropdown of a block update the Python editor'
+  + (options.checkout ? ' (visitor, empty loadingPrivate, ProjectManagerVisitor.js not loaded)' : ''));
