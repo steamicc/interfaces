@@ -24,6 +24,7 @@ DAPLINK = "/openInterface/microbit/assets/js/daplink/dap.umd.js"
 FLASHER = "/openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.js"
 CONNECTION = "/openInterface/steami/assets/js/serial/SteamiInterfaceConnection.js"
 COMMUNICATION = ("definitions", "generators")
+JQUERY_BOUND = ("serial-send",)
 
 
 class EntryPoint(HTMLParser):
@@ -34,9 +35,13 @@ class EntryPoint(HTMLParser):
         # InterfaceMonitor fills #monitor-div-btn: a button written in the HTML shows twice
         self.monitor_depth = 0
         self.monitor_tags = []
+        # InterfaceInit binds the buttons with jQuery: an inline onclick on them runs the action twice
+        self.inline_onclick = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if attrs.get("id") in JQUERY_BOUND and "onclick" in attrs:
+            self.inline_onclick.append(attrs["id"])
         if self.monitor_depth:
             self.monitor_tags.append(tag)
             self.monitor_depth += 1
@@ -68,6 +73,11 @@ def check_entry_point(path):
 
     if entry.monitor_tags:
         raise SystemExit(f"{path.relative_to(ROOT)}: #monitor-div-btn must stay empty, InterfaceMonitor adds its buttons")
+
+    if entry.inline_onclick:
+        raise SystemExit(
+            f"{path.relative_to(ROOT)}: no inline onclick on #{', #'.join(entry.inline_onclick)}, InterfaceInit binds it"
+        )
 
     required = (INIT, DAPLINK, FLASHER, CONNECTION)
     required += tuple(
