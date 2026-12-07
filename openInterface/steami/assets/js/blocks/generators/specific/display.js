@@ -39,15 +39,19 @@ const STEAMI_SHOWS = "shows";
 const STEAMI_FALLTHROUGH = "fallthrough";
 const STEAMI_ABORT = "abort";
 
-// Value blocks that wait for the user or for a sensor. A call to a function of
-// the program in a value is trusted not to wait, as a drawing block used to be
-// (ex: `une_decimale(...)` in a value of the weather station).
+// Value blocks that wait for the user, a sensor or the USB flash. The few
+// milliseconds a first reading may take (begin() on first use) do not count.
 const STEAMI_BLOCKING_VALUES = new Set([
     "io_steami_waitForButton",
     "sensors_steami_gestureTimeout",
     "sensors_steami_compassCalibrationOk",
     "sensors_steami_magnetometerCalibrationOk",
+    "communication_steami_usb_nameOk",
+    "communication_steami_usb_clearOk",
 ]);
+
+// Values made of code the blocks do not know (raw expressions, generic calls).
+const STEAMI_UNKNOWN_VALUE = /^(untranslatable_expression|call_expression)/;
 
 // Blocks that draw and show at once.
 const STEAMI_SELF_SHOWING = new Set([
@@ -85,11 +89,16 @@ const STEAMI_FINITE_LOOPS = new Set(["controls_repeat", "controls_for", "control
 // colour the blocks cannot express).
 const STEAMI_SCREEN_DRAWING = "title|subtitle|value|gauge|bar|graph|menu|compass|watch|face|text|pixel|line|circle|rect|triangle|arc|clear";
 
+// A call to a function of the program is trusted not to wait in the values
+// of a screen block only, as before (ex: `une_decimale(...)` in the value of
+// the weather station); elsewhere, as unknown code, it may wait.
 function steamiHasBlockingValue(block) {
+    const trustsCalls = block.type.startsWith("display_steami_");
     return block.inputList.some((input) => {
         if (input.connection?.type !== Blockly.ConnectionType.INPUT_VALUE) return false;
         const target = input.connection.targetBlock();
-        return target && target.getDescendants(false).some((b) => STEAMI_BLOCKING_VALUES.has(b.type));
+        return target && target.getDescendants(false).some((b) => STEAMI_BLOCKING_VALUES.has(b.type)
+            || STEAMI_UNKNOWN_VALUE.test(b.type) || (!trustsCalls && b.type.startsWith("procedures_call")));
     });
 }
 
@@ -125,11 +134,10 @@ function steamiBranches(block) {
 function steamiAnalyzeBlock(block) {
     if (steamiHasBlockingValue(block)) return STEAMI_ABORT;
     const type = block.type;
-    if (type === "display_steami_show" || STEAMI_SELF_SHOWING.has(type)) return STEAMI_SHOWS;
-    if (type === "display_steami_clearOledScreen" || type === "display_steami_setOledBackground") {
-        // Either the screen is shown after it, or it shows itself.
-        return steamiShowFollows(block) ? STEAMI_FALLTHROUGH : STEAMI_SHOWS;
-    }
+    // A clear or a background is shown too: by its own show(), or by the show
+    // that surely follows it.
+    if (type === "display_steami_show" || type === "display_steami_clearOledScreen"
+        || type === "display_steami_setOledBackground" || STEAMI_SELF_SHOWING.has(type)) return STEAMI_SHOWS;
     if (type.startsWith("display_steami_") || STEAMI_STRAIGHT_STATEMENTS.has(type)) return STEAMI_FALLTHROUGH;
     if (type === "untranslatable_block") return steamiRawScreenCall(block);
     if (type === "controls_if" || type === "io_steami_onSwitchButtonState") {

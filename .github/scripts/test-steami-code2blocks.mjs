@@ -1734,6 +1734,61 @@ try {
       include: ['    steami_screen.clear()\n    steami_screen.show()'],
     },
     {
+      name: 'clear shows when a condition clears the USB file',
+      xml: seq(clear, stmt('controls_if', '<mutation else="1"></mutation>' +
+        '<value name="IF0"><block type="communication_steami_usb_clearOk"></block></value>' +
+        `<statement name="DO0">${seq(title('OK'), show)}</statement><statement name="ELSE">${seq(title('KO'), show)}</statement>`)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_usbfile.clear():'],
+    },
+    {
+      name: 'clear shows before unknown code in a value',
+      xml: seq(clear, stmt('variables_set', '<field name="VAR">x</field>' +
+        '<value name="VALUE"><block type="untranslatable_expression"><field name="CODE">attendre(5000)</field></block></value>'),
+      title('A'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = attendre(5000)'],
+    },
+    {
+      name: 'clear shows before a function call outside a screen block',
+      xml: seq(clear, stmt('variables_set', '<field name="VAR">x</field>' +
+        '<value name="VALUE"><block type="procedures_callreturn"><mutation name="mesurer"></mutation></block></value>'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear leaves the show to a screen block drawing a function call',
+      xml: seq(clear, title('', '<block type="procedures_callreturn"><mutation name="mesurer"></mutation></block>'), show),
+      include: ['steami_screen.clear()\nsteami_screen.title(str(mesurer()))'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear shows when the only show is under a button state',
+      xml: seq(clear, stmt('io_steami_onSwitchButtonState', '<field name="SWITCH">A_BUTTON</field>' +
+        `<field name="STATE">PRESSED</field><statement name="DO">${seq(title('A'), show)}</statement>`)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_buttons.is_pressed("A"):'],
+    },
+    {
+      name: 'clear leaves the show to a show after a button state',
+      xml: seq(clear, stmt('io_steami_onSwitchButtonState', '<field name="SWITCH">A_BUTTON</field>' +
+        `<field name="STATE">PRESSED</field><statement name="DO">${title('A')(null)}</statement>`), show),
+      include: ['steami_screen.clear()\nif steami_buttons.is_pressed("A"):'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'nested clears leave the show to the show after the if',
+      xml: seq(clear, ifBlock([seq(clear, title('A'))]), show),
+      include: ['steami_screen.clear()\nif c0:\n  steami_screen.clear()\n'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      // Each clear or background is shown, by its own show() or a later one:
+      // the walk over the next blocks does not start again from each of them.
+      name: 'a long chain of backgrounds generates in linear time',
+      xml: seq(...Array.from({length: 40}, (_, i) =>
+        stmt('controls_if', `<value name="IF0">${cond('c' + i)}</value><statement name="DO0">` +
+          seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A')) + '</statement>')), show),
+      include: ['if c39:\n  steami_screen.clear((255, 255, 255))\n'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
       name: 'background shows when nothing shows after it',
       xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">0</field>'), title('A')),
       include: ['steami_screen.clear((0, 0, 0))\nsteami_screen.show()'],
