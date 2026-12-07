@@ -1183,6 +1183,180 @@ screen.show()
     forbiddenTypes: ['display_steami_show'],
     regenMustMatch: ['import steami_screen\\nscreen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
   },
+  {
+    // steamicc/interfaces#73: the shared converter turns any .format() call into
+    // a text join of its string and name arguments, dropping the format string.
+    name: 'format-with-spec-stays-raw',
+    code: `def une_decimale(valeur):
+    return "{:.1f}".format(valeur) if valeur > 0 else "--"
+
+print("{:.1f}".format(3.14159))
+print("{} et {}".format(1, len("ab")))
+print(foo("a"))
+`,
+    expectTypes: ['untranslatable_expression'],
+    allowGeneric: true,
+    // print(x) removes the quotes of its argument's text (shared ast_communication.js)
+    regenMustInclude: ['"{:.1f}".format(valeur)', '"{:.1f}".format(3.14159)', '"{} et {}".format(1, len("ab"))', "foo('a')"],
+    regenMustExclude: ['str(valeur)', '{:.1f}.format(3', 'foo(a)'],
+  },
+  {
+    // The text join block writes ('{}' * N).format(...): that shape still converts.
+    name: 'format-of-a-text-join-converts',
+    code: `a = 1
+c = 2
+print(('{}' * 3).format(a, 'b', c))
+`,
+    expectTypes: ['text_join'],
+    regenMustInclude: ["('{}' * 3).format(a, 'b', c)"],
+  },
+  {
+    // steamicc/interfaces#73: a screen or sensor that raw code still uses (a
+    // drawing option the blocks lack, a tuple of sensors) names the instance of
+    // the blocks: one Screen() and one begin(), as in the program.
+    name: 'instance-kept-by-raw-code-aliases-the-block-instance',
+    code: `from steami import Screen, Temperature
+from steami_screen import RED
+ecran = Screen()
+ecran.begin()
+t = Temperature()
+for capteur in (t,):
+    capteur.begin()
+ecran.clear()
+ecran.title("T")
+ecran.graph([1, 2], min_val=0, max_val=3, color=RED)
+ecran.value(t.read(), unit="C")
+ecran.show()
+`,
+    expectTypes: ['display_steami_title', 'display_steami_value', 'sensors_steami_temperature'],
+    allowGeneric: true,
+    regenMustInclude: ['ecran = steami_screen', 't = steami_temperature', 'ecran.graph([1, 2], min_val=0, max_val=3, color=RED)',
+      'from steami_screen import RED'],
+    regenMustExclude: ['ecran = Screen()', 'ecran.begin()', 't = Temperature()'],
+    regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*screen\\.begin\\(\\))',
+      'steami_screen = Screen\\(\\)[\\s\\S]*ecran = steami_screen'],
+  },
+  {
+    // steamicc/interfaces#73: an import over several lines, every name translated.
+    name: 'multiline-steami-import-is-removed',
+    code: `from steami import (
+    Temperature,
+    Humidity,
+)
+t = Temperature()
+h = Humidity()
+print(t.read(), h.read())
+`,
+    expectTypes: ['sensors_steami_temperature', 'sensors_steami_humidity'],
+    regenMustExclude: ['from steami import (', 't = Temperature()'],
+  },
+  {
+    // steamicc/interfaces#73: the names the blocks import leave the raw import,
+    // which keeps only the names raw code still uses.
+    name: 'steami-import-keeps-only-raw-names',
+    code: `from steami import (Temperature, Humidity, Steami as S,)
+t = Temperature()
+h = Humidity()
+print(t.read(), h.read())
+S.last_error()
+`,
+    expectTypes: ['sensors_steami_temperature', 'sensors_steami_humidity'],
+    allowGeneric: true,
+    regenMustInclude: ['from steami import Steami as S\n', 'S.last_error()'],
+    regenMustExclude: ['Humidity, Steami', 't = Temperature()'],
+  },
+  {
+    // steamicc/interfaces#73, micropython-steami-sample examples/steami-board/weather-station
+    // (docstring shortened): the three symptoms together.
+    name: 'weather-station-example',
+    code: `"""Carte : une station météo sur quatre pages de l'écran."""
+
+import math
+from time import sleep_ms
+
+from steami import (
+    Buttons,
+    Compass,
+    Gesture,
+    Humidity,
+    Pressure,
+    Screen,
+    Steami,
+    Temperature,
+)
+from steami_screen import BLUE, RED
+
+ecran = Screen()
+ecran.begin()  # réserve l'image en mémoire, au début du programme
+temperature = Temperature()
+humidite = Humidity()
+pression = Pressure()
+boussole = Compass()
+boutons = Buttons()
+gestes = Gesture()  # V1a et V1b seulement
+for fonction in (temperature, humidite, pression, boussole, boutons):
+    fonction.begin()
+a_des_gestes = gestes.begin()  # sur une V1c : écrit E20 et rend False
+Steami.print_info()
+
+COULEUR_JAUGE = BLUE if Steami.is_v1c() else (170, 170, 170)
+PAGES = ("Température", "Humidité", "Pression", "Boussole")
+TAILLE_HISTORIQUE = 40
+historique = []  # les 40 dernières pressions
+page = 0
+
+
+def une_decimale(valeur):
+    """La valeur avec une décimale, ou « -- » quand elle vaut nan."""
+    return "{:.1f}".format(valeur) if not math.isnan(valeur) else "--"
+
+
+def dessiner(page):
+    ecran.clear()
+    if page == 0:
+        ecran.title(PAGES[page])
+        ecran.value(une_decimale(temperature.read()), unit="C")
+    elif page == 1:
+        h = humidite.read()
+        ecran.gauge(h, min_val=0, max_val=100, color=COULEUR_JAUGE)
+        ecran.title(PAGES[page])
+        ecran.value(une_decimale(h), unit="%")
+    elif page == 2:
+        ecran.title(PAGES[page])
+        ecran.graph(historique, min_val=950, max_val=1050, color=RED)
+        ecran.subtitle("hPa")
+    else:
+        ecran.compass(boussole.heading())  # la rose remplit l'écran : pas d'autre texte
+    ecran.show()
+
+
+try:
+    while True:
+        if boutons.was_pressed("RIGHT") or boutons.was_pressed("A"):
+            page = (page + 1) % 4
+        if boutons.was_pressed("LEFT") or boutons.was_pressed("B"):
+            page = (page + 3) % 4
+        if a_des_gestes and gestes.read() == Gesture.RIGHT:
+            page = (page + 1) % 4
+        historique.append(pression.read())
+        if len(historique) > TAILLE_HISTORIQUE:
+            historique.pop(0)
+        dessiner(page)
+        sleep_ms(200)
+except KeyboardInterrupt:
+    pass
+finally:
+    ecran.clear()
+    ecran.show()
+`,
+    expectTypes: ['display_steami_title', 'display_steami_value', 'sensors_steami_temperature', 'io_steami_buttonWasPressed'],
+    allowGeneric: true,
+    regenMustInclude: ['"{:.1f}".format(valeur)', 'ecran = steami_screen', 'temperature = steami_temperature',
+      'gestes = steami_gesture', 'ecran.gauge(h, min_val=0, max_val=100, color=COULEUR_JAUGE)', 'from steami_screen import BLUE, RED'],
+    regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
+    regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
+      'from steami import Gesture, Steami\\n'],
+  },
 ];
 
 const tab = await openTab();
