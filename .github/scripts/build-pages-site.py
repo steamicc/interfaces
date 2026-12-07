@@ -63,6 +63,26 @@ ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html")
 # /interfaces/ alias, then stub the genuinely closed files with minimal no-ops
 # so the open interface runs standalone. A real file always wins over a stub.
 INTERFACES_ALIAS = "interfaces"
+# In production loadingPrivate creates `projectManager`. Code.renderContent (the
+# Blockly change listener of Main.js) waits for it and retries every 50 ms while it
+# is null: with an empty stub, moving, snapping or editing a block never updated
+# the Python editor nor disabled the floating blocks (steamicc/interfaces#90). The
+# stub creates a project manager without projects: the methods the open interface
+# calls once one exists do nothing, and the page loads as with a fresh visitor.
+LOADING_PRIVATE_STUB = """\
+async function loadingPrivate() {
+    projectManager = {
+        _isInitializing: false,
+        _refreshProjectStatus() {},
+        multiSwitchBlockMode() {},
+        multiSwitchMixedMode() {},
+        multiSwitchCodeMode() {},
+        multiToggleSimulator() {},
+        multiUpdateWebsiteAccessibility() {},
+        setBlocklyTheme() {},
+    };
+}
+"""
 CLOSED_SOURCE_STUBS = {
     "interfaces/assets/js/main/ExerciseStatement.js": "",
     "interfaces/assets/js/main/ProjectManager.js": "",
@@ -73,7 +93,7 @@ CLOSED_SOURCE_STUBS = {
     "interfaces/assets/js/events/project_panel.js": "",
     "interfaces/assets/js/utils/VittaStorage.js": "",
     "interfaces/assets/js/constants/modals/privateModals.js": "var backModals = {};\n",
-    "interfaces/assets/js/events/loadingPrivate.js": "async function loadingPrivate() {}\n",
+    "interfaces/assets/js/events/loadingPrivate.js": LOADING_PRIVATE_STUB,
 }
 STUB_HEADER = "// Development stub: this file is closed-source in production.\n"
 
