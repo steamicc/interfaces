@@ -395,6 +395,49 @@ async function testFileErrors(revision, result) {
   }
 }
 
+async function testBleBytes(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // Bytes written to the BLE UART go through localStorage: they must come
+    // back as the same bytes, not as the text of a JSON-serialized Uint8Array.
+    await startProgram(browser, revision, [
+      'import bluetooth',
+      'from stm32_ble_uart import UART_BLE',
+      '',
+      'uart = UART_BLE(bluetooth.BLE())',
+      'uart.write(b"abc")',
+      'uart.write("d\u00e9")',
+      'if uart.any():',
+      '    print("ble read", uart.read(), uart.read())',
+      '',
+    ].join('\n'));
+    // The STeaMi page does not register itself in the multi-editor storage
+    // the BLE UART goes through: register it, then run the program again.
+    await evaluate(`
+      (() => {
+        const multiEditor = JSON.parse(localStorage.getItem("multiEditor") || "{}");
+        multiEditor[INTERFACE_NAME] = {[VittaInterface.id]: {}};
+        localStorage.setItem("multiEditor", JSON.stringify(multiEditor));
+        document.querySelector("#console").innerHTML = "";
+        document.querySelector("#simulator_replay").click();
+      })()
+    `);
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('UART_BLE reads back the bytes it wrote', async () => {
+      const text = await consoleText();
+      return text.includes("ble read b'abc' b'd\\xc3\\xa9'") && text.includes("BLE : b'abc'");
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-ble-octets-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+    result.error = error.message + ' | console: ' + String(text).slice(0, 300);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testGroveI2c(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -653,6 +696,11 @@ if (options.wiki) {
     results.push(bleResult);
     await testBleImport(revision, bleResult);
     bleResult.status = bleResult.error ? 'erreur' : 'verifie';
+    const bleBytesResult = {scenario: 'Octets écrits puis relus par stm32_ble_uart.UART_BLE', revision, captures: []};
+    console.log(revision + ' · ' + bleBytesResult.scenario);
+    results.push(bleBytesResult);
+    await testBleBytes(revision, bleBytesResult);
+    bleBytesResult.status = bleBytesResult.error ? 'erreur' : 'verifie';
     const fileResult = {scenario: 'Erreurs de fichier et fichiers binaires', revision, captures: []};
     console.log(revision + ' · ' + fileResult.scenario);
     results.push(fileResult);
