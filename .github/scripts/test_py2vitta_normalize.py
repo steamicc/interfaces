@@ -758,15 +758,27 @@ class SteamiInitTests(unittest.TestCase):
             out = normalize(f"from steami import Humidity\nh = Humidity()\nh.begin()\n{read}\n")
             self.assertIn("steami_humidity.begin()", out, read)
 
-    def test_begin_statement_does_not_block_the_objects_after_it(self):
+    def test_kept_begin_statement_keeps_the_objects_after_it_in_place(self):
+        # begin() starts the sensor: an object after it is not created before it.
         src = (
             "from steami import Microphone, Screen\nm = Microphone()\nm.begin()\n"
             "s = Screen()\ns.begin()\ns.title(m.error())\n"
         )
         self.assertEqual(
             normalize(src).splitlines()[2:6],
-            ["steami_screen = Screen()", "steami_screen.begin()", "steami_microphone = Microphone()", "steami_microphone.begin()"],
+            ["steami_microphone = Microphone()", "steami_microphone.begin()", "steami_screen = Screen()", "steami_screen.begin()"],
         )
+
+    def test_objects_are_not_moved_above_a_wait(self):
+        # The screen lights up after the press, not before.
+        for wait in ("b.wait_for_press()", "c.calibrate()", "g.read(1000)"):
+            src = (
+                "from steami import Buttons, Compass, Gesture, Screen\nb = Buttons()\nc = Compass()\ng = Gesture()\n"
+                f"{wait}\ns = Screen()\ns.begin()\ns.clear()\n"
+            )
+            lines = normalize(src).splitlines()
+            wait_line = next(line for line in lines if wait.split(".")[1] in line)
+            self.assertLess(lines.index(wait_line), lines.index("steami_screen = Screen()"), wait)
 
     def test_begin_statement_is_kept_when_a_status_is_read_through_another_name(self):
         # The object may reach error() under any name: a parameter, an element...

@@ -1,10 +1,10 @@
 from steami import Gesture, Microphone, Screen
 
-micro = Microphone()
-micro.begin()
-gestes = Gesture()
 ecran = Screen()
 ecran.begin()
+micro = Microphone()
+gestes = Gesture()
+micro.begin()
 
 if micro.error() != '':
     print('Pas de microphone :', micro.error())

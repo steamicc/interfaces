@@ -1316,10 +1316,12 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_va
         ):
             screen_begin[stmt.value.func.value.id] = stmt
             continue
-        # A call of an object's method (a sensor's begin(), `led.off(Led.BLUE)`)
-        # stays where it is, but creating an object touches no hardware: the
-        # objects after it still go up, as the blocks write them.
-        blocked = not (_is_definition_or_constant(stmt) or _is_object_method_call(stmt, steami_vars))
+        # A quick call of an object's method (`led.off(Led.BLUE)`,
+        # `micro.set_window(10)`) stays where it is and the objects after it still
+        # go up, as the blocks write them. A call that waits (a press, a
+        # calibration) or starts a function (begin()) keeps them after it: the
+        # screen, which starts when it is created, must not light up earlier.
+        blocked = not (_is_definition_or_constant(stmt) or _is_quick_object_method_call(stmt, steami_vars))
         rest.append(stmt)
     if not objects:
         return body
@@ -1337,15 +1339,29 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_va
     return body[:start] + hoisted + rest
 
 
-def _is_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
-    """`name.method(...)` alone, for a name of `names`."""
-    return (
+# Methods of the STeaMi objects that start the hardware (begin()) or wait
+# (calibrate() of the compass and the magnetometer). A method named wait...
+# (wait_for_press() of the buttons) waits too.
+STEAMI_SLOW_METHODS = {"begin", "calibrate", "calibrate_minmax"}
+
+
+def _is_quick_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.method(...)` alone, for a name of `names`, that neither starts the
+    hardware nor waits. A read with an argument (the timeout of Gesture.read())
+    may wait."""
+    if not (
         isinstance(stmt, ast.Expr)
         and isinstance(stmt.value, ast.Call)
         and isinstance(stmt.value.func, ast.Attribute)
         and isinstance(stmt.value.func.value, ast.Name)
         and stmt.value.func.value.id in names
-    )
+    ):
+        return False
+    call = stmt.value
+    method = call.func.attr
+    if method in STEAMI_SLOW_METHODS or method.startswith("wait"):
+        return False
+    return not (method == "read" and (call.args or call.keywords))
 
 
 def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
