@@ -295,7 +295,9 @@ def _status_read_names(tree: ast.AST) -> set[str]:
 
 
 def _begin_call(name: str) -> ast.Expr:
-    return ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=name, ctx=ast.Load()), attr="begin", ctx=ast.Load()), args=[], keywords=[]))
+    """The statement `name.begin()`."""
+    func = ast.Attribute(value=ast.Name(id=name, ctx=ast.Load()), attr="begin", ctx=ast.Load())
+    return ast.Expr(value=ast.Call(func=func, args=[], keywords=[]))
 
 
 def _is_begin_statement(stmt: ast.stmt, names: set[str]) -> bool:
@@ -1174,7 +1176,7 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
                 keywords=[],
             )
             node.args = [ast.Starred(value=split, ctx=ast.Load())]
-    elif method == "value" and 1 <= len(node.args) <= 2 and set(keywords) <= {"unit"} and len(node.args) + len(keywords) <= 2:
+    elif method == "value" and node.args and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"unit"}:
         # The value block always writes its unit, '' for none: the screen draws
         # no unit for '' as for None, the default.
         unit = node.args[1] if len(node.args) == 2 else keywords.get("unit", ast.Constant(value=""))
@@ -1581,7 +1583,8 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = _hoist_definitions(_hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars), self.screen_vars)
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars)
+        tree.body = _hoist_definitions(tree.body, self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
         _rename_reserved_discard(tree)
