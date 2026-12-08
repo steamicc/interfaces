@@ -7,9 +7,15 @@ Run: python3 .github/scripts/test_py2vitta_normalize.py
 import ast
 import contextlib
 import io
+import json
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from py2vitta import SteamiNormalizer
+import py2vitta
+from py2vitta import SteamiNormalizer, code_equal, stable_xml
 
 
 def normalize(source: str) -> str:
@@ -391,6 +397,77 @@ class FormatSpecTests(unittest.TestCase):
     def test_mixed_numbering_kept(self):
         out = normalize("print('{} {0}'.format(1))\n")
         self.assertIn("'{} {0}'.format(1)", out)
+
+
+class EqualityTests(unittest.TestCase):
+    def test_code_equal_ignores_blank_lines_and_trailing_spaces(self):
+        self.assertTrue(code_equal("a\n\nb  \n", "a\nb\n"))
+
+    def test_code_equal_sees_indent(self):
+        self.assertFalse(code_equal("if x:\n    y", "if x:\n  y"))
+
+    def test_stable_xml_drops_ids(self):
+        one = '<xml><block type="on_start" id="a?b" x="20" y="20"><field name="X">1</field></block></xml>'
+        two = '<xml><block type="on_start" id="zz{" x="164" y="7"><field name="X">1</field></block></xml>'
+        self.assertEqual(stable_xml(one), stable_xml(two))
+        self.assertNotIn("id=", stable_xml(one))
+
+    def test_stable_xml_keeps_variables_reloadable(self):
+        def xml(vid, bid):
+            return (
+                f'<xml><variables><variable id="{vid}">n</variable></variables>'
+                f'<block type="variables_set" id="{bid}" x="3" y="4">'
+                f'<field name="VAR" id="{vid}">n</field></block></xml>'
+            )
+
+        out = stable_xml(xml("q!w", "b1"))
+        self.assertEqual(out, stable_xml(xml("e@r", "b2")))
+        self.assertEqual(out.count("var_n"), 2)
+
+    def test_stable_xml_maps_procedure_parameters(self):
+        def xml(vid, pid, bid):
+            return (
+                f'<xml><variables><variable id="{vid}">x</variable></variables>'
+                f'<block type="procedures_defnoreturn" id="{bid}" x="9" y="9">'
+                f'<mutation name="f"><arg name="x" varid="{vid}" paramId="{pid}"></arg></mutation>'
+                f'<field name="{pid}">x</field>'
+                f'<value name="V"><shadow type="text" id="{bid}s"></shadow></value></block></xml>'
+            )
+
+        out = stable_xml(xml("q!w", "p?1", "b1"))
+        self.assertEqual(out, stable_xml(xml("e@r", "p?2", "b2")))
+        self.assertIn('varid="var_x"', out)
+        self.assertNotIn("p?", out)
+
+
+class ReportTests(unittest.TestCase):
+    def run_main(self, results, *args):
+        report = Path(tempfile.mkdtemp()) / "r.json"
+        argv = ["py2vitta", "a.py", "--report", str(report), *args]
+        with mock.patch.object(py2vitta, "convert_files", return_value=results), \
+                mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+            code = py2vitta.main()
+        return code, json.loads(report.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def result(equal):
+        return {
+            "input": "a.py", "output": "o.py", "blockCount": 1, "generic": [], "regenError": None,
+            "verify": {"synced": True}, "normalizedCode": "a", "regenCode": "b", "xml": "", "equal": equal,
+        }
+
+    def test_unequal_fails_only_with_require_equal(self):
+        code, report = self.run_main([self.result(False)])
+        self.assertEqual(code, 0)
+        self.assertEqual(list(report[0]), ["input", "output", "blockCount", "generic", "equal", "error"])
+        self.assertFalse(report[0]["equal"])
+        code, _ = self.run_main([self.result(False)], "--require-equal")
+        self.assertEqual(code, 1)
+
+    def test_equal_passes_with_require_equal(self):
+        code, report = self.run_main([self.result(True)], "--require-equal")
+        self.assertEqual(code, 0)
+        self.assertTrue(report[0]["equal"])
 
 
 if __name__ == "__main__":

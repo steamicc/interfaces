@@ -12,6 +12,7 @@ on:
       - ".github/scripts/check-steami-autocomplete.py"
       - ".github/scripts/extract-steami-blocks.sh"
       - ".github/scripts/py2vitta.py"
+      - ".github/scripts/fixtures/**"
       - ".github/scripts/test_py2vitta_normalize.py"
       - ".github/scripts/test-steami-code2blocks.mjs"
       - ".github/scripts/test-steami-simulator.mjs"
@@ -94,12 +95,30 @@ jobs:
 
       - name: Convert library examples into Vittascience projects with py2vitta
         working-directory: interfaces
+        # No --require-equal yet: these upstream examples are not written the way
+        # the blocks regenerate them (import order, variable names), so the
+        # report only records `equal` for them.
         run: |
           python3 -B .github/scripts/py2vitta.py --strict \
+            --report "$RUNNER_TEMP/py2vitta-report.json" \
             --out-dir "$RUNNER_TEMP/py2vitta-projects" \
             ../validator/lib/steami/examples/temperature.py \
             ../validator/lib/steami/examples/distance.py \
             ../validator/lib/steami/examples/led.py
+
+      - name: Check that py2vitta regenerates the fixture programs exactly, byte for byte
+        working-directory: interfaces
+        run: |
+          for run in 1 2; do
+            python3 -B .github/scripts/py2vitta.py --strict --require-equal \
+              --out-dir "$RUNNER_TEMP/py2vitta-equal-$run" \
+              .github/scripts/fixtures/py2vitta-equal/*.py
+            python3 -B .github/scripts/py2vitta.py --strict \
+              --out-dir "$RUNNER_TEMP/py2vitta-stable-$run" \
+              .github/scripts/fixtures/py2vitta-stable/*.py
+          done
+          diff -r "$RUNNER_TEMP/py2vitta-equal-1" "$RUNNER_TEMP/py2vitta-equal-2"
+          diff -r "$RUNNER_TEMP/py2vitta-stable-1" "$RUNNER_TEMP/py2vitta-stable-2"
 
       - name: Upload the converted Vittascience projects
         if: always()
