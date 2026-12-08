@@ -1975,15 +1975,24 @@ _VARIABLE_RE = re.compile(r'(<variable\b[^>]*?\bid=")([^"]*)("[^>]*>)([^<]*)(</v
 _ID_ATTR_RE = re.compile(r'\s+id="[^"]*"')
 
 
+_IMPORT_LINE_RE = re.compile(r"(import\s+\S|from\s+\S+\s+import\s+\S)")
+
+
 def code_equal(normalized: str, regenerated: str) -> bool:
     """True when both programs are identical once trailing spaces and blank
-    lines are ignored. Nothing else is normalized: indentation, quotes and
-    spelling of the code all count."""
+    lines are ignored. The leading run of top-level import lines (up to the
+    first other line) is compared as a multiset, so its order does not count.
+    Nothing else is normalized: indentation, quotes and spelling of the code
+    all count."""
 
-    def lines(code: str) -> list[str]:
-        return [line.rstrip() for line in code.split("\n") if line.strip()]
+    def split(code: str) -> tuple[list[str], list[str]]:
+        lines = [line.rstrip() for line in code.split("\n") if line.strip()]
+        n = 0
+        while n < len(lines) and _IMPORT_LINE_RE.fullmatch(lines[n]):
+            n += 1
+        return sorted(lines[:n]), lines[n:]
 
-    return lines(normalized) == lines(regenerated)
+    return split(normalized) == split(regenerated)
 
 
 def stable_xml(xml: str) -> str:

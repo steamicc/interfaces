@@ -424,6 +424,18 @@ class EqualityTests(unittest.TestCase):
     def test_code_equal_sees_indent(self):
         self.assertFalse(code_equal("if x:\n    y", "if x:\n  y"))
 
+    def test_code_equal_ignores_leading_import_order(self):
+        self.assertTrue(code_equal("import b\nfrom a import c\nx = 1", "from a import c\nimport b\nx = 1"))
+
+    def test_code_equal_sees_different_leading_imports(self):
+        self.assertFalse(code_equal("import a\nx = 1", "import b\nx = 1"))
+
+    def test_code_equal_sees_import_order_after_code(self):
+        self.assertFalse(code_equal("x = 1\nimport a\nimport b", "x = 1\nimport b\nimport a"))
+
+    def test_code_equal_counts_duplicate_leading_imports(self):
+        self.assertFalse(code_equal("import a\nimport a\nx = 1", "import a\nx = 1"))
+
     def test_stable_xml_drops_ids(self):
         one = '<xml><block type="on_start" id="a?b" x="20" y="20"><field name="X">1</field></block></xml>'
         two = '<xml><block type="on_start" id="zz{" x="164" y="7"><field name="X">1</field></block></xml>'
