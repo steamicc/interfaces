@@ -388,6 +388,11 @@ Blockly.Msg["IO_STEAMI_HANDLEBEGINSTATUS_TITLE"] = "démarrer %1 et vérifier le
 Blockly.Msg["IO_STEAMI_HANDLEBEGINSTATUS_TOOLTIP"] = "Démarre la fonction choisie. Vrai si sa puce a répondu ; sinon, son erreur dit pourquoi.";
 Blockly.Msg["IO_STEAMI_READDIGITALPINPULLUP_TITLE"] = "état de la broche numérique %1 avec tirage haut";
 Blockly.Msg["IO_STEAMI_READDIGITALPINPULLUP_TOOLTIP"] = "Lit l’entrée numérique (0 ou 1) avec la résistance de tirage interne : 1 quand l’entrée est en l’air, 0 quand elle est reliée à GND.";
+// PWM blocks of the WB55 interface: on STeaMi the duty cycle is a percentage (#156).
+Blockly.Msg["IO_WRITEPWMPIN_TITLE"] = "écrire le rapport cyclique %1 % sur la broche PWM %2";
+Blockly.Msg["IO_WRITEPWMPIN_TOOLTIP"] = "Règle la part du temps où la broche est à 1, de 0 % (toujours à 0) à 100 % (toujours à 1). Le signal garde sa fréquence : 100 Hz au départ.";
+Blockly.Msg["IO_SETPWM_TOOLTIP"] = "Applique sur la broche un signal carré de la fréquence indiquée, à 1 la moitié du temps (rapport cyclique de 50 %).";
+Blockly.Msg["IO_STOPPWM_TOOLTIP"] = "Arrête le signal PWM de la broche : elle reste à 0.";
 Blockly.Msg["IO_STEAMI_BOARDBEGIN_TITLE"] = "détecter la carte STeaMi";
 Blockly.Msg["IO_STEAMI_BOARDBEGIN_TOOLTIP"] = "Détecte la révision de la carte STeaMi.";
 Blockly.Msg["IO_STEAMI_BOARDISV1C_TITLE"] = "carte V1c ?";

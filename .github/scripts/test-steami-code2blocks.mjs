@@ -2047,6 +2047,42 @@ for count in range(int(n)):
     expectTypes: ['controls_repeat'],
     regenMustInclude: ['for count in range(int(n)):\n'],
   },
+  {
+    // steamicc/interfaces#156: the PWM blocks write a duty cycle in percent
+    // through machine.PWM, and their code comes back to the same blocks.
+    name: 'pwm-percent-duty-round-trips',
+    code: `import machine
+import utime
+
+pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)
+
+pwm_p10.freq(1000)
+pwm_p10.duty_u16(32768)
+for niveau in range(0, 101, 10):
+    pwm_p10.duty_u16(int(niveau * 65535 / 100))
+    utime.sleep_ms(30)
+pwm_p10.duty_u16(0)
+`,
+    expectTypes: ['io_setPwm', 'io_writePwm', 'io_stopPwm'],
+    regenMustInclude: ["pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)\n",
+      'pwm_p10.freq(1000)\npwm_p10.duty_u16(32768)\n', '    pwm_p10.duty_u16(int(niveau * 65535 / 100))\n',
+      'pwm_p10.duty_u16(0)\n'],
+    regenMustExclude: ['pyb', 'pulse_width'],
+  },
+  {
+    // The old pyb form wrote timer ticks: it is not the percent block.
+    name: 'pwm-pyb-pulse-width-is-not-the-percent-block',
+    code: `import pyb
+p10 = pyb.Pin('P10', pyb.Pin.OUT_PP)
+tim_p10 = pyb.Timer(16, freq=100)
+pwm_p10 = tim_p10.channel(1, pyb.Timer.PWM, pin=p10)
+pwm_p10.pulse_width(int(128))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_writePwm'],
+    regenMustInclude: ['pulse_width(int(128))'],
+  },
 ];
 
 const tab = await openTab();
@@ -2478,6 +2514,28 @@ try {
       xml: '<block type="display_steami_value"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
         '<value name="UNIT"><block type="variables_get"><field name="VAR">u</field></block></value></block>',
       include: ['steami_screen.value(3, unit=str(u))'],
+    },
+    {
+      name: 'pwm write converts a percent to duty_u16 of machine.PWM',
+      xml: stmt('io_writePwm', `<field name="PIN">'P10'</field><value name="VALUE"><block type="math_arithmetic">` +
+        '<field name="OP">ADD</field><value name="A">' + cond('a') + '</value><value name="B">' + cond('b') +
+        '</value></block></value>')(null),
+      include: ['import machine', "pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)",
+        'pwm_p10.duty_u16(int((a + b) * 65535 / 100))'],
+      exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'pwm square signal sets the frequency and half the period',
+      xml: stmt('io_setPwm', `<field name="PIN">'P7'</field><value name="FREQUENCY"><block type="math_number">` +
+        '<field name="NUM">440</field></block></value>')(null),
+      include: ["pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)", 'pwm_p7.freq(440)\npwm_p7.duty_u16(32768)'],
+      exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'pwm stop writes a zero duty',
+      xml: stmt('io_stopPwm', `<field name="PIN">'P11'</field>`)(null),
+      include: ["pwm_p11 = machine.PWM(machine.Pin('P11'), freq=100, duty_u16=0)", 'pwm_p11.duty_u16(0)'],
+      exclude: ['pyb', 'pulse_width'],
     },
   ];
   for (const gc of GENERATED) {
