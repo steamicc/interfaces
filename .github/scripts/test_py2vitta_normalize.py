@@ -545,6 +545,17 @@ class ImportOrderTests(unittest.TestCase):
         self.assertEqual(out.splitlines()[:2], ["from steami import Temperature", "import utime"])
 
 
+class SampleGapTests(unittest.TestCase):
+    """Gaps between the samples and the code the blocks regenerate (steamicc/interfaces#130)."""
+
+    def test_global_with_several_names_is_split(self):
+        # The global block holds one name.
+        src = "a = 0\nb = 0\n\ndef f():\n    global a, b\n    a = 1\n    b = 2\nf()\nprint(a, b)\n"
+        out = normalize(src)
+        self.assertIn("    global a\n    global b\n", out)
+        self.assertEqual(run(out), run(src))
+
+
 class ReportTests(unittest.TestCase):
     def run_main(self, results, *args):
         report = Path(tempfile.mkdtemp()) / "r.json"

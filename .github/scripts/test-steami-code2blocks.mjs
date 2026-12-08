@@ -1662,6 +1662,33 @@ L[0].append(3)
     regenMustInclude: ['L[0].append(3)'],
     regenMustExclude: ['_5B'],
   },
+  {
+    // steamicc/interfaces#130: the global block holds one name; a statement with
+    // several names stays code instead of keeping only the last one.
+    name: 'global-with-several-names-keeps-them-all',
+    code: `temp = 0
+hum = 0
+
+def lire():
+    global temp, hum
+    temp = 1
+    hum = 2
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenMustInclude: ['    global temp, hum\n'],
+  },
+  {
+    name: 'global-with-one-name-is-a-block',
+    code: `temp = 0
+
+def lire():
+    global temp
+    temp = 1
+`,
+    expectTypes: ['variables_global'],
+    regenMustInclude: ['    global temp\n'],
+  },
 ];
 
 const tab = await openTab();

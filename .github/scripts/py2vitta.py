@@ -1167,6 +1167,12 @@ class SteamiNormalizer(ast.NodeTransformer):
         """Same elements as a list literal (visited later with the parent)."""
         return ast.copy_location(ast.List(elts=node.elts, ctx=ast.Load()), node)
 
+    def visit_Global(self, node: ast.Global) -> ast.AST | list[ast.stmt]:
+        # The global block holds one name: `global a, b` -> `global a; global b`.
+        if len(node.names) > 1:
+            return [ast.Global(names=[name]) for name in node.names]
+        return node
+
     def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
         # Drop diagnostic `Steami.print_info()` call
         if (
