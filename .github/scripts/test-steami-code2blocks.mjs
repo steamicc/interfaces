@@ -858,9 +858,9 @@ while True:
     s.compass(90)
     s.watch(10, 30, 0)
     s.face("happy", compact=True)
-    s.circle(64, 64, 20)
-    s.rect(10, 10, 30, 20)
-    s.triangle(10, 10, 20, 30, 40, 10, fill=True)
+    s.circle(s.u(64), s.u(64), s.u(20))
+    s.rect(s.u(10), s.u(10), s.u(30), s.u(20))
+    s.triangle(s.u(10), s.u(10), s.u(20), s.u(30), s.u(40), s.u(10), fill=True)
     s.arc(64, 64, 30, 0, 180, width=3)
     s.show()
 `,
@@ -1143,9 +1143,9 @@ Steami.last_error()
     code: `from steami import Screen
 from steami_screen import RED
 s = Screen()
-s.triangle(0, 0, 10, 0, 5, 8, RED, True)
-s.triangle(0, 0, 10, 0, 5, 8, fill=flag)
-s.triangle(0, 0, 10, 0, 5, 8, fill=True)
+s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), RED, True)
+s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=flag)
+s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=True)
 `,
     expectTypes: ['display_steami_triangle', 'display_steami_screenColor'],
     allowGeneric: true,
@@ -1287,6 +1287,104 @@ s.show()
     allowGeneric: true,
     regenMustInclude: ['RED = (200, 0, 0)', 'point = (1, 2, 300)', 'steami_screen.u(4), color=RED)'],
     regenMustExclude: ['from steami_screen import RED'],
+  },
+  {
+    // An import by another name binds the colour name to another colour: the name
+    // stays a variable and the import stays, so the drawing keeps its colour.
+    name: 'screen-colour-name-bound-by-an-aliased-import',
+    code: `from steami import Screen
+from steami_screen import RED
+from steami_screen import GREEN as RED
+s = Screen()
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle'],
+    forbiddenTypes: ['display_steami_screenColor'],
+    allowGeneric: true,
+    regenMustMatch: ['from steami_screen import RED\\n(.*\\n)*from steami_screen import GREEN as RED\\n'],
+    regenMustInclude: ['steami_screen.u(4), color=RED)'],
+  },
+  {
+    // A colour imported from steami_screen and bound again by a parameter or an
+    // assignment is the program's variable there.
+    name: 'screen-colour-name-shadowed-by-a-parameter-or-an-assignment',
+    code: `from steami import Screen
+from steami_screen import BLUE, RED
+s = Screen()
+def dessiner(RED):
+    s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
+BLUE = 3
+dessiner(BLUE)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle'],
+    forbiddenTypes: ['display_steami_screenColor'],
+    allowGeneric: true,
+    regenMustInclude: ['def dessiner(RED):', 'BLUE = 3', 'steami_screen.u(4), color=RED)'],
+  },
+  {
+    // A tuple of three bytes is an RGB block only as a colour: given to a colour
+    // input, or held by a name the program draws with (directly, in a list of
+    // colours or a branch of a conditional value). Other tuples stay code.
+    name: 'rgb-literal-only-where-the-program-uses-a-colour',
+    code: `from steami import Screen
+from steami_screen import RED
+s = Screen()
+version = (1, 0, 2)
+for i in (1, 2, 3):
+    print(i)
+FOND = (10, 20, 30)
+JAUGE = RED if version[0] > 0 else (170, 170, 170)
+couleurs = [RED, (0, 0, 255)]
+for couleur in couleurs:
+    s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=couleur)
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=FOND)
+s.gauge(3, 0, 10, color=JAUGE)
+s.circle(s.u(1), s.u(2), s.u(3), color=(1, 2, 3))
+s.show()
+`,
+    expectTypes: ['display_steami_screenColorRgb'],
+    countTypes: { display_steami_screenColorRgb: 4 },
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_expression:(1, 0, 2)'],
+    regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [RED, (0, 0, 255)]',
+      'JAUGE = RED if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
+  },
+  {
+    // Any three numeric items given as a colour: the RGB block.
+    name: 'screen-colour-rgb-of-variables',
+    code: `from steami import Screen
+s = Screen()
+r = 255
+g = 165
+b = 0
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=(r, g, b), fill=True)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle', 'display_steami_screenColorRgb'],
+    regenMustInclude: ['steami_screen.u(4), color=(r, g, b), fill=True)'],
+  },
+  {
+    // Shapes in real pixels (coordinates not in screen.u()): the blocks draw in the
+    // 128 grid and would scale them on the V1c, so they stay code, as a text in
+    // pixels has its own block.
+    name: 'screen-shapes-in-pixels-stay-code',
+    code: `from steami import Screen
+from steami_screen import RED
+s = Screen()
+s.rect(0, 10, 128, 10, RED, fill=True)
+s.circle(64, 64, 8)
+s.triangle(0, 0, 10, 0, 5, 8)
+s.line(0, 0, s.u(10), s.u(10), RED)
+s.show()
+`,
+    expectTypes: [],
+    forbiddenTypes: ['display_steami_rectangle', 'display_steami_circle', 'display_steami_triangle',
+      'display_steami_drawOledLine'],
+    allowGeneric: true,
+    regenMustInclude: ['s.rect(0, 10, 128, 10, RED, fill=True)', 's.circle(64, 64, 8)', 's.triangle(0, 0, 10, 0, 5, 8)',
+      's.line(0, 0, s.u(10), s.u(10), RED)'],
   },
   {
     // The subtitle block generates a splat: converting its code back keeps every text.
@@ -1995,9 +2093,14 @@ try {
     const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
     const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
     const regenUnexpected = (tc.regenMustExclude || []).filter(s => res.regen.includes(s));
+    const miscounted = Object.entries(tc.countTypes || {})
+      .filter(([t, n]) => res.blocks.filter(b => b === t).length !== n)
+      .map(([t, n]) => `${t}: ${res.blocks.filter(b => b === t).length} instead of ${n}`);
+    const genericMissing = (tc.genericMustInclude || []).filter(g => !res.generic.includes(g));
     const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
       && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0
-      && regenUnexpected.length === 0 && res.errors.length === 0;
+      && regenUnexpected.length === 0 && res.errors.length === 0 && miscounted.length === 0
+      && genericMissing.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
       failed += 1;
@@ -2007,6 +2110,8 @@ try {
       if (regenMissing.length) console.log('  regen missing:', regenMissing);
       if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
       if (regenUnexpected.length) console.log('  regen unexpected:', regenUnexpected);
+      if (miscounted.length) console.log('  miscounted:', miscounted);
+      if (genericMissing.length) console.log('  generic missing:', genericMissing);
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
