@@ -94,8 +94,12 @@ jobs:
 
       - name: Convert library examples into Vittascience projects with py2vitta
         working-directory: interfaces
+        # No --require-equal yet: these upstream examples are not written the way
+        # the blocks regenerate them (import order, variable names), so the
+        # report only records `equal` for them.
         run: |
           python3 -B .github/scripts/py2vitta.py --strict \
+            --report "$RUNNER_TEMP/py2vitta-report.json" \
             --out-dir "$RUNNER_TEMP/py2vitta-projects" \
             ../validator/lib/steami/examples/temperature.py \
             ../validator/lib/steami/examples/distance.py \

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+import difflib
 import glob
 import json
 import os
@@ -331,6 +332,10 @@ def _error_result(src: Path, out_path: Path | None, message: str) -> dict:
         "generic": [],
         "regenError": None,
         "verify": {"synced": False},
+        "normalizedCode": "",
+        "regenCode": "",
+        "xml": "",
+        "equal": False,
         "error": message,
     }
 
@@ -1852,6 +1857,56 @@ def find_free_port() -> int:
         return s.getsockname()[1]
 
 
+_BLOCK_TAG_RE = re.compile(r"<block\b[^>]*>")
+_FIELD_TAG_RE = re.compile(r"<field\b[^>]*>")
+_VARIABLE_RE = re.compile(r'(<variable\b[^>]*?\bid=")([^"]*)("[^>]*>)([^<]*)(</variable>)')
+_ID_ATTR_RE = re.compile(r'\s+id="[^"]*"')
+
+
+def code_equal(normalized: str, regenerated: str) -> bool:
+    """True when both programs are identical once trailing spaces and blank
+    lines are ignored. Nothing else is normalized: indentation, quotes and
+    spelling of the code all count."""
+
+    def lines(code: str) -> list[str]:
+        return [line.rstrip() for line in code.split("\n") if line.strip()]
+
+    return lines(normalized) == lines(regenerated)
+
+
+def stable_xml(xml: str) -> str:
+    """Blockly XML without what changes from one run to the next.
+
+    Block ids are random, so they are dropped. Variable ids are random too but
+    fields refer to them, so they become ids derived from the variable name
+    (the XML still reloads). The first top block is moved to (20, 20)."""
+    var_ids: dict[str, str] = {}
+
+    def variable(m: re.Match) -> str:
+        name = m.group(4)
+        stable = "var_" + re.sub(r"\W", lambda c: f"_{ord(c.group()):x}_", name)
+        var_ids[m.group(2)] = stable
+        return f"{m.group(1)}{stable}{m.group(3)}{name}{m.group(5)}"
+
+    xml = _VARIABLE_RE.sub(variable, xml)
+
+    def field(m: re.Match) -> str:
+        return re.sub(
+            r'(\bid=")([^"]*)(")',
+            lambda a: a.group(1) + var_ids.get(a.group(2), a.group(2)) + a.group(3),
+            m.group(0),
+        )
+
+    xml = _FIELD_TAG_RE.sub(field, xml)
+    xml = _BLOCK_TAG_RE.sub(lambda m: _ID_ATTR_RE.sub("", m.group(0)), xml)
+
+    first = _BLOCK_TAG_RE.search(xml)
+    if first:
+        tag = re.sub(r'\b([xy])="[^"]*"', r'\1="20"', first.group(0))
+        xml = xml[: first.start()] + tag + xml[first.end() :]
+    return xml
+
+
 NODE_CDP_RUNNER = r'''
 import {readFile, writeFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -1925,10 +1980,54 @@ try {
   `));
   await evalJs('window.Python2Blocks.initParser()');
 
+  // Two phases, because the project header must carry the stable XML, which
+  // Python builds (see stable_xml): "convert" turns code into blocks, "verify"
+  // reloads the finished project file the way Vittascience opens it.
+  const phase = process.argv[3];
   const results = [];
   for (const job of jobs) {
    // One failing job must not abort the batch (results are printed at the end).
    try {
+    if (phase === 'verify') {
+      // Verify round-trip reload via Vittascience's own project header parser!
+      results.push(await evalJs(`(() => {
+        const content = ${JSON.stringify(job.projectFile)};
+        const headerRegExp = /"{3}([\\s\\S]*?)"{3}/;
+        const header = content.match(headerRegExp)[1].trim();
+        const blocksMatch = header.match(/Blocks:\\s*([\\s\\S]*?<\\/xml>)/);
+        const xml = blocksMatch ? blocksMatch[1].trim() : '';
+        const codeText = content.replace(headerRegExp, '').trim() + '\\n';
+        const ws = Blockly.getMainWorkspace();
+        ws.clear();
+        try {
+          CodeManager.getSharedInstance()._xmlToWorkspace(xml);
+          const codeBlock = Blockly.Python.workspaceToCode(ws);
+          // Line-based comparison: whitespace inside string literals matters (a
+          // fully whitespace-insensitive check hid indentation leaking into a
+          // triple-quoted subtitle). Trailing spaces and blank lines are ignored.
+          const norm = (s) => s.split('\\n').map((l) => l.replace(/\\s+$/, '')).filter((l) => l !== '').join('\\n');
+          const normA = norm(codeBlock);
+          const normB = norm(codeText);
+          const synced = normA === normB;
+          let diffHint = null;
+          if (!synced) {
+            let i = 0;
+            while (i < normA.length && i < normB.length && normA[i] === normB[i]) i++;
+            diffHint = 'at ' + i + ': reload=' + JSON.stringify(normA.slice(Math.max(0, i - 20), i + 40)) +
+              ' vs saved=' + JSON.stringify(normB.slice(Math.max(0, i - 20), i + 40));
+          }
+          return {
+            parsedXml: Boolean(xml),
+            reloadedBlocks: ws.getAllBlocks(false).length,
+            synced,
+            diffHint,
+          };
+        } catch (e) {
+          return { parsedXml: Boolean(xml), reloadedBlocks: 0, synced: false, error: String(e) };
+        }
+      })()`));
+      continue;
+    }
     const conv = await evalJs(`(() => {
       const p2b = window.Python2Blocks;
       const ws = Blockly.getMainWorkspace();
@@ -2001,7 +2100,6 @@ try {
       }
       return {
         blockCount: allBlocks.length,
-        blockTypes: [...new Set(allBlocks.map(b => b.type))],
         generic,
         xml,
         regenCode,
@@ -2009,83 +2107,12 @@ try {
       };
     })()`);
 
-    const projectFile = [
-      '"""',
-      'Interface: steami',
-      `Nom du projet: ${job.name}`,
-      `Description: ${job.description}`,
-      `Toolbox: ${job.toolbox}`,
-      `Mode: ${job.mode}`,
-      '',
-      `Blocks: ${conv.xml}`,
-      '',
-      'Projet généré par Vittascience.',
-      'Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau',
-      "sur l'interface http://vittascience.com/steami",
-      '',
-      '"""',
-      '',
-      conv.regenCode.trimEnd(),
-      '',
-    ].join('\n');
-
-    // Verify round-trip reload via Vittascience's own project header parser!
-    const verify = await evalJs(`(() => {
-      const content = ${JSON.stringify(projectFile)};
-      const headerRegExp = /"{3}([\\s\\S]*?)"{3}/;
-      const header = content.match(headerRegExp)[1].trim();
-      const blocksMatch = header.match(/Blocks:\\s*([\\s\\S]*?<\\/xml>)/);
-      const xml = blocksMatch ? blocksMatch[1].trim() : '';
-      const codeText = content.replace(headerRegExp, '').trim() + '\\n';
-      const ws = Blockly.getMainWorkspace();
-      ws.clear();
-      try {
-        CodeManager.getSharedInstance()._xmlToWorkspace(xml);
-        const codeBlock = Blockly.Python.workspaceToCode(ws);
-        // Line-based comparison: whitespace inside string literals matters (a
-        // fully whitespace-insensitive check hid indentation leaking into a
-        // triple-quoted subtitle). Trailing spaces and blank lines are ignored.
-        const norm = (s) => s.split('\\n').map((l) => l.replace(/\\s+$/, '')).filter((l) => l !== '').join('\\n');
-        const normA = norm(codeBlock);
-        const normB = norm(codeText);
-        const synced = normA === normB;
-        let diffHint = null;
-        if (!synced) {
-          let i = 0;
-          while (i < normA.length && i < normB.length && normA[i] === normB[i]) i++;
-          diffHint = 'at ' + i + ': reload=' + JSON.stringify(normA.slice(Math.max(0, i - 20), i + 40)) +
-            ' vs saved=' + JSON.stringify(normB.slice(Math.max(0, i - 20), i + 40));
-        }
-        return {
-          parsedXml: Boolean(xml),
-          reloadedBlocks: ws.getAllBlocks(false).length,
-          synced,
-          diffHint,
-        };
-      } catch (e) {
-        return { parsedXml: Boolean(xml), reloadedBlocks: 0, synced: false, error: String(e) };
-      }
-    })()`);
-
-    await writeFile(job.outputPath, projectFile, 'utf8');
-    results.push({
-      input: job.inputPath,
-      output: job.outputPath,
-      blockCount: conv.blockCount,
-      generic: conv.generic,
-      regenError: conv.regenError,
-      verify,
-    });
+    results.push(conv);
    } catch (e) {
-    results.push({
-      input: job.inputPath,
-      output: '',
-      blockCount: 0,
-      generic: [],
-      regenError: null,
-      verify: {synced: false},
-      error: 'conversion failed: ' + String(e && e.message || e),
-    });
+    const message = String(e && e.message || e);
+    results.push(phase === 'verify'
+      ? {parsedXml: false, reloadedBlocks: 0, synced: false, error: message}
+      : {error: 'conversion failed: ' + message});
    }
   }
   console.log(JSON.stringify(results, null, 2));
@@ -2094,6 +2121,31 @@ try {
   await fetch(new URL('/json/close/' + tab.id, devtoolsUrl), {signal: AbortSignal.timeout(5000)}).catch(() => {});
 }
 '''
+
+
+def _project_file(job: dict, xml: str, regen_code: str) -> str:
+    """Vittascience project file: docstring header with the blocks, then the code."""
+    return "\n".join(
+        [
+            '"""',
+            "Interface: steami",
+            f"Nom du projet: {job['name']}",
+            f"Description: {job['description']}",
+            f"Toolbox: {job['toolbox']}",
+            f"Mode: {job['mode']}",
+            "",
+            f"Blocks: {xml}",
+            "",
+            "Projet généré par Vittascience.",
+            "Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau",
+            "sur l'interface http://vittascience.com/steami",
+            "",
+            '"""',
+            "",
+            regen_code.rstrip(),
+            "",
+        ]
+    )
 
 
 def convert_files(
@@ -2196,21 +2248,52 @@ def convert_files(
             env = dict(os.environ)
             env["STEAMI_URL"] = f"http://127.0.0.1:{http_port}/steami/"
             env["CHROME_DEVTOOLS_URL"] = f"http://127.0.0.1:{debug_port}"
-            proc = subprocess.run(
-                ["node", str(runner_file), str(jobs_file)],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode != 0:
-                http_log.close()
-                chrome_log.close()
-                sys.stderr.write(proc.stderr)
-                sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
-                raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
+            def run_phase(phase: str, phase_jobs: list[dict]) -> list[dict]:
+                jobs_file.write_text(json.dumps(phase_jobs), encoding="utf-8")
+                proc = subprocess.run(
+                    ["node", str(runner_file), str(jobs_file), phase],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    http_log.close()
+                    chrome_log.close()
+                    sys.stderr.write(proc.stderr)
+                    sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
+                    raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
+                return json.loads(proc.stdout)
+
+            converted = run_phase("convert", jobs)
+            to_verify: list[tuple[dict, dict]] = []
+            results = list(failures)
+            for job, conv in zip(jobs, converted):
+                if conv.get("error"):
+                    results.append(_error_result(Path(job["inputPath"]), None, conv["error"]))
+                    continue
+                xml = stable_xml(conv["xml"])
+                project_file = _project_file(job, xml, conv["regenCode"])
+                Path(job["outputPath"]).write_text(project_file, encoding="utf-8")
+                job["projectFile"] = project_file
+                result = {
+                    "input": job["inputPath"],
+                    "output": job["outputPath"],
+                    "blockCount": conv["blockCount"],
+                    "generic": conv["generic"],
+                    "regenError": conv["regenError"],
+                    "normalizedCode": job["normalizedCode"],
+                    "regenCode": conv["regenCode"],
+                    "xml": xml,
+                    "equal": code_equal(job["normalizedCode"], conv["regenCode"]),
+                }
+                to_verify.append((job, result))
+            if to_verify:
+                verified = run_phase("verify", [{"projectFile": j["projectFile"]} for j, _ in to_verify])
+                for (_, result), verify in zip(to_verify, verified):
+                    result["verify"] = verify
+                    results.append(result)
             order = {str(Path(p).resolve()): i for i, p in enumerate(inputs)}
-            results = failures + json.loads(proc.stdout)
             return sorted(results, key=lambda r: order.get(r["input"], len(order)))
         finally:
             chrome_proc.terminate()
@@ -2265,6 +2348,16 @@ def main() -> int:
         action="store_true",
         help="Exit non-zero if any generic/untranslatable block remains",
     )
+    parser.add_argument(
+        "--require-equal",
+        action="store_true",
+        help="Exit non-zero if the regenerated code differs from the normalized code",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        help="Write a JSON report (input, output, blockCount, generic, equal, error per file)",
+    )
     args = parser.parse_args()
 
     results = convert_files(
@@ -2279,8 +2372,24 @@ def main() -> int:
         dump_normalized=args.dump_normalized,
     )
 
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        report = [
+            {
+                "input": r["input"],
+                "output": r["output"],
+                "blockCount": r["blockCount"],
+                "generic": r["generic"],
+                "equal": r["equal"],
+                "error": r.get("error"),
+            }
+            for r in results
+        ]
+        args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
     any_generic = False
     any_failure = False
+    any_unequal = False
     for r in results:
         if r.get("error"):
             any_failure = True
@@ -2292,8 +2401,21 @@ def main() -> int:
             any_generic = True
         print(
             f"[{status}] {Path(r['input']).name} -> {r['output']} "
-            f"({r['blockCount']} blocks, generic={len(r['generic'])}, synced={r['verify']['synced']})"
+            f"({r['blockCount']} blocks, generic={len(r['generic'])}, synced={r['verify']['synced']}, "
+            f"equal={r['equal']})"
         )
+        if not r["equal"]:
+            any_unequal = True
+            print("    ! regenerated code differs from the normalized code:")
+            diff = difflib.unified_diff(
+                r["normalizedCode"].splitlines(),
+                r["regenCode"].splitlines(),
+                "normalized",
+                "regenerated",
+                lineterm="",
+            )
+            for line in diff:
+                print(f"      {line}")
         for g in r["generic"]:
             print(f"    ! {g}")
         if r.get("regenError"):
@@ -2305,7 +2427,7 @@ def main() -> int:
 
     # A file that could not be converted at all always fails the run;
     # generic blocks or unsynced code only with --strict.
-    return 1 if any_failure or (args.strict and any_generic) else 0
+    return 1 if any_failure or (args.strict and any_generic) or (args.require_equal and any_unequal) else 0
 
 
 if __name__ == "__main__":
