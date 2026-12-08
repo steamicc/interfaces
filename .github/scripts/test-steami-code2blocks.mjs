@@ -1778,7 +1778,9 @@ S.last_error()
   },
   {
     // steamicc/interfaces#73, micropython-steami-sample examples/steami-board/weather-station
-    // (docstring shortened): the three symptoms together.
+    // (docstring shortened): the three symptoms together. The page titles are read
+    // at PAGES[int(page)], the index the list block writes: PAGES[page] stays code
+    // (steamicc/interfaces#159), and code in the title would add a show() after clear().
     name: 'weather-station-example',
     code: `"""Carte : une station météo sur quatre pages de l'écran."""
 
@@ -1825,15 +1827,15 @@ def une_decimale(valeur):
 def dessiner(page):
     ecran.clear()
     if page == 0:
-        ecran.title(PAGES[page])
+        ecran.title(PAGES[int(page)])
         ecran.value(une_decimale(temperature.read()), unit="C")
     elif page == 1:
         h = humidite.read()
         ecran.gauge(h, min_val=0, max_val=100, color=COULEUR_JAUGE)
-        ecran.title(PAGES[page])
+        ecran.title(PAGES[int(page)])
         ecran.value(une_decimale(h), unit="%")
     elif page == 2:
-        ecran.title(PAGES[page])
+        ecran.title(PAGES[int(page)])
         ecran.graph(historique, min_val=950, max_val=1050, color=RED)
         ecran.subtitle("hPa")
     else:
@@ -1923,14 +1925,15 @@ x = fort or (not maintenant)
   },
   {
     // steamicc/interfaces#130: a text method on a list item works on that item,
-    // not on a variable named after the code (`NOMS_5Bchoix_5D.lower()`).
+    // not on a variable named after the code (`NOMS_5Bchoix_5D.lower()`). The
+    // index is written int(choix), as the block writes it (steamicc/interfaces#159).
     name: 'text-method-on-a-list-item',
     code: `NOMS = ['HAPPY', 'SAD']
 choix = 0
-print(NOMS[choix].lower())
+print(NOMS[int(choix)].lower())
 `,
     expectTypes: ['text_changeCase', 'lists_getIndex'],
-    regenMustMatch: ['print\\(NOMS\\[(?:int\\()?choix\\)?\\]\\.lower\\(\\)\\)'],
+    regenMustInclude: ['print(NOMS[int(choix)].lower())'],
     regenMustExclude: ['_5B'],
   },
   {
@@ -2183,6 +2186,155 @@ print(str(a) + str(b) + str(c))
     countTypes: {sensors_steami_microphoneFrequency: 3},
     regenMustInclude: ['a = steami_microphone.frequency()\n', 'b = steami_microphone.frequency(60)\n',
       'c = steami_microphone.frequency(55)\n'],
+  },  {
+    // steamicc/interfaces#159: an item read at int(expression) is the list block
+    // « obtenir l'élément n° », which writes the same int() back.
+    name: 'list-item-read-at-an-int-index',
+    code: `l = [1, 2, 3]
+s = 'abc'
+m = [[1, 2], [3, 4]]
+i = 1
+a = l[int(i)]
+b = l[int(i + 1)]
+c = s[int(i)]
+d = m[int(i)][0]
+e = m[int(i)][int(i)]
+f = m[1][-1]
+`,
+    expectTypes: ['lists_getIndex', 'text_charAt'],
+    regenMustInclude: ['a = l[int(i)]\n', 'b = l[int(i + 1)]\n', 'c = s[int(i)]\n', 'd = m[int(i)][0]\n',
+      'e = m[int(i)][int(i)]\n', 'f = m[1][-1]\n'],
+  },
+  {
+    // steamicc/interfaces#159: the list blocks write a computed index as int(...):
+    // an item read at another index stays code instead of gaining an int().
+    name: 'list-item-read-at-another-index-stays-code',
+    code: `l = [1, 2, 3]
+s = 'abc'
+i = 1
+a = l[i]
+b = l[i + 1]
+c = l[-i]
+d = s[i]
+e = list(l)[0]
+f = l[+1]
+g = l[int(2)]
+h = l[int(1.5)]
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_expression:l[i]', 'untranslatable_expression:l[i + 1]',
+      'untranslatable_expression:l[-i]', 'untranslatable_expression:s[i]', 'untranslatable_expression:list(l)[0]',
+      'untranslatable_expression:l[+1]',
+      // review of #159: the block would write l[2] and l[1]
+      'untranslatable_expression:l[int(2)]', 'untranslatable_expression:l[int(1.5)]'],
+    regenMustInclude: ['a = l[i]\n', 'b = l[i + 1]\n', 'c = l[-i]\n', 'd = s[i]\n', 'e = list(l)[0]\n', 'f = l[+1]\n',
+      'g = l[int(2)]\n', 'h = l[int(1.5)]\n'],
+    regenMustExclude: ['int(i'],
+  },
+  {
+    // steamicc/interfaces#159: an item written at int(expression) keeps its index
+    // (it was written l[0] = v).
+    name: 'list-item-written-at-an-int-index',
+    code: `l = [1, 2, 3]
+m = [[1, 2], [3, 4]]
+i = 1
+l[int(i)] = 5
+l[int(i + 1)] = 6
+m[int(i)][1] = 7
+m[0][int(i)] = 8
+l[0] = 9
+l[2] = 10
+l[-1] = 11
+l[-2] = 12
+`,
+    expectTypes: ['lists_setIndex'],
+    countTypes: {lists_setIndex: 8},
+    regenMustInclude: ['l[int(i)] = 5\n', 'l[int(i + 1)] = 6\n', 'm[int(i)][1] = 7\n', 'm[0][int(i)] = 8\n',
+      'l[0] = 9\n', 'l[2] = 10\n', 'l[-1] = 11\n', 'l[-2] = 12\n'],
+  },
+  {
+    // steamicc/interfaces#159: an item written at another index stays code
+    // instead of becoming l[0] = v.
+    name: 'list-item-written-at-another-index-stays-code',
+    code: `l = [1, 2, 3]
+i = 1
+l[i] = 5
+l[i + 1] = 6
+l[-i] = 7
+l[0:1] = [8]
+l[+1] = 9
+list(l)[0] = 10
+l[int(2)] = 11
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['lists_setIndex'],
+    genericMustInclude: ['untranslatable_block:l[i] = 5', 'untranslatable_block:l[i + 1] = 6',
+      'untranslatable_block:l[-i] = 7', 'untranslatable_block:l[0:1] = [8]', 'untranslatable_block:l[+1] = 9',
+      'untranslatable_block:list(l)[0] = 10', 'untranslatable_block:l[int(2)] = 11'],
+    regenMustExclude: ['l[0] = ', 'NaN'],
+  },
+  {
+    // steamicc/interfaces#159: pop() as a value removes the item it names (it
+    // became l[0], which neither removes nor reads the last item).
+    name: 'pop-as-a-value-keeps-its-index',
+    code: `l = [1, 2, 3, 4, 5, 6]
+i = 1
+a = l.pop()
+b = l.pop(0)
+c = l.pop(2)
+d = l.pop(-1)
+e = l.pop(-2)
+f = l.pop(int(i))
+print(l.pop())
+`,
+    expectTypes: ['lists_getIndex'],
+    countTypes: {lists_getIndex: 7},
+    regenMustInclude: ['a = l.pop()\n', 'b = l.pop(0)\n', 'c = l.pop(2)\n', 'd = l.pop(-1)\n', 'e = l.pop(-2)\n',
+      'f = l.pop(int(i))\n', 'print(str(l.pop()))\n'],
+  },
+  {
+    // steamicc/interfaces#159: pop() at an index the block cannot write stays code.
+    name: 'pop-at-another-index-stays-code',
+    code: `l = [1, 2, 3]
+i = 1
+a = l.pop(i)
+b = l.pop(int(2))
+l.pop(i)
+l.pop(int(i))
+l.pop()
+l.pop(0)
+`,
+    expectTypes: ['lists_getIndex'],
+    countTypes: {lists_getIndex: 3},
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_expression:l.pop(i)', 'untranslatable_block:l.pop(i)',
+      'untranslatable_expression:l.pop(int(2))'],
+    regenMustInclude: ['a = l.pop(i)\n', 'b = l.pop(int(2))\n', '\nl.pop(i)\n', 'l.pop(int(i))\n', 'l.pop()\n', 'l.pop(0)\n'],
+  },
+  {
+    // steamicc/interfaces#158: the subtitle keeps the str() of a call, as the
+    // value block does (#153): a number plugged into its text input broke the
+    // conversion (Connection checks failed).
+    name: 'subtitle-keeps-the-text-conversion-of-a-call',
+    code: `from steami import Humidity, Microphone, Screen
+ecran = Screen()
+ecran.begin()
+micro = Microphone()
+humidite = Humidity()
+ecran.subtitle(str(micro.read()))
+ecran.subtitle(*str(str(round(micro.read()))).split('\\n'))
+ecran.subtitle(humidite.chip())
+ecran.subtitle(*str(humidite.chip()).split('\\n'))
+ecran.subtitle(str((micro.read())))
+`,
+    expectTypes: ['display_steami_subtitle', 'variables_force_type', 'sensors_steami_microphoneLevel'],
+    countTypes: {display_steami_subtitle: 5, variables_force_type: 3},
+    regenMustInclude: ["steami_screen.subtitle(*str(str(steami_microphone.read())).split('\\n'))\n",
+      "steami_screen.subtitle(*str(str(round(steami_microphone.read()))).split('\\n'))\n",
+      // the block's own str() is not kept twice
+      "steami_screen.subtitle(*str(steami_humidity.chip()).split('\\n'))\nsteami_screen.subtitle(*str(steami_humidity.chip()).split('\\n'))\n"],
   },
 ];
 
@@ -2760,6 +2912,35 @@ try {
       return {blocks, generic};
     })()`);
     console.log(`${file.split('/').pop()}: ${res.blocks.length} blocks, generic=${res.generic.length} (${res.generic.join(', ')})`);
+  }
+
+  // Review of steamicc/interfaces#159: an override of a Python2Blocks method
+  // warns when the instance or the method is missing at load time, instead of
+  // leaving the shared translation in place without a word. Last check: the
+  // module is evaluated again, and its interceptors are registered twice.
+  const missing = await tab.evaluate(`(async () => {
+    const saved = window.Python2Blocks;
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => { warnings.push(args.map(String).join(' ')); };
+    try {
+      delete window.Python2Blocks;
+      await import('/openInterface/steami/assets/js/blocks/code2Blocks/ast_steami.js?missing-python2blocks');
+    } catch (e) {
+      warnings.push('ERROR ' + e);
+    } finally {
+      console.warn = warn;
+      window.Python2Blocks = saved;
+    }
+    return warnings;
+  })()`);
+  const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
+    'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType'];
+  const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
+  console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
+  if (unwarned.length) {
+    console.log('  not warned:', unwarned, 'warnings:', missing);
+    failed += 1;
   }
 
   if (failed > 0) process.exitCode = 1;
