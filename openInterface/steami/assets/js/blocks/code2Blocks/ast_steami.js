@@ -501,9 +501,44 @@ function getSteamiState() {
 			consumedSteamiModule: false,
 		};
 		p2b.interface_specific_end.steamiCleanup = () => cleanupSteamiBoilerplate(p2b);
+		p2b.interface_specific_end.steamiTrailingStatements = () => absorbTrailingStatements(p2b);
 	}
 	return p2b._steamiState;
 }
+
+// Blocks that write a statement of their own after their call: the graph block
+// its `utime.sleep_ms(50)`, the line, text and pixel blocks a `show()`. In the
+// program, that statement right after the call is theirs: as a block of its
+// own it would be written twice (steamicc/interfaces#124).
+const showBlock = (next) => next.type === 'display_steami_show';
+const STEAMI_TRAILING_STATEMENTS = {
+	communication_graphSerialWrite: (next) => next.type === 'io_pause' && next.getFieldValue('UNIT') === 'MILLI'
+		&& next.getInputTargetBlock('TIME')?.type === 'math_number'
+		&& Number(next.getInputTargetBlock('TIME').getFieldValue('NUM')) === 50,
+	display_steami_drawOledLine: showBlock,
+	display_steami_addOledText: showBlock,
+	display_steami_setOledPixel: showBlock,
+};
+
+function absorbTrailingStatements(p2b) {
+	const ws = p2b.workspace;
+	if (!ws) return;
+	const absorbed = [];
+	for (const block of ws.getAllBlocks(false)) {
+		const isTrailing = STEAMI_TRAILING_STATEMENTS[block.type];
+		const next = block.getNextBlock();
+		if (isTrailing && next && block.isEnabled() && next.isEnabled() && isTrailing(next)) absorbed.push(next);
+	}
+	for (const block of absorbed) block.dispose(true);
+	if (absorbed.length && p2b.codeManager) p2b.codeManager.setXml();
+}
+
+// The graph block comes from the generic print conversion: start the STeaMi
+// pass there too, so that its pause is absorbed in a program without sensor.
+wrapPrototype('serial_graph', function () {
+	getSteamiState();
+	return null;
+});
 
 function markInstanceUsed(identifier) {
 	const state = getSteamiState();
@@ -2103,9 +2138,13 @@ utils.translateFinallyClause = true;
 			const parts = node.children || [];
 			const start = parts.find((c) => c.type === 'string_start')?.text || '';
 			const end = parts.find((c) => c.type === 'string_end')?.text || '';
-			if (!/^("|')$/.test(start) || end !== start || typeof node.text !== 'string') return result;
+			if (!/^("|')$/.test(start) || end !== start) return result;
 			if (!parts.every((c) => ['string_start', 'string_content', 'string_end', 'escape_sequence'].includes(c.type))) return result;
-			const inner = node.text.slice(start.length, node.text.length - end.length);
+			// The text between the quotes, read from the parts: the generic print
+			// conversion removes the quotes from node.text itself, so slicing it
+			// would lose the first and last characters ('no result' -> 'o resul').
+			const inner = parts.filter((c) => c.type === 'string_content' || c.type === 'escape_sequence')
+				.map((c) => c.text).join('');
 			result.fields = { ...result.fields, TEXT: inner.replace(/\\(['"])/g, '$1') };
 			return result;
 		};

@@ -21,5 +21,5 @@ steami_humidity = Humidity()
 while True:
     rosee = steami_humidity.dew_point()
     if rosee == rosee:
-        print(str('point de rosée : ') + str(round(rosee, 1)) + str(' °C'))
+        print('point de rosée : ' + str(round(rosee, 1)) + ' °C')
     utime.sleep(1)

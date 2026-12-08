@@ -399,6 +399,24 @@ class FormatSpecTests(unittest.TestCase):
         self.assertIn("'{} {0}'.format(1)", out)
 
 
+class ScreenUnitTests(unittest.TestCase):
+    # steamicc/interfaces#124: the shape blocks write screen.u() around their
+    # coordinates, and a coordinate without it is a real pixel: keep the call.
+    def test_screen_u_is_kept_in_shapes(self):
+        out = normalize(
+            "from steami import Screen\n"
+            "steami_screen = Screen()\n"
+            "steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(40))\n"
+            "steami_screen.text('a', at=(steami_screen.u(8), steami_screen.u(16)))\n"
+        )
+        self.assertIn("steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(40))", out)
+        self.assertIn("steami_screen.text('a', at=(steami_screen.u(8), steami_screen.u(16)))", out)
+
+    def test_screen_u_is_kept_as_a_value(self):
+        out = normalize("from steami import Screen\nsteami_screen = Screen()\nm = steami_screen.u(10)\n")
+        self.assertIn("m = steami_screen.u(10)", out)
+
+
 class EqualityTests(unittest.TestCase):
     def test_code_equal_ignores_blank_lines_and_trailing_spaces(self):
         self.assertTrue(code_equal("a\n\nb  \n", "a\nb\n"))

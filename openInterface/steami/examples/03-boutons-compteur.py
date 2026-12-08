@@ -24,4 +24,4 @@ for count in range(10):
     utime.sleep(1)
     a = steami_buttons.get_presses('A')
     haut = steami_buttons.get_presses('UP')
-    print(str('A : ') + str(a) + str(' appui(s), UP : ') + str(haut) + str(' appui(s)'))
+    print('A : ' + str(a) + ' appui(s), UP : ' + str(haut) + ' appui(s)')
