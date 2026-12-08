@@ -1461,6 +1461,17 @@ class SteamiNormalizer(ast.NodeTransformer):
                     )
                 ),
             )
+        # `x += 1` -> `x = x + 1`, as the change and arithmetic blocks write it
+        # (not for a list, which `+=` grows in place).
+        if (
+            isinstance(node.target, ast.Name)
+            and node.target.id not in self.list_vars
+            and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Mod))
+        ):
+            return ast.Assign(
+                targets=[ast.Name(id=node.target.id, ctx=ast.Store())],
+                value=ast.BinOp(left=ast.Name(id=node.target.id, ctx=ast.Load()), op=node.op, right=node.value),
+            )
         return node
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.AST:

@@ -582,6 +582,19 @@ class ImportOrderTests(unittest.TestCase):
 class SampleGapTests(unittest.TestCase):
     """Gaps between the samples and the code the blocks regenerate (steamicc/interfaces#130)."""
 
+    def test_augmented_assignment_is_written_out(self):
+        # The blocks write `x = x + 1` (change block, arithmetic block).
+        src = "x = 7\ny = 2\nx += 1\nx += y + 1\nx -= y\nx *= 3\nx /= 2\nx %= 4\nprint(x)\n"
+        out = normalize(src)
+        for line in ("x = x + 1", "x = x + (y + 1)", "x = x - y", "x = x * 3", "x = x / 2", "x = x % 4"):
+            self.assertIn(line + "\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_list_variable_is_kept(self):
+        # A list grows in place: other names bound to it see the change.
+        out = normalize("L = [1]\nM = L\nL += M\nprint(M)\n")
+        self.assertIn("L += M", out)
+
     def test_global_with_several_names_is_split(self):
         # The global block holds one name.
         src = "a = 0\nb = 0\n\ndef f():\n    global a, b\n    a = 1\n    b = 2\nf()\nprint(a, b)\n"
