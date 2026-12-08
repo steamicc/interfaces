@@ -13,3 +13,7 @@ else:
     ecran.clear()
     ecran.subtitle('ligne 1', 'ligne 2')
     ecran.show()
+    courant = batterie.current()
+    ecran.clear()
+    ecran.subtitle('Mesure', 'Conso: ' + str(round(courant, 1)) + ' mA')
+    ecran.show()
