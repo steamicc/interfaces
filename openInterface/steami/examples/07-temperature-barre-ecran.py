@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Temperature
 from steami import Screen
 import utime
@@ -23,14 +22,14 @@ steami_screen.begin()
 steami_temperature = Temperature()
 
 while True:
-  celsius = steami_temperature.read()
-  steami_screen.clear()
-  steami_screen.title('Temp')
-  if celsius != celsius:
-    steami_screen.value('--', unit='C')
-  else:
-    temp = round(celsius, 1)
-    steami_screen.value(temp, unit='C')
-    steami_screen.bar(temp, 40)
-  steami_screen.show()
-  utime.sleep_ms(100)
+    celsius = steami_temperature.read()
+    steami_screen.clear()
+    steami_screen.title('Temp')
+    if celsius != celsius:
+        steami_screen.value('--', unit='C')
+    else:
+        temp = round(celsius, 1)
+        steami_screen.value(temp, unit='C')
+        steami_screen.bar(temp, 40)
+    steami_screen.show()
+    utime.sleep_ms(100)

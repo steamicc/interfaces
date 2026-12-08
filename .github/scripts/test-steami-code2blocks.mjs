@@ -74,6 +74,28 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'indent-nested',
+    code: `while True:
+    for i in range(3):
+        print(i)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['\n        print(str(i))'],
+    regenMustExclude: ['\n  print'],
+  },
+  {
+    name: 'no-machine',
+    code: `from steami import Screen
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.show()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['import machine'],
+  },
+  {
     name: 'title-literal',
     code: `from steami import Screen
 s = Screen()
@@ -1656,7 +1678,7 @@ try {
     {
       name: 'clear leaves the show to a show after an if without else',
       xml: seq(clear, ifBlock([title('A')(null)]), show),
-      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title('A')\nsteami_screen.show()"],
+      include: ["steami_screen.clear()\nif c0:\n    steami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1670,19 +1692,19 @@ try {
     {
       name: 'clear leaves the show to every branch of an if/elif/else',
       xml: seq(clear, ifBlock([seq(title('A'), show), seq(title('B'), show)], seq(title('C'), show))),
-      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title('A')\n  steami_screen.show()\nelif c1:"],
+      include: ["steami_screen.clear()\nif c0:\n    steami_screen.title('A')\n    steami_screen.show()\nelif c1:"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'clear leaves the show to nested if/else branches',
       xml: seq(clear, ifBlock([seq(ifBlock([show(null)], show(null)))], seq(title('C'), show))),
-      include: ['steami_screen.clear()\nif c0:\n  if c0:\n    steami_screen.show()\n  else:\n    steami_screen.show()\nelse:'],
+      include: ['steami_screen.clear()\nif c0:\n    if c0:\n        steami_screen.show()\n    else:\n        steami_screen.show()\nelse:'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'clear leaves the show to a branch that leaves after showing',
       xml: loop('controls_repeat', seq(clear, ifBlock([seq(title('A'), show, flow('CONTINUE'))]), title('B'), show))(null),
-      include: ["  steami_screen.clear()\n  if c0:\n    steami_screen.title('A')\n    steami_screen.show()\n    continue"],
+      include: ["    steami_screen.clear()\n    if c0:\n        steami_screen.title('A')\n        steami_screen.show()\n        continue"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1743,7 +1765,7 @@ try {
     {
       name: 'clear shows when a branch leaves before the show',
       xml: loop('controls_repeat', seq(clear, ifBlock([flow('BREAK')(null)]), show))(null),
-      include: ['  steami_screen.clear()\n  steami_screen.show()\n  if c0:\n    break'],
+      include: ['    steami_screen.clear()\n    steami_screen.show()\n    if c0:\n        break'],
     },
     {
       name: 'clear shows before a pause',
@@ -1783,7 +1805,7 @@ try {
     {
       name: 'clear shows when the show after the if is in an enclosing loop only',
       xml: seq(loop('controls_repeat', ifBlock([clear(null)])(null)), show),
-      include: ['    steami_screen.clear()\n    steami_screen.show()'],
+      include: ['        steami_screen.clear()\n        steami_screen.show()'],
     },
     {
       name: 'clear shows when a condition clears the USB file',
@@ -1827,7 +1849,7 @@ try {
     {
       name: 'nested clears leave the show to the show after the if',
       xml: seq(clear, ifBlock([seq(clear, title('A'))]), show),
-      include: ['steami_screen.clear()\nif c0:\n  steami_screen.clear()\n'],
+      include: ['steami_screen.clear()\nif c0:\n    steami_screen.clear()\n'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1837,13 +1859,29 @@ try {
       xml: seq(...Array.from({length: 40}, (_, i) =>
         stmt('controls_if', `<value name="IF0">${cond('c' + i)}</value><statement name="DO0">` +
           seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A')) + '</statement>')), show),
-      include: ['if c39:\n  steami_screen.clear((255, 255, 255))\n'],
+      include: ['if c39:\n    steami_screen.clear((255, 255, 255))\n'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'background shows when nothing shows after it',
       xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">0</field>'), title('A')),
       include: ['steami_screen.clear((0, 0, 0))\nsteami_screen.show()'],
+    },
+    {
+      name: 'a digital pin read imports machine for its machine.Pin',
+      xml: stmt('variables_set', '<field name="VAR">v</field><value name="VALUE"><block type="io_readDigitalPin"></block></value>')(null),
+      include: ['import machine', 'machine.Pin('],
+    },
+    {
+      name: 'a pulse read imports machine for machine.time_pulse_us',
+      xml: stmt('variables_set', '<field name="VAR">v</field><value name="VALUE"><block type="io_readPulseIn">' +
+        '<value name="STATE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value></block></value>')(null),
+      include: ['import machine', 'machine.time_pulse_us('],
+    },
+    {
+      name: 'the grove colored button indents its try/except with four spaces',
+      xml: stmt('io_setGroveColoredButton', '<value name="STATE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>')(null),
+      include: ['import machine', 'try:\n    ', 'except:\n    '],
     },
     {
       name: 'value converts a non-text unit',

@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Microphone
 import math
 import utime
@@ -21,9 +20,9 @@ import utime
 steami_microphone = Microphone()
 
 while True:
-  hz = steami_microphone.frequency()
-  if hz != hz:
-    print('son trop faible')
-  else:
-    print(str(round(hz)) + ' Hz')
-  utime.sleep_ms(200)
+    hz = steami_microphone.frequency()
+    if hz != hz:
+        print('son trop faible')
+    else:
+        print(str(round(hz)) + ' Hz')
+    utime.sleep_ms(200)

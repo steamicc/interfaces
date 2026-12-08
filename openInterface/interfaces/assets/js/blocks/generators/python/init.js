@@ -97,6 +97,10 @@ Blockly.Python.ORDER_OVERRIDES = [
  * @this {Blockly.Generator}
  */
 Blockly.Python.init = function (workspace) {
+  if (INTERFACE_NAME === 'steami') {
+    // PEP 8: four spaces per level (Blockly's default is two).
+    Blockly.Python.INDENT = '    ';
+  }
   Blockly.Python.PASS = this.INDENT + 'pass\n';
   Blockly.Python.BREAK = this.INDENT + 'break\n';
   // Create a dictionary of imports to be printed at the top of code.
@@ -189,13 +193,14 @@ Blockly.Python.finish = function (userLoop) {
   const userOnStart = Blockly.Python.convertObjectInLists(Blockly.Python.userOnStart_);
   const userEvents = Blockly.Python.convertObjectInLists(Blockly.Python.userEvents_);
   let setup = userOnStart.join("\n") + userEvents.join("\n\n");
+  const loopIndent = INTERFACE_NAME === 'steami' ? Blockly.Python.INDENT : "  ";
 
   if (Blockly.Python.forEver_ !== '') {
     let splitForEver = Blockly.Python.forEver_.split('\n'),
       userLoopSplit = userLoop.split('\n'),
       newCode = [];
     for (let i = 0; i < splitForEver.length; i++)
-      splitForEver[i] = "  " + splitForEver[i];
+      splitForEver[i] = loopIndent + splitForEver[i];
     newCode.push(userLoopSplit[0]);
     for (let i = 0; i < splitForEver.length - 1; i++)
       newCode.push(splitForEver[i]);
@@ -208,7 +213,7 @@ Blockly.Python.finish = function (userLoop) {
       newCode = [userLoopSplit[0]];
     for (let i = 0; i < userLoopVars.length; i++)
       if (userLoopVars[i] != '\n')
-        newCode.push("  " + userLoopVars[i]);
+        newCode.push(loopIndent + userLoopVars[i]);
     for (let i = 1; i < userLoopSplit.length - 1; i++)
       newCode.push(userLoopSplit[i]);
     userLoop = newCode.join("\n");
@@ -315,6 +320,10 @@ Blockly.Python.addClass = function (classTag, code) {
  * @param {!string} code Code to be included at the very top of the sketch.
  */
 Blockly.Python.addInit = function (initTag, code) {
+  if (INTERFACE_NAME === 'steami' && /\bmachine\./.test(code)) {
+    // The program only imports machine when an init really uses it.
+    Blockly.Python.addImport('machine', IMPORT_MACHINE);
+  }
   if (Blockly.Python.inits_[initTag] === undefined) {
     Blockly.Python.inits_[initTag] = code;
   }
@@ -531,7 +540,7 @@ Blockly.Python.getPythonType_ = function (type) {
  * @return {string} Indentend string.
  */
 Blockly.Python.indent = function (str, numOfIndents) {
-  return str.replace(/^(?=.)/gm, new Array(numOfIndents + 1).join('  '));
+  return str.replace(/^(?=.)/gm, new Array(numOfIndents + 1).join(INTERFACE_NAME === 'steami' ? Blockly.Python.INDENT : '  '));
 };
 
 /**

@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Distance
 from steami import Screen
 import utime
@@ -25,13 +24,13 @@ steami_distance = Distance()
 mesures = []
 
 while True:
-  mm = steami_distance.read()
-  if mm >= 0:
-    mesures.append(mm)
-    if len(mesures) > 30:
-      mesures.pop(0)
-  steami_screen.clear()
-  steami_screen.graph(mesures, 0, 1000)
-  steami_screen.subtitle('Distance')
-  steami_screen.show()
-  utime.sleep_ms(500)
+    mm = steami_distance.read()
+    if mm >= 0:
+        mesures.append(mm)
+        if len(mesures) > 30:
+            mesures.pop(0)
+    steami_screen.clear()
+    steami_screen.graph(mesures, 0, 1000)
+    steami_screen.subtitle('Distance')
+    steami_screen.show()
+    utime.sleep_ms(500)

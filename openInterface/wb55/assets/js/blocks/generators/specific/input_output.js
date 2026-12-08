@@ -154,6 +154,7 @@ Blockly.Python.io_stopPwm = function (block) {
 Blockly.Python.io_readPulseIn = function (block) {
     const state = Blockly.Python.valueToCode(block, "STATE", Blockly.Python.ORDER_NONE) || "0";
     const pinName = Blockly.Python.Generators.digital_read(block.getFieldValue("PIN"));
+    if (INTERFACE_NAME === 'steami') Blockly.Python.addImport('machine', IMPORT_MACHINE);
     return ["machine.time_pulse_us(" + pinName + ", " + state + ", 100000)", Blockly.Python.ORDER_ATOMIC];
 };
 
@@ -214,9 +215,9 @@ Blockly.Python.io_setGroveColoredButton = function (block) {
     const state = Blockly.Python.valueToCode(block, "STATE", Blockly.Python.ORDER_NONE) || "0";
     const pinName = Blockly.Python.Generators.digital_write(block.getFieldValue("PIN"), 'Colored Button W');
     return 'try:' + NEWLINE
-        + '  ' + (state == '1' ? pinName + ".on()" : pinName + ".off()") + NEWLINE
+        + Blockly.Python.INDENT + (state == '1' ? pinName + ".on()" : pinName + ".off()") + NEWLINE
         + 'except:' + NEWLINE
-        + '  ' + (state == '1' ? pinName + ".value(1)" : pinName + ".value(0)") + NEWLINE;
+        + Blockly.Python.INDENT + (state == '1' ? pinName + ".value(1)" : pinName + ".value(0)") + NEWLINE;
 };
 
 Blockly.Python.io_getKeypadNumber = function (block) {
