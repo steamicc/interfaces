@@ -1652,6 +1652,35 @@ function screenCall(method, identifier, statementsNode, params, options, build) 
 	return block;
 }
 
+// The colours of the screen (steamicc/interfaces#151): the constants of
+// steami_screen have the colour block, an RGB tuple the RGB block.
+const STEAMI_SCREEN_COLORS = new Set(['WHITE', 'LIGHT', 'GRAY', 'DARK', 'BLACK', 'RED', 'GREEN', 'BLUE', 'YELLOW']);
+
+// Tuple items an RGB input can hold: numbers and what computes one. A text
+// would fail the Number check of the input.
+const STEAMI_RGB_ITEM_TYPES = new Set(['integer', 'float', 'identifier', 'binary_operator', 'unary_operator',
+	'call', 'attribute', 'subscript', 'parenthesized_expression']);
+
+// The colour argument of a drawing, for its COLOR input: an RGB tuple is marked
+// so that the tuple conversion makes the RGB block of it.
+function screenColorArg(node) {
+	const n = unwrapParens(node);
+	if (n?.type === 'tuple') n.steamiScreenColor = true;
+	return node;
+}
+
+// `fill=` of the « plein » box: a literal only. Unticked writes nothing.
+function screenFillFields(fill) {
+	if (!fill) return {};
+	const value = boolLiteralValue(fill);
+	if (!value) return null;
+	return value === 'True' ? { FILL: 'TRUE' } : {};
+}
+
+function withColor(inputs, color) {
+	return color ? { ...inputs, COLOR: screenColorArg(color) } : inputs;
+}
+
 wrapPrototype('show', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('show', identifier, statementsNode, [], {}, () => makeBlock('display_steami_show'));
 });
@@ -1675,17 +1704,17 @@ wrapPrototype('subtitle', function (type, identifier, values, mutations, stateme
 });
 
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1 },
-		({ val, unit }) => makeBlock('display_steami_value', {}, { VALUE: val, UNIT: unit || strNode('') }));
+	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1, keywords: ['color'] },
+		({ val, unit, color }) => makeBlock('display_steami_value', {}, withColor({ VALUE: val, UNIT: unit || strNode('') }, color)));
 });
 
 wrapPrototype('gauge', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('gauge', identifier, statementsNode, ['val', 'min_val', 'max_val'], { required: 1 },
-		(a) => makeBlock('display_steami_gauge', {}, {
+	return screenCall('gauge', identifier, statementsNode, ['val', 'min_val', 'max_val', 'color'], { required: 1 },
+		(a) => makeBlock('display_steami_gauge', {}, withColor({
 			VALUE: a.val,
 			MIN: a.min_val || numNode(0),
 			MAX: a.max_val || numNode(100),
-		}));
+		}, a.color)));
 });
 
 wrapPrototype('bar', function (type, identifier, values, mutations, statementsNode) {
@@ -1825,7 +1854,7 @@ const STEAMI_CARDINAL_AT = {
 };
 
 wrapPrototype('text', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('text', identifier, statementsNode, ['text', 'at'], { required: 1 }, (args) => {
+	return screenCall('text', identifier, statementsNode, ['text', 'at', 'color'], { required: 1 }, (args) => {
 		const text = unwrapStr(args.text);
 		const atCoords = args.at ? tupleElements(args.at) : null;
 		if (atCoords) {
@@ -1834,19 +1863,20 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			// block would scale them again, so they get the pixel block.
 			const isScaled = (n) => unwrapScreenU(n, identifier) !== n;
 			if (!(isScaled(atCoords[0]) && isScaled(atCoords[1]))) {
-				return makeBlock('display_steami_textPixels', {}, { TEXT: text, X: atCoords[0], Y: atCoords[1] });
+				return makeBlock('display_steami_textPixels', {}, withColor({ TEXT: text, X: atCoords[0], Y: atCoords[1] }, args.color));
 			}
-			return makeBlock('display_steami_addOledText', {}, {
+			return makeBlock('display_steami_addOledText', {}, withColor({
 				TEXT: text,
 				X: unwrapScreenU(atCoords[0], identifier),
 				Y: unwrapScreenU(atCoords[1], identifier),
-			});
+			}, args.color));
 		}
-		// A cardinal position (library default "CENTER"); a dynamic one stays raw.
+		// A named position (library default "CENTER"): the library centres the
+		// text or puts it against an edge (steamicc/interfaces#151). A dynamic
+		// one stays raw.
 		const anchor = args.at ? stringLiteralValue(args.at) : 'CENTER';
 		if (!Object.hasOwn(STEAMI_CARDINAL_AT, anchor ?? '')) return null;
-		const [x, y] = STEAMI_CARDINAL_AT[anchor];
-		return makeBlock('display_steami_addOledText', {}, { TEXT: text, X: numNode(x), Y: numNode(y) });
+		return makeBlock('display_steami_textAt', { AT: anchor }, withColor({ TEXT: text }, args.color));
 	});
 });
 
@@ -1863,48 +1893,56 @@ wrapPrototype('pixel', function (type, identifier, values, mutations, statements
 });
 
 wrapPrototype('line', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2'], {},
-		(a) => makeBlock('display_steami_drawOledLine', {}, {
+	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 },
+		(a) => makeBlock('display_steami_drawOledLine', {}, withColor({
 			XA: unwrapScreenU(a.x1, identifier),
 			YA: unwrapScreenU(a.y1, identifier),
 			XB: unwrapScreenU(a.x2, identifier),
 			YB: unwrapScreenU(a.y2, identifier),
-		}));
+		}, a.color)));
 });
 
+// circle(x, y, r, color=WHITE, fill=False) and rect(x, y, w, h, color=WHITE,
+// fill=False): the colour input and the « plein » box; fill must be a literal.
 wrapPrototype('circle', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('circle', identifier, statementsNode, ['x', 'y', 'r'], {},
-		(a) => makeBlock('display_steami_circle', {}, {
+	return screenCall('circle', identifier, statementsNode, ['x', 'y', 'r', 'color', 'fill'], { required: 3 }, (a) => {
+		const fill = screenFillFields(a.fill);
+		if (!fill) return null;
+		return makeBlock('display_steami_circle', fill, withColor({
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
 			RADIUS: unwrapScreenU(a.r, identifier),
-		}));
+		}, a.color));
+	});
 });
 
 wrapPrototype('rect', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('rect', identifier, statementsNode, ['x', 'y', 'w', 'h'], {},
-		(a) => makeBlock('display_steami_rectangle', {}, {
+	return screenCall('rect', identifier, statementsNode, ['x', 'y', 'w', 'h', 'color', 'fill'], { required: 4 }, (a) => {
+		const fill = screenFillFields(a.fill);
+		if (!fill) return null;
+		return makeBlock('display_steami_rectangle', fill, withColor({
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
 			WIDTH: unwrapScreenU(a.w, identifier),
 			HEIGHT: unwrapScreenU(a.h, identifier),
-		}));
+		}, a.color));
+	});
 });
 
-// triangle(x0, y0, x1, y1, x2, y2, color=WHITE, fill=False): the 7th positional
-// argument is the colour, which the block cannot express; fill must be a literal.
+// triangle(x0, y0, x1, y1, x2, y2, color=WHITE, fill=False): the colour input
+// (steamicc/interfaces#151); fill must be a literal.
 wrapPrototype('triangle', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('triangle', identifier, statementsNode, ['x0', 'y0', 'x1', 'y1', 'x2', 'y2'], { keywords: ['fill'] }, (a) => {
+	return screenCall('triangle', identifier, statementsNode, ['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'color', 'fill'], { required: 6 }, (a) => {
 		const fill = a.fill ? boolLiteralValue(a.fill) : 'False';
 		if (!fill) return null;
-		return makeBlock('display_steami_triangle', { FILL: fill }, {
+		return makeBlock('display_steami_triangle', { FILL: fill }, withColor({
 			X0: unwrapScreenU(a.x0, identifier),
 			Y0: unwrapScreenU(a.y0, identifier),
 			X1: unwrapScreenU(a.x1, identifier),
 			Y1: unwrapScreenU(a.y1, identifier),
 			X2: unwrapScreenU(a.x2, identifier),
 			Y2: unwrapScreenU(a.y2, identifier),
-		});
+		}, a.color));
 	});
 });
 
@@ -2264,5 +2302,70 @@ function decodePythonEscapes(text) {
 		};
 		keepsQuotes.steamiKeepsQuotes = true;
 		p2b.determineStringLiteralBlockType = keepsQuotes;
+	}
+}
+
+// The colour constants of steami_screen that the program imports by their name
+// (`from steami_screen import RED, WHITE`) and does not bind otherwise.
+function importedScreenColors(code) {
+	const names = new Set();
+	const text = String(code || '');
+	const importRe = /^from\s+steami_screen\s+import\s+(\([^)]*\)|[^\n]+)/gm;
+	for (const match of text.matchAll(importRe)) {
+		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['steami_screen']);
+		for (const { name, bound } of parsed?.names || []) {
+			if (name === bound && STEAMI_SCREEN_COLORS.has(name)) names.add(name);
+		}
+	}
+	for (const name of [...names]) {
+		const word = escapeRegExp(name);
+		const rebound = [
+			// an assignment, also of several names: `RED = ...`, `a, RED = ...`
+			new RegExp(`^\\s*([\\w.]+\\s*,\\s*)*${word}\\s*(,\\s*[\\w.]+\\s*)*(=(?!=)|[-+*/%]=)`, 'm'),
+			new RegExp(`\\bdef\\s+\\w+\\s*\\([^)]*\\b${word}\\b`),
+			new RegExp(`\\bfor\\s+[^\\n]*\\b${word}\\b[^\\n]*\\bin\\b`),
+			new RegExp(`\\b(global|import|as)\\s+[^\\n]*\\b${word}\\b`),
+		];
+		const withoutImports = text.replace(importRe, '');
+		if (rebound.some((re) => re.test(withoutImports))) names.delete(name);
+	}
+	return names;
+}
+
+// A colour constant imported from steami_screen is the colour block: it writes
+// the same name and imports it again (steamicc/interfaces#151).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineIdentifierBlockType;
+	if (typeof generic === 'function' && !generic.steamiScreenColors) {
+		const screenColors = function (node, ...rest) {
+			if (STEAMI_SCREEN_COLORS.has(node?.text) && importedScreenColors(this.code).has(node.text)) {
+				markSteamiUsed();
+				return makeBlock('display_steami_screenColor', { COLOR: node.text });
+			}
+			return generic.call(this, node, ...rest);
+		};
+		screenColors.steamiScreenColors = true;
+		p2b.determineIdentifierBlockType = screenColors;
+	}
+}
+
+// An RGB tuple is the RGB colour block: three numbers from 0 to 255, or any
+// three numeric items given to the colour input of a drawing. Other tuples
+// stay code.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineTupleBlockType;
+	if (typeof generic === 'function' && !generic.steamiScreenColors) {
+		const rgb = function (node, ...rest) {
+			const items = (node?.children || []).filter((c) => !['(', ')', ',', 'comment'].includes(c.type));
+			const byte = (c) => c.type === 'integer' && /^\d+$/.test(c.text) && Number(c.text) <= 255;
+			if (items.length === 3 && (node.steamiScreenColor ? items.every((c) => STEAMI_RGB_ITEM_TYPES.has(c.type)) : items.every(byte))) {
+				return makeBlock('display_steami_screenColorRgb', {}, { R: items[0], G: items[1], B: items[2] });
+			}
+			return generic.call(this, node, ...rest);
+		};
+		rgb.steamiScreenColors = true;
+		p2b.determineTupleBlockType = rgb;
 	}
 }

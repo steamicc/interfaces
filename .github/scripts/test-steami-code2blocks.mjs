@@ -1136,17 +1136,20 @@ Steami.last_error()
     regenMustInclude: ['from steami import *', 'Steami.last_error()'],
   },
   {
-    // triangle(x0, y0, x1, y1, x2, y2, color, fill): the 7th argument is the colour.
+    // triangle(x0, y0, x1, y1, x2, y2, color, fill): the 7th argument is the colour,
+    // given to the colour input (steamicc/interfaces#151); a fill that is not
+    // True or False has no choice of the block.
     name: 'screen-triangle-color-and-dynamic-fill-stay-raw',
     code: `from steami import Screen
+from steami_screen import RED
 s = Screen()
-s.triangle(0, 0, 10, 0, 5, 8, s.RED, True)
+s.triangle(0, 0, 10, 0, 5, 8, RED, True)
 s.triangle(0, 0, 10, 0, 5, 8, fill=flag)
 s.triangle(0, 0, 10, 0, 5, 8, fill=True)
 `,
-    expectTypes: ['display_steami_triangle'],
+    expectTypes: ['display_steami_triangle', 'display_steami_screenColor'],
     allowGeneric: true,
-    regenMustInclude: ['s.triangle(0, 0, 10, 0, 5, 8, s.RED, True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
+    regenMustInclude: ['steami_screen.u(8), color=RED, fill=True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
     regenMustExclude: ['fill=False'],
   },
   {
@@ -1154,14 +1157,13 @@ s.triangle(0, 0, 10, 0, 5, 8, fill=True)
     name: 'screen-arguments-without-input-stay-raw',
     code: `from steami import Screen
 s = Screen()
-s.circle(10, 10, 5, s.RED, True)
-s.rect(1, 2, 3, 4, fill=True)
-s.line(1, 2, 3, 4, s.RED)
+s.circle(10, 10, 5, s.RED, flag)
+s.rect(1, 2, 3, 4, fill=flag)
 s.pixel(1, 2, (255, 0, 0))
 s.text('a', at='N', color=s.RED, scale=2)
 s.value(3, unit='C', label='T')
 s.bar(3, 10, y_offset=5)
-s.gauge(3, 0, 10, color=s.RED)
+s.gauge(3, 0, 10, s.RED, 4)
 s.graph([1, 2], 0, 10, color=s.RED)
 s.menu(['a', 'b'], 0, s.RED)
 s.compass(90, s.RED)
@@ -1173,12 +1175,12 @@ s.clear(s.RED)
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['display_steami_circle', 'display_steami_rectangle', 'display_steami_drawOledLine',
-      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_value', 'display_steami_bar',
-      'display_steami_gauge', 'display_steami_graph', 'display_steami_menu', 'display_steami_compass',
-      'display_steami_watch', 'display_steami_title', 'display_steami_subtitle', 'display_steami_clearOledScreen',
-      'display_steami_setOledBackground'],
-    regenMustInclude: ['s.RED, True)', 'fill=True)', '3, 4, s.RED)', '(255, 0, 0)', 'scale=2)', "label='T')",
-      'y_offset=5)', 'gauge(3, 0, 10, color=s.RED)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
+      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_textAt', 'display_steami_value',
+      'display_steami_bar', 'display_steami_gauge', 'display_steami_graph', 'display_steami_menu',
+      'display_steami_compass', 'display_steami_watch', 'display_steami_title', 'display_steami_subtitle',
+      'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
+    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T')",
+      'y_offset=5)', 'gauge(3, 0, 10, s.RED, 4)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
       'compass(90, s.RED)', 'watch(1, 2, 3, s.RED)', "title('x', color=s.RED)", "subtitle('a', color=s.RED)",
       's.clear(s.RED)'],
   },
@@ -1205,7 +1207,8 @@ s.pixel(1, 2, c)
       's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
   },
   {
-    // text() without `at` is centred by the library; a pixel tuple keeps its pixels.
+    // text() without `at` is centred by the library: the block of the named
+    // positions, at the centre (steamicc/interfaces#151); a pixel tuple keeps its pixels.
     name: 'screen-text-default-center-and-positional-pixels',
     code: `from steami import Screen
 s = Screen()
@@ -1213,9 +1216,77 @@ s.text('a')
 s.text('b', (10, 20))
 s.clear(WHITE)
 `,
-    expectTypes: ['display_steami_addOledText', 'display_steami_textPixels', 'display_steami_setOledBackground'],
-    regenMustInclude: ["text('a', at=(steami_screen.u(40), steami_screen.u(60)))",
-      "text('b', at=(10, 20))", 'clear((255, 255, 255))'],
+    expectTypes: ['display_steami_textAt', 'display_steami_textPixels', 'display_steami_setOledBackground'],
+    forbiddenTypes: ['display_steami_addOledText'],
+    regenMustInclude: ["text('a', at='CENTER')", "text('b', at=(10, 20))", 'clear((255, 255, 255))'],
+  },
+  {
+    // The colours of the screen: the library constants, imported as a program
+    // imports them, and RGB tuples (steamicc/interfaces#151).
+    name: 'screen-colours-of-the-drawings',
+    code: `from steami import Screen
+from steami_screen import RED, WHITE
+s = Screen()
+ORANGE = (255, 165, 0)
+s.clear()
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED, fill=True)
+s.circle(s.u(1), s.u(2), s.u(3), color=ORANGE)
+s.circle(s.u(1), s.u(2), s.u(3), fill=True)
+s.triangle(s.u(1), s.u(2), s.u(3), s.u(4), s.u(5), s.u(6), color=(0, 0, 255), fill=True)
+s.value('ON', unit='', color=RED)
+s.gauge(3, 0, 10, color=RED)
+s.text('a', at='N', color=WHITE)
+s.text('b', at=(10, 20), color=RED)
+s.line(s.u(1), s.u(2), s.u(3), s.u(4), color=WHITE)
+s.show()
+`,
+    expectTypes: ['display_steami_screenColor', 'display_steami_screenColorRgb', 'display_steami_rectangle',
+      'display_steami_circle', 'display_steami_triangle', 'display_steami_value', 'display_steami_gauge',
+      'display_steami_textAt', 'display_steami_textPixels', 'display_steami_drawOledLine'],
+    regenMustInclude: ['from steami_screen import RED', 'from steami_screen import WHITE', 'ORANGE = (255, 165, 0)',
+      'steami_screen.rect(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=RED, fill=True)',
+      'steami_screen.circle(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), color=ORANGE)\n',
+      'steami_screen.circle(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), fill=True)',
+      'steami_screen.u(6), color=(0, 0, 255), fill=True)', "steami_screen.value('ON', unit='', color=RED)",
+      'steami_screen.gauge(3, 0, 10, color=RED)', "steami_screen.text('a', at='N', color=WHITE)",
+      "steami_screen.text('b', at=(10, 20), color=RED)",
+      'steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=WHITE)'],
+    regenMustExclude: ['WHITE = ', 'RED = '],
+  },
+  {
+    // A colour given by a function of the program (activites/sound-meter).
+    name: 'screen-colour-returned-by-a-function',
+    code: `from steami import Screen
+from steami_screen import GREEN, RED
+s = Screen()
+def couleur(db):
+    if db >= 80:
+        return RED
+    return GREEN
+db = 70
+s.gauge(db, 30, 100, color=couleur(db))
+s.show()
+`,
+    expectTypes: ['display_steami_screenColor', 'display_steami_gauge', 'procedures_callreturn'],
+    regenMustInclude: ['from steami_screen import GREEN', 'from steami_screen import RED', 'return RED',
+      'steami_screen.gauge(db, 30, 100, color=couleur(db))'],
+  },
+  {
+    // A name the program does not import from steami_screen is its own variable,
+    // and an RGB tuple of something else than 0..255 numbers is no colour block.
+    name: 'screen-colour-names-of-the-program-stay-variables',
+    code: `from steami import Screen
+s = Screen()
+RED = (200, 0, 0)
+point = (1, 2, 300)
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle', 'display_steami_screenColorRgb'],
+    forbiddenTypes: ['display_steami_screenColor'],
+    allowGeneric: true,
+    regenMustInclude: ['RED = (200, 0, 0)', 'point = (1, 2, 300)', 'steami_screen.u(4), color=RED)'],
+    regenMustExclude: ['from steami_screen import RED'],
   },
   {
     // The subtitle block generates a splat: converting its code back keeps every text.
@@ -1558,12 +1629,12 @@ print(p.altitude(1013.25))
 from steami_screen import RED
 ecran = Screen()
 ecran.begin()
-ecran.gauge(50, min_val=0, max_val=100, color=RED)
+ecran.graph([50], min_val=0, max_val=100, color=RED)
 `,
     expectTypes: [],
     allowGeneric: true,
     regenMustInclude: ['from steami import Screen', 'ecran = Screen()', 'ecran.begin()',
-      'ecran.gauge(50, min_val=0, max_val=100, color=RED)'],
+      'ecran.graph([50], min_val=0, max_val=100, color=RED)'],
     regenMustExclude: ['= steami_screen', 'steami_screen = ', 'steami_screen.'],
   },
   {
@@ -1693,7 +1764,10 @@ finally:
     expectTypes: ['display_steami_title', 'display_steami_value', 'sensors_steami_temperature', 'io_steami_buttonWasPressed'],
     allowGeneric: true,
     regenMustInclude: ['"{:.1f}".format(valeur)', 'ecran = steami_screen', 'temperature = steami_temperature',
-      'gestes = steami_gesture', 'ecran.gauge(h, min_val=0, max_val=100, color=COULEUR_JAUGE)', 'from steami_screen import BLUE, RED'],
+      'gestes = steami_gesture', 'steami_screen.gauge(h, 0, 100, color=COULEUR_JAUGE)',
+      // the colours have their blocks (steamicc/interfaces#151); RED stays imported for the raw graph
+      'COULEUR_JAUGE = BLUE if Steami.is_v1c() else (170, 170, 170)', 'from steami_screen import BLUE\n',
+      'from steami_screen import RED\n', "ecran.graph(historique, min_val=950, max_val=1050, color=RED)"],
     regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
       'from steami import Gesture, Steami\\n',
@@ -2074,6 +2148,37 @@ try {
       xml: seq(clear, ifBlock([seq(title('A'), show), seq(title('B'), show)], seq(title('C'), show))),
       include: ["steami_screen.clear()\nif c0:\n    steami_screen.title('A')\n    steami_screen.show()\nelif c1:"],
       exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      // Without a colour and with the box unticked, the code of the drawings is
+      // the one written before the colours (steamicc/interfaces#151).
+      name: 'drawings without colour write no color= nor fill=',
+      xml: '<block type="display_steami_rectangle"><field name="FILL">FALSE</field><next>' +
+        '<block type="display_steami_circle"><next><block type="display_steami_value"><next>' +
+        '<block type="display_steami_gauge"><next><block type="display_steami_drawOledLine"><next>' +
+        '<block type="display_steami_addOledText"></block></next></block></next></block></next></block></next>' +
+        '</block></next></block>',
+      include: ['steami_screen.rect(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
+        'steami_screen.circle(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
+        "steami_screen.value(0, unit=str(''))\n", 'steami_screen.gauge(0, 0, 100)\n',
+        'steami_screen.line(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
+        "steami_screen.text(str(''), at=(steami_screen.u(0), steami_screen.u(0)))\n"],
+      exclude: ['color=', 'fill=', 'steami_screen import'],
+    },
+    {
+      name: 'colour blocks import their constant and write an RGB tuple',
+      xml: '<block type="display_steami_rectangle"><field name="FILL">TRUE</field>' +
+        '<value name="COLOR"><block type="display_steami_screenColorRgb">' +
+        '<value name="R"><block type="math_number"><field name="NUM">255</field></block></value>' +
+        '<value name="G"><block type="math_number"><field name="NUM">165</field></block></value>' +
+        '<value name="B"><block type="math_number"><field name="NUM">0</field></block></value></block></value><next>' +
+        '<block type="display_steami_textAt"><field name="AT">S</field>' +
+        '<value name="TEXT"><block type="text"><field name="TEXT">a</field></block></value>' +
+        '<value name="COLOR"><block type="display_steami_screenColor"><field name="COLOR">YELLOW</field></block>' +
+        '</value></block></next></block>',
+      include: ['from steami_screen import YELLOW', 'steami_screen.u(0), color=(255, 165, 0), fill=True)\n',
+        "steami_screen.text('a', at='S', color=YELLOW)\n"],
+      exclude: [/text\('a'[^\n]*\n\s*steami_screen\.show\(\)/],
     },
     {
       name: 'clear leaves the show to nested if/else branches',

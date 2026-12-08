@@ -4,11 +4,25 @@ function steamiScreenCoordinates(block, screen, ...inputs) {
     return inputs.map((input) => `${screen}.u(${steamiValue(block, input, "0")})`).join(", ");
 }
 
+// The optional colour input of a drawing (steamicc/interfaces#151): empty, the
+// call keeps the library's default colour and its code is the one written
+// before the input existed.
+function steamiColorKeyword(block) {
+    const color = Blockly.Python.valueToCode(block, "COLOR", Blockly.Python.ORDER_NONE);
+    return color ? `, color=${color}` : "";
+}
+
+// The « plein » box of the rectangle and the circle: unticked, nothing is
+// written (fill=False is the library default).
+function steamiFillKeyword(block) {
+    return block.getFieldValue("FILL") === "TRUE" ? ", fill=True" : "";
+}
+
 Blockly.Python.display_steami_addOledText = function (block) {
     const screen = steamiInstance("Screen");
     const text = steamiTextArg(block, "TEXT");
     const at = steamiScreenCoordinates(block, screen, "X", "Y");
-    return `${screen}.text(${text}, at=(${at}))` + NEWLINE + `${screen}.show()` + NEWLINE;
+    return `${screen}.text(${text}, at=(${at})${steamiColorKeyword(block)})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 Blockly.Python.display_steami_setOledPixel = function (block) {
@@ -22,7 +36,7 @@ Blockly.Python.display_steami_setOledPixel = function (block) {
 Blockly.Python.display_steami_drawOledLine = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "XA", "YA", "XB", "YB");
-    return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
+    return `${screen}.line(${coords}${steamiColorKeyword(block)})` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 // A clear() only fills the frame in memory: the "clear screen" and "background"
@@ -202,13 +216,13 @@ Blockly.Python.display_steami_setOledBackground = function (block) {
 Blockly.Python.display_steami_circle = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "X", "Y", "RADIUS");
-    return `${screen}.circle(${coords})` + NEWLINE;
+    return `${screen}.circle(${coords}${steamiColorKeyword(block)}${steamiFillKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_rectangle = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "X", "Y", "WIDTH", "HEIGHT");
-    return `${screen}.rect(${coords})` + NEWLINE;
+    return `${screen}.rect(${coords}${steamiColorKeyword(block)}${steamiFillKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_show = () => steamiInstance("Screen") + ".show()" + NEWLINE;
@@ -221,7 +235,7 @@ Blockly.Python.display_steami_title = function (block) {
 Blockly.Python.display_steami_value = function (block) {
     const screen = steamiInstance("Screen");
     const value = steamiValue(block, "VALUE", "0");
-    return `${screen}.value(${value}, unit=${steamiTextArg(block, "UNIT")})` + NEWLINE;
+    return `${screen}.value(${value}, unit=${steamiTextArg(block, "UNIT")}${steamiColorKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_gauge = function (block) {
@@ -229,7 +243,7 @@ Blockly.Python.display_steami_gauge = function (block) {
     const value = steamiValue(block, "VALUE", "0");
     const min = steamiValue(block, "MIN", "0");
     const max = steamiValue(block, "MAX", "100");
-    return `${screen}.gauge(${value}, ${min}, ${max})` + NEWLINE;
+    return `${screen}.gauge(${value}, ${min}, ${max}${steamiColorKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_bar = function (block) {
@@ -362,7 +376,7 @@ Blockly.Python.display_steami_textPixels = function (block) {
     const text = steamiTextArg(block, "TEXT");
     const x = steamiValue(block, "X", "0");
     const y = steamiValue(block, "Y", "0");
-    return `${screen}.text(${text}, at=(${x}, ${y}))` + NEWLINE;
+    return `${screen}.text(${text}, at=(${x}, ${y})${steamiColorKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_dimension = function (block) {
@@ -387,7 +401,7 @@ Blockly.Python.display_steami_triangle = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "X0", "Y0", "X1", "Y1", "X2", "Y2");
     const fill = block.getFieldValue("FILL");
-    return `${screen}.triangle(${coords}, fill=${fill})` + NEWLINE;
+    return `${screen}.triangle(${coords}${steamiColorKeyword(block)}, fill=${fill})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_arc = function (block) {
@@ -397,4 +411,31 @@ Blockly.Python.display_steami_arc = function (block) {
     const sweep = steamiValue(block, "SWEEP", "90");
     const width = steamiValue(block, "WIDTH", "1");
     return `${screen}.arc(${coords}, ${start}, ${sweep}, width=${screen}.u(${width}))` + NEWLINE;
+};
+
+const STEAMI_TEXT_POSITIONS = new Set(["CENTER", "N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
+
+// A text at a named position: the library centres it or puts it against an edge.
+Blockly.Python.display_steami_textAt = function (block) {
+    const screen = steamiInstance("Screen");
+    const text = steamiTextArg(block, "TEXT");
+    const at = block.getFieldValue("AT");
+    return `${screen}.text(${text}, at='${STEAMI_TEXT_POSITIONS.has(at) ? at : "CENTER"}'${steamiColorKeyword(block)})` + NEWLINE;
+};
+
+// The colour constants of steami_screen, imported as a program imports them.
+const STEAMI_SCREEN_COLORS = new Set(["WHITE", "LIGHT", "GRAY", "DARK", "BLACK", "RED", "GREEN", "BLUE", "YELLOW"]);
+
+Blockly.Python.display_steami_screenColor = function (block) {
+    const field = block.getFieldValue("COLOR");
+    const color = STEAMI_SCREEN_COLORS.has(field) ? field : "WHITE";
+    Blockly.Python.addImport("steami_screen_" + color, "from steami_screen import " + color);
+    return [color, Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.display_steami_screenColorRgb = function (block) {
+    const r = steamiValue(block, "R", "0");
+    const g = steamiValue(block, "G", "0");
+    const b = steamiValue(block, "B", "0");
+    return [`(${r}, ${g}, ${b})`, Blockly.Python.ORDER_ATOMIC];
 };

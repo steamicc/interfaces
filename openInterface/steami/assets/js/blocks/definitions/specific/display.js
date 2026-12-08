@@ -22,6 +22,9 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             "type": "input_value",
             "name": "Y",
             "check": "Number"
+        }, {
+            "type": "input_value",
+            "name": "COLOR"
         }],
         "inputsInline": true,
         "previousStatement": null,
@@ -80,6 +83,9 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             "type": "input_value",
             "name": "YB",
             "check": "Number"
+        }, {
+            "type": "input_value",
+            "name": "COLOR"
         }],
         "previousStatement": null,
         "nextStatement": null,
@@ -148,6 +154,15 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                 "type": "input_value",
                 "name": "RADIUS",
                 "check": "Number"
+            },
+            {
+                "type": "field_checkbox",
+                "name": "FILL",
+                "checked": false
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
             }
         ],
         "inputsInline": true,
@@ -182,6 +197,15 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                 "type": "input_value",
                 "name": "HEIGHT",
                 "check": "Number"
+            },
+            {
+                "type": "field_checkbox",
+                "name": "FILL",
+                "checked": false
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
             }
         ],
         "inputsInline": true,
@@ -235,6 +259,10 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                 "type": "input_value",
                 "name": "UNIT",
                 "check": "String"
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
             }
         ],
         "inputsInline": true,
@@ -264,6 +292,10 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                 "type": "input_value",
                 "name": "MAX",
                 "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
             }
         ],
         "inputsInline": true,
@@ -710,6 +742,10 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                 "type": "input_value",
                 "name": "Y",
                 "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
             }
         ],
         "inputsInline": true,
@@ -830,6 +866,10 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                         "True"
                     ]
                 ]
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
             }
         ],
         "inputsInline": true,
@@ -884,5 +924,91 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         ],
         "previousStatement": null,
         "nextStatement": null
+    },
+
+    // Screen colours (steamicc/interfaces#151): the colour input of the drawings.
+    {
+        "type": "display_steami_textAt",
+        "message0": "%{BKY_DISPLAY_STEAMI_TEXTAT_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEXT"
+            },
+            {
+                "type": "field_dropdown",
+                "name": "AT",
+                "options": [
+                    ["%{BKY_DISPLAY_STEAMI_AT_CENTER}", "CENTER"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_N}", "N"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_NE}", "NE"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_E}", "E"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_SE}", "SE"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_S}", "S"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_SW}", "SW"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_W}", "W"],
+                    ["%{BKY_DISPLAY_STEAMI_AT_NW}", "NW"]
+                ]
+            },
+            {
+                "type": "input_value",
+                "name": "COLOR"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null,
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_TEXTAT_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_screenColor",
+        "message0": "%{BKY_DISPLAY_STEAMI_SCREENCOLOR_TITLE}",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "COLOR",
+                "options": [
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_WHITE}", "WHITE"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_LIGHT}", "LIGHT"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_GRAY}", "GRAY"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_DARK}", "DARK"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_BLACK}", "BLACK"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_RED}", "RED"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_GREEN}", "GREEN"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_BLUE}", "BLUE"],
+                    ["%{BKY_DISPLAY_STEAMI_COLOR_YELLOW}", "YELLOW"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": null,
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_SCREENCOLOR_TOOLTIP}"
+    },
+    {
+        "type": "display_steami_screenColorRgb",
+        "message0": "%{BKY_DISPLAY_STEAMI_SCREENCOLORRGB_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "R",
+                "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "G",
+                "check": "Number"
+            },
+            {
+                "type": "input_value",
+                "name": "B",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": null,
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_SCREENCOLORRGB_TOOLTIP}"
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
