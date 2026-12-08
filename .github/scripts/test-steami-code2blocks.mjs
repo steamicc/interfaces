@@ -2070,6 +2070,28 @@ pwm_p10.duty_u16(0)
     regenMustExclude: ['pyb', 'pulse_width'],
   },
   {
+    // steamicc/interfaces#153: value() draws str(x) and x alike unless x is a
+    // float out of range ('nan' against '--'): the text conversion of a call
+    // stays, as it does for a name.
+    name: 'value-keeps-the-text-conversion-of-a-call',
+    code: `from steami import Microphone, Screen
+s = Screen()
+m = Microphone()
+db = m.read()
+s.value(str(round(db)), unit='dB')
+s.value(str(m.read()), unit='dB')
+s.value(str(db), unit='dB')
+s.value(round(db), unit='dB')
+print(str(round(db)))
+`,
+    expectTypes: ['display_steami_value', 'variables_force_type', 'math_round'],
+    countTypes: {variables_force_type: 3},
+    regenMustInclude: ["steami_screen.value(str(round(db)), unit='dB')\n",
+      "steami_screen.value(str(steami_microphone.read()), unit='dB')\n",
+      "steami_screen.value(str(db), unit='dB')\n", "steami_screen.value(round(db), unit='dB')\n",
+      'print(str(round(db)))\n'],
+  },
+  {
     // The old pyb form wrote timer ticks: it is not the percent block.
     name: 'pwm-pyb-pulse-width-is-not-the-percent-block',
     code: `import pyb

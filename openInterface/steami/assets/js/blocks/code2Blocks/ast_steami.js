@@ -1710,9 +1710,31 @@ wrapPrototype('subtitle', function (type, identifier, values, mutations, stateme
 	return makeBlock('display_steami_subtitle', {}, { TEXT: text });
 });
 
+// value() draws str(x) and x alike, except a float out of range: x shows '--',
+// str(x) shows 'nan' (steamicc/interfaces#153). The shared translation drops
+// the str() of a call (`print(str(f()))`), so the value marks it to keep it.
+function keepTextOfCall(node) {
+	const n = unwrapParens(node);
+	if (unwrapStr(n) !== n && unwrapStr(n)?.type === 'call') n.steamiKeepStr = true;
+	return node;
+}
+
+utils.callInterceptors.push((node) => {
+	if (!node.steamiKeepStr) return null;
+	return {
+		type: 'variables_force_type',
+		fields: { TYPE: 'TEXT' },
+		values: { VALUE: null },
+		mutations: {},
+		statementsNode: { VALUE: unwrapStr(node) },
+		statement: null,
+	};
+});
+
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1, keywords: ['color'] },
-		({ val, unit, color }) => makeBlock('display_steami_value', {}, withColor({ VALUE: val, UNIT: unit || strNode('') }, color)));
+		({ val, unit, color }) => makeBlock('display_steami_value', {},
+			withColor({ VALUE: keepTextOfCall(val), UNIT: unit || strNode('') }, color)));
 });
 
 wrapPrototype('gauge', function (type, identifier, values, mutations, statementsNode) {
