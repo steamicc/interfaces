@@ -802,6 +802,147 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
+# A connector pin of the digital pin blocks ('P0'...) and the modes they write.
+MACHINE_PIN_NAME_RE = re.compile(r"^P\d+$")
+MACHINE_PIN_MODES = (("IN",), ("OUT",), ("IN", "PULL_UP"))
+
+
+def _machine_pin_attr(node: ast.AST) -> str | None:
+    """`X` of `machine.Pin.X`."""
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "Pin"
+        and isinstance(node.value.value, ast.Name)
+        and node.value.value.id == "machine"
+    ):
+        return node.attr
+    return None
+
+
+def _is_block_pin_call(call: ast.Call, pin: str) -> bool:
+    """`Pin('P0', Pin.OUT)` (`pin` names the class), as a pin block declares it."""
+
+    def mode(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == pin:
+            return node.attr
+        return _machine_pin_attr(node) if pin == "machine.Pin" else None
+
+    return (
+        not call.keywords
+        and bool(call.args)
+        and _is_str_const(call.args[0])
+        and bool(MACHINE_PIN_NAME_RE.match(call.args[0].value))
+        and tuple(mode(a) for a in call.args[1:]) in MACHINE_PIN_MODES
+    )
+
+
+def _binds_otherwise(tree: ast.Module, name: str) -> bool:
+    """True when `name` is bound otherwise than by `import name` / `from machine import name`."""
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load):
+            return True
+        if isinstance(n, ast.arg) and n.arg == name:
+            return True
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name:
+            return True
+        if isinstance(n, (ast.Global, ast.Nonlocal)) and name in n.names:
+            return True
+        if isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+            (a.asname or a.name.split(".")[0]) == name
+            and not (a.asname is None and (isinstance(n, ast.Import) or n.module == "machine"))
+            for a in n.names
+        ):
+            return True
+    return False
+
+
+def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
+    """Write `from machine import Pin` pins as the pin blocks write them:
+    `import machine`, `machine.Pin(...)`, and a pin of the connector declared
+    once (`led = Pin('P0', Pin.OUT)`) named after its pin (`p0`), when that
+    name is free. Left alone when the name `Pin` is used otherwise (aliased,
+    rebound). `taken` is updated."""
+    imports = [
+        stmt
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom)
+        and stmt.module == "machine"
+        and not stmt.level
+        and any(a.name == "Pin" and a.asname is None for a in stmt.names)
+    ]
+    if imports:
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "Pin"]
+        if any(
+            not isinstance(n.ctx, ast.Load)
+            or not (
+                (isinstance(parents.get(n), ast.Call) and parents[n].func is n)
+                or isinstance(parents.get(n), ast.Attribute)
+            )
+            for n in uses
+        ) or _binds_otherwise(tree, "Pin") or _binds_otherwise(tree, "machine"):
+            return
+        # Only a program whose pins all have a block: another pin stays as written.
+        if not all(_is_block_pin_call(parents[n], "Pin") for n in uses if isinstance(parents[n], ast.Call)):
+            return
+        for n in uses:
+            parent = parents[n]
+            replacement = ast.Attribute(value=ast.Name(id="machine", ctx=ast.Load()), attr="Pin", ctx=ast.Load())
+            if isinstance(parent, ast.Call):
+                parent.func = replacement
+            else:
+                parent.value = replacement
+        has_import = any(
+            isinstance(stmt, ast.Import) and any(a.name == "machine" and a.asname is None for a in stmt.names)
+            for stmt in tree.body
+        )
+        body: list[ast.stmt] = []
+        for stmt in tree.body:
+            if stmt in imports:
+                rest = [a for a in stmt.names if not (a.name == "Pin" and a.asname is None)]
+                if not has_import:
+                    body.append(ast.Import(names=[ast.alias(name="machine")]))
+                    has_import = True
+                if rest:
+                    body.append(ast.ImportFrom(module="machine", names=rest, level=0))
+                continue
+            body.append(stmt)
+        tree.body = body
+        taken.add("machine")
+    # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
+    shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            shadowing.update(n.names)
+    stores: dict[str, int] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            stores[n.id] = stores.get(n.id, 0) + 1
+    declarations: dict[str, list[str]] = {}
+    for stmt in tree.body:
+        if not (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and stmt.value.func.attr == "Pin"
+            and isinstance(stmt.value.func.value, ast.Name)
+            and stmt.value.func.value.id == "machine"
+            and _is_block_pin_call(stmt.value, "machine.Pin")
+        ):
+            continue
+        declarations.setdefault(stmt.value.args[0].value.lower(), []).append(stmt.targets[0].id)
+    for new, olds in declarations.items():
+        old = olds[0]
+        if len(olds) != 1 or old == new or new in taken or old in shadowing or stores.get(old) != 1:
+            continue
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
 IMMUTABLE_RESULT_BUILTINS = {"int", "float", "str", "bool", "round", "abs", "len", "ord", "chr"}
 
 
@@ -1071,6 +1212,27 @@ def _is_steami_block_object(stmt: ast.stmt) -> bool:
     )
 
 
+def _is_block_pin_declaration(stmt: ast.stmt) -> bool:
+    """`p0 = machine.Pin('P0', machine.Pin.OUT)`, the declaration a pin block writes."""
+    return (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and stmt.value.func.attr == "Pin"
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id == "machine"
+        and _is_block_pin_call(stmt.value, "machine.Pin")
+        and stmt.targets[0].id == stmt.value.args[0].value.lower()
+    )
+
+
+def _is_block_init(stmt: ast.stmt) -> bool:
+    """A statement the blocks write in their initializations: a STeaMi object or a pin."""
+    return _is_steami_block_object(stmt) or _is_block_pin_declaration(stmt)
+
+
 def _is_constant_value(node: ast.AST) -> bool:
     if isinstance(node, ast.UnaryOp):
         return _is_constant_value(node.operand)
@@ -1094,8 +1256,9 @@ def _is_definition_or_constant(stmt: ast.stmt) -> bool:
 
 
 def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str]) -> list[ast.stmt]:
-    """Move the top-level objects of the blocks right after the imports, as the blocks
-    write them: the screen first (with its begin()), then in the order of first use."""
+    """Move the top-level objects of the blocks (STeaMi objects, connector pins) right
+    after the imports, as the blocks write them: the screen first (with its begin()),
+    then in the order of first use."""
     start = 0
     while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
         start += 1
@@ -1114,7 +1277,7 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_va
         if blocked:
             rest.append(stmt)
             continue
-        if _is_steami_block_object(stmt) and assigned[stmt.targets[0].id] == 1:
+        if _is_block_init(stmt) and assigned[stmt.targets[0].id] == 1:
             objects.append(stmt)
             continue
         if (
@@ -1171,7 +1334,7 @@ def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.
     start = 0
     while start < len(body) and (
         isinstance(body[start], (ast.Import, ast.ImportFrom))
-        or _is_steami_block_object(body[start])
+        or _is_block_init(body[start])
         or (_is_begin_statement(body[start], screen_vars) and any(_is_steami_block_object(o) for o in body[:start]))
     ):
         start += 1
@@ -1275,6 +1438,7 @@ class SteamiNormalizer(ast.NodeTransformer):
 
         _qualify_tick_imports(tree)
         _canonicalize_steami_names(tree, self._all_names)
+        _canonicalize_machine_pins(tree, self._all_names)
 
         # First pass: collect STeaMi instance variables and small constant tuple tables.
         for stmt in tree.body:
@@ -2301,6 +2465,17 @@ class SteamiNormalizer(ast.NodeTransformer):
             if rewritten is not None:
                 return rewritten
 
+        # `print(a if c else b)`: the print block writes str() around a value that
+        # is not a text block, as print() itself does.
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "print"
+            and len(node.args) == 1
+            and not node.keywords
+            and isinstance(node.args[0], ast.IfExp)
+        ):
+            node.args = [_call("str", node.args[0])]
+            return node
         # Multi-argument `print(a, b, c)` -> `print(str(a) + " " + str(b) + " " + str(c))`
         if (
             isinstance(node.func, ast.Name)

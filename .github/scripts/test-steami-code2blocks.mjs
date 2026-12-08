@@ -1281,6 +1281,19 @@ leds.on(Led.GREEN)
       'allumer(Led.BLUE)\n', 'c = Led.RED\n', 'steami_led.on(c)\n', 'steami_led.on(Led.GREEN)\n', 'from steami import Led\n'],
   },
   {
+    // steamicc/interfaces#134: a connector pin read with its pull-up resistor.
+    name: 'digital-pin-read-with-pull-up',
+    code: `import machine
+p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)
+p2 = machine.Pin('P2', machine.Pin.IN)
+niveau = p1.value()
+autre = p2.value()
+`,
+    expectTypes: ['io_steami_readDigitalPinPullUp', 'io_readDigitalPin'],
+    regenMustInclude: ["p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\n", 'niveau = p1.value()\n',
+      "p2 = machine.Pin('P2', machine.Pin.IN)\n", 'autre = p2.value()\n'],
+  },
+  {
     name: 'subtitle-multiline-keeps-apostrophe',
     code: `from steami import Screen
 s = Screen()

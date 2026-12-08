@@ -695,6 +695,22 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Boolean"
     },
     {
+        "type": "io_steami_readDigitalPinPullUp",
+        "message0": "%{BKY_IO_STEAMI_READDIGITALPINPULLUP_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_READDIGITALPINPULLUP_TOOLTIP}",
+        "args0": [{
+            "type": "field_grid_dropdown",
+            "name": "PIN",
+            "options": Blockly.Constants.Pins.digital[Blockly.Constants.getSelectedBoard()]
+        }],
+        "extensions": [
+            "block_init_helpurl",
+            "block_init_color",
+            "pins_management_global"
+        ],
+        "output": "Boolean"
+    },
+    {
         "type": "io_steami_boardBegin",
         "message0": "%{BKY_IO_STEAMI_BOARDBEGIN_TITLE}",
         "tooltip": "%{BKY_IO_STEAMI_BOARDBEGIN_TOOLTIP}",

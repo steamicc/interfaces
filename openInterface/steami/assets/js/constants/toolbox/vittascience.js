@@ -505,6 +505,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'io_digital_signal',
                         'io_readDigitalPin',
+                        'io_steami_readDigitalPinPullUp',
                         'io_writeDigitalPin',
                         'io_readAnalogPin',
                         'io_writePwm',

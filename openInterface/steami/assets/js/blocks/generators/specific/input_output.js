@@ -113,6 +113,17 @@ Blockly.Python.io_steami_handleBeginStatus = function (block) {
     return steamiReading(STEAMI_HANDLE_CLASSES.has(cls) ? cls : "Temperature", "begin()");
 };
 
+// The pin declared as the digital read block declares it, with its pull-up
+// resistor: one declaration per pin (same init key as the digital read block).
+Blockly.Python.io_steami_readDigitalPinPullUp = function (block) {
+    const pins = Blockly.Constants.Pins.digital[Blockly.Constants.getSelectedBoard()];
+    const pin = block.getFieldValue("PIN") || pins[0][1];
+    const pinName = (pins.find((p) => p[1] == pin) || pins[0])[0].toLowerCase();
+    Blockly.Python.addImport("machine", IMPORT_MACHINE);
+    Blockly.Python.addInit(pin + "_IN", `${pinName} = machine.Pin(${pin}, machine.Pin.IN, machine.Pin.PULL_UP)`);
+    return [pinName + ".value()", Blockly.Python.ORDER_ATOMIC];
+};
+
 Blockly.Python.io_steami_boardBegin = function () {
     steamiImport("Steami");
     return "Steami.begin()" + NEWLINE;

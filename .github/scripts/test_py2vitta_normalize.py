@@ -891,6 +891,43 @@ class ScreenCallTests(unittest.TestCase):
         self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
 
 
+class MachinePinTests(unittest.TestCase):
+    """`from machine import Pin` written as the pin blocks write it (steamicc/interfaces#134)."""
+
+    def test_output_pin_is_named_after_its_pin(self):
+        out = normalize("from machine import Pin\nled = Pin('P0', Pin.OUT)\nled.on()\nled.off()\n")
+        self.assertEqual(out, "import machine\np0 = machine.Pin('P0', machine.Pin.OUT)\np0.on()\np0.off()\n")
+
+    def test_input_pin_with_pull_up(self):
+        out = normalize("from machine import Pin\ncontact = Pin('P1', Pin.IN, Pin.PULL_UP)\nprint(contact.value())\n")
+        self.assertIn("p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\nprint(p1.value())", out)
+
+    def test_other_names_of_machine_stay_imported(self):
+        out = normalize("from machine import PWM, Pin\nled = Pin('P0', Pin.OUT)\npwm = PWM(led)\n")
+        self.assertIn("from machine import PWM\n", out)
+        self.assertIn("import machine\n", out)
+        self.assertIn("pwm = PWM(p0)", out)
+
+    def test_taken_name_or_shared_pin_keeps_the_variable(self):
+        out = normalize("from machine import Pin\np0 = 3\nled = Pin('P0', Pin.OUT)\nled.on()\n")
+        self.assertIn("led = machine.Pin('P0', machine.Pin.OUT)", out)
+        out = normalize("from machine import Pin\na = Pin('P0', Pin.OUT)\nb = Pin('P0', Pin.IN)\n")
+        self.assertIn("a = machine.Pin('P0', machine.Pin.OUT)", out)
+        self.assertIn("b = machine.Pin('P0', machine.Pin.IN)", out)
+
+    def test_pin_name_used_otherwise_is_left_alone(self):
+        src = "from machine import Pin\nP = Pin\nled = P('P0', Pin.OUT)\n"
+        self.assertEqual(normalize(src), src)
+
+    def test_pins_are_declared_in_the_order_of_first_use(self):
+        src = "from machine import Pin\nled = Pin('P0', Pin.OUT)\ncontact = Pin('P1', Pin.IN)\nprint(contact.value())\nled.on()\n"
+        self.assertIn("p1 = machine.Pin('P1', machine.Pin.IN)\np0 = machine.Pin('P0', machine.Pin.OUT)\n", normalize(src))
+
+    def test_conditional_print_is_a_text(self):
+        # The print block writes str() around a value that is not a text block.
+        self.assertIn("print(str('a' if x == 0 else 'b'))", normalize("x = 1\nprint('a' if x == 0 else 'b')\n"))
+
+
 class DroppedArgumentTests(unittest.TestCase):
     """No block writes a screen colour: py2vitta says so instead of drawing in white
     without a word (steamicc/interfaces#134)."""
