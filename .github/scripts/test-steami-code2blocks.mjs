@@ -1242,6 +1242,25 @@ s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
     regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
   },
   {
+    // steamicc/interfaces#134: the value block writes its unit, '' for none, and the
+    // blocks write the functions right after the objects (py2vitta's order).
+    name: 'value-without-unit-and-function-after-the-objects',
+    code: `from steami import Microphone, Screen
+s = Screen()
+s.begin()
+m = Microphone()
+N = 3
+
+def dessiner(niveau):
+    s.value(niveau, unit='')
+    s.show()
+dessiner(m.read())
+`,
+    expectTypes: ['display_steami_value', 'procedures_defnoreturn'],
+    regenMustInclude: ["steami_screen.value(niveau, unit='')"],
+    regenMustMatch: ['steami_microphone = Microphone\\(\\)\\n+def dessiner\\(niveau\\):[\\s\\S]*\\nN = 3\\n'],
+  },
+  {
     name: 'subtitle-multiline-keeps-apostrophe',
     code: `from steami import Screen
 s = Screen()

@@ -1033,6 +1033,12 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
                 keywords=[],
             )
             node.args = [ast.Starred(value=split, ctx=ast.Load())]
+    elif method == "value" and 1 <= len(node.args) <= 2 and set(keywords) <= {"unit"} and len(node.args) + len(keywords) <= 2:
+        # The value block always writes its unit, '' for none: the screen draws
+        # no unit for '' as for None, the default.
+        unit = node.args[1] if len(node.args) == 2 else keywords.get("unit", ast.Constant(value=""))
+        node.args = node.args[:1]
+        node.keywords = [ast.keyword(arg="unit", value=unit)]
     elif method == "menu" and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"items", "selected"}:
         if len(node.args) == 2:
             keywords["selected"] = node.args.pop()
@@ -1124,9 +1130,10 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_va
         ):
             screen_begin[stmt.value.func.value.id] = stmt
             continue
-        # A sensor's begin() stays where it is, but creating an object touches no
-        # hardware: the objects after it still go up, as the blocks write them.
-        blocked = not (_is_definition_or_constant(stmt) or _is_begin_statement(stmt, steami_vars))
+        # A call of an object's method (a sensor's begin(), `led.off(Led.BLUE)`)
+        # stays where it is, but creating an object touches no hardware: the
+        # objects after it still go up, as the blocks write them.
+        blocked = not (_is_definition_or_constant(stmt) or _is_object_method_call(stmt, steami_vars))
         rest.append(stmt)
     if not objects:
         return body
@@ -1142,6 +1149,56 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_va
         if obj.targets[0].id in screen_begin:
             hoisted.append(screen_begin[obj.targets[0].id])
     return body[:start] + hoisted + rest
+
+
+def _is_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.method(...)` alone, for a name of `names`."""
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id in names
+    )
+
+
+def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
+    """Move the functions right after the imports and the objects, where the blocks
+    write them. Defining a function does nothing else, so a function moves unless
+    its name is bound elsewhere, it has a decorator, or a default value is not a
+    constant (it would be computed before the names it reads). The screen's
+    begin() is part of its object; a sensor's begin() is a statement after them."""
+    start = 0
+    while start < len(body) and (
+        isinstance(body[start], (ast.Import, ast.ImportFrom))
+        or _is_steami_block_object(body[start])
+        or (_is_begin_statement(body[start], screen_vars) and any(_is_steami_block_object(o) for o in body[:start]))
+    ):
+        start += 1
+    bound: dict[str, int] = {}
+    for stmt in body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                bound[node.id] = bound.get(node.id, 0) + 1
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                bound[node.name] = bound.get(node.name, 0) + 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    name = (alias.asname or alias.name).split(".")[0]
+                    bound[name] = bound.get(name, 0) + 1
+
+    def movable(stmt: ast.stmt) -> bool:
+        return (
+            isinstance(stmt, ast.FunctionDef)
+            and not stmt.decorator_list
+            and bound[stmt.name] == 1
+            and all(_is_constant_value(d) for d in stmt.args.defaults + [d for d in stmt.args.kw_defaults if d])
+        )
+
+    functions = [stmt for stmt in body[start:] if movable(stmt)]
+    if not functions:
+        return body
+    return body[:start] + functions + [stmt for stmt in body[start:] if not movable(stmt)]
 
 
 class _SubstituteNames(ast.NodeTransformer):
@@ -1360,7 +1417,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars - self.screen_vars)
+        tree.body = _hoist_definitions(_hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars), self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
         _rename_reserved_discard(tree)

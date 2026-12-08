@@ -729,7 +729,10 @@ class SteamiInitTests(unittest.TestCase):
     def test_objects_move_above_constants_and_functions(self):
         src = "from steami import Screen\nN = 2 * 3\n\ndef f():\n    return N\ns = Screen()\ns.begin()\ns.clear()\nprint(f())\n"
         lines = normalize(src).splitlines()
-        self.assertEqual(lines[1:4], ["steami_screen = Screen()", "steami_screen.begin()", "N = 2 * 3"])
+        # The blocks write the functions right after the objects (steamicc/interfaces#134).
+        self.assertEqual(
+            lines[1:7], ["steami_screen = Screen()", "steami_screen.begin()", "", "def f():", "    return N", "N = 2 * 3"]
+        )
 
     def test_begin_in_a_loop_or_a_function_is_kept(self):
         src = "from steami import Distance\nd = Distance()\n\ndef f():\n    d.begin()\nwhile True:\n    d.begin()\n    f()\n"
@@ -783,6 +786,41 @@ class SteamiInitTests(unittest.TestCase):
         # `ok = g.begin()` is False on a board without the sensor: not True.
         out = normalize("from steami import Gesture\ng = Gesture()\nok = g.begin()\nprint(ok)\n")
         self.assertIn("ok = steami_gesture.begin()", out)
+
+    def test_objects_go_above_the_method_calls_of_the_objects(self):
+        # steamicc/interfaces#134: creating an object touches no hardware.
+        src = (
+            "from steami import Led, Microphone, Screen\ns = Screen()\ns.begin()\nl = Led()\n"
+            "l.off(Led.BLUE)\nm = Microphone()\nm.set_window(10)\nprint(m.read())\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertEqual(
+            lines[3:8],
+            ["steami_screen = Screen()", "steami_screen.begin()", "steami_led = Led()",
+             "steami_microphone = Microphone()", "steami_led.off(Led.BLUE)"],
+        )
+
+    def test_functions_follow_the_objects_as_the_blocks_write_them(self):
+        src = (
+            "from steami import Screen\nN = 3\ns = Screen()\ns.begin()\nprint(N)\n"
+            "def f(a, b=2, c=None):\n    return N + a\nprint(f(1))\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertEqual(lines[1:4], ["steami_screen = Screen()", "steami_screen.begin()", ""])
+        self.assertEqual(lines[4], "def f(a, b=2, c=None):")
+        self.assertIn("N = 3\nprint(N)\nprint(f(1))", normalize(src))
+
+    def test_function_whose_default_is_a_variable_stays_in_place(self):
+        src = "X = 1\nprint(X)\ndef f(a=X):\n    return a\nprint(f())\n"
+        self.assertEqual(normalize(src), src.replace("\ndef", "\n\ndef"))
+
+    def test_function_defined_twice_stays_in_place(self):
+        src = "def f():\n    return 1\nprint(f())\n\ndef f():\n    return 2\nprint(f())\n"
+        self.assertEqual(normalize(src), src)
+
+    def test_decorated_function_stays_in_place(self):
+        src = "import micropython\nprint(1)\n\n@micropython.native\ndef f():\n    return 1\n"
+        self.assertEqual(normalize(src), src)
 
     def test_object_on_a_computed_argument_stays_in_place(self):
         out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
@@ -839,6 +877,13 @@ class ScreenCallTests(unittest.TestCase):
             ).splitlines()[-1].replace("steami_screen.", "")
             self.assertEqual(run(src + "subtitle(" + out.split("(", 1)[1] + "\nprint(lines)\n"),
                              run(src + call + "\nprint(lines)\n"), call)
+
+    def test_value_unit_is_a_keyword_as_the_block_writes_it(self):
+        # The screen draws no unit for None as for '' (steamicc/interfaces#134).
+        self.assertEqual(self.screen("s.value('ON')"), "steami_screen.value('ON', unit='')")
+        self.assertEqual(self.screen("s.value(h, 'C')"), "steami_screen.value(h, unit='C')")
+        self.assertEqual(self.screen("s.value(h, unit='C')"), "steami_screen.value(h, unit='C')")
+        self.assertEqual(self.screen("s.value(h, label='T')"), "steami_screen.value(h, label='T')")
 
     def test_menu_selection_is_a_keyword(self):
         self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")
