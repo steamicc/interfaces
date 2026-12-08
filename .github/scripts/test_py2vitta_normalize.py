@@ -37,9 +37,9 @@ class TimeImportTests(unittest.TestCase):
         self.assertIn("import utime", out)
         self.assertIn("utime.sleep(1)", out)
 
-    def test_ticks_keep_time_import(self):
-        # time.ticks_ms/ticks_diff are not rewritten to utime: dropping
-        # `import time` would leave the converted project with a NameError.
+    def test_ticks_use_utime_like_the_blocks(self):
+        # steamicc/interfaces#130: the timing blocks write utime.ticks_*; on
+        # MicroPython time and utime are the same module.
         src = (
             "import time\n"
             "t0 = time.ticks_ms()\n"
@@ -47,10 +47,17 @@ class TimeImportTests(unittest.TestCase):
             "print(time.ticks_diff(time.ticks_ms(), t0))\n"
         )
         out = normalize(src)
-        self.assertIn("import time", out)
+        self.assertNotIn("import time", out)
         self.assertIn("import utime", out)
-        self.assertIn("time.ticks_ms()", out)
+        self.assertIn("utime.ticks_diff(utime.ticks_ms(), t0)", out)
         self.assertIn("utime.sleep(1)", out)
+
+    def test_other_time_functions_keep_time_import(self):
+        # Without a utime equivalent written by the blocks (time.time()):
+        # dropping `import time` would leave the project with a NameError.
+        out = normalize("import time\nprint(time.time())\ntime.sleep(1)\n")
+        self.assertIn("import time", out)
+        self.assertIn("time.time()", out)
 
     def test_from_time_import_sleep(self):
         out = normalize("from time import sleep\nsleep(1)\n")

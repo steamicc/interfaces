@@ -1970,6 +1970,16 @@ class SteamiNormalizer(ast.NodeTransformer):
             self.uses_utime = True
             node.func.value = ast.Name(id="utime", ctx=ast.Load())
             return node
+        # `time.ticks_ms()` -> `utime.ticks_ms()`, as the timing blocks write it.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "time"
+            and node.func.attr in ("ticks_ms", "ticks_us", "ticks_diff", "ticks_add")
+        ):
+            self.uses_utime = True
+            node.func.value = ast.Name(id="utime", ctx=ast.Load())
+            return self.generic_visit(node)
 
         # `"...".format(...)` -> concatenation + round()
         if (
