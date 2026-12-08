@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Screen
 import utime
 
@@ -24,8 +23,8 @@ elements = ['Accueil', 'Mesures', 'Graphe', 'Boussole', 'Montre', 'Réglages', '
 choix = 0
 
 while True:
-  steami_screen.clear()
-  steami_screen.menu(elements, int(choix + 1) - 1)
-  steami_screen.show()
-  choix = (choix + 1) % len(elements)
-  utime.sleep_ms(800)
+    steami_screen.clear()
+    steami_screen.menu(elements, int(choix + 1) - 1)
+    steami_screen.show()
+    choix = (choix + 1) % len(elements)
+    utime.sleep_ms(800)

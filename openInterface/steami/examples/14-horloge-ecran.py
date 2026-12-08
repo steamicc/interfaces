@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 import math
 import utime
 from steami import Screen
@@ -26,8 +25,8 @@ steami_screen.begin()
 DEPART = 14 * 3600 + 30 * 60
 
 while True:
-  s = DEPART + math.floor(utime.ticks_diff(utime.ticks_ms(), t0) / 1000)
-  steami_screen.clear()
-  steami_screen.watch(math.floor(s / 3600) % 24, math.floor(s / 60) % 60, s % 60)
-  steami_screen.show()
-  utime.sleep_ms(500)
+    s = DEPART + math.floor(utime.ticks_diff(utime.ticks_ms(), t0) / 1000)
+    steami_screen.clear()
+    steami_screen.watch(math.floor(s / 3600) % 24, math.floor(s / 60) % 60, s % 60)
+    steami_screen.show()
+    utime.sleep_ms(500)

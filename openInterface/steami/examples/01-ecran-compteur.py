@@ -14,7 +14,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Screen
 import utime
 
@@ -24,10 +23,10 @@ steami_screen.begin()
 counter = 0
 
 while True:
-  steami_screen.clear()
-  steami_screen.title('HELLO')
-  steami_screen.subtitle(*str('screen\nHello world').split("\n"))
-  steami_screen.value(counter, unit='')
-  steami_screen.show()
-  counter = counter + 1
-  utime.sleep_ms(1000)
+    steami_screen.clear()
+    steami_screen.title('HELLO')
+    steami_screen.subtitle(*str('screen\nHello world').split("\n"))
+    steami_screen.value(counter, unit='')
+    steami_screen.show()
+    counter = counter + 1
+    utime.sleep_ms(1000)
