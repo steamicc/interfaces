@@ -252,6 +252,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'io_steami_buttonWasReleased',
                 'io_steami_buttonPressCount',
                 'io_steami_hasFunction',
+                'io_steami_handleBegin',
+                'io_steami_handleBeginStatus',
                 'io_steami_waitForButton',
                 'io_steami_release',
                 'io_steami_padInput',
