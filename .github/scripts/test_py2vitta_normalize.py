@@ -480,6 +480,35 @@ class CanonicalNamesTests(unittest.TestCase):
         self.assertEqual(out.count("import utime"), 1)
 
 
+class CanonicalNamesGuardTests(unittest.TestCase):
+    def test_global_declaration_blocks_rename(self):
+        out = normalize("from steami import Screen\necran = Screen()\ndef f():\n    global ecran\n    ecran = 3\nf()\necran.clear()\n")
+        self.assertIn("ecran = Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_nonlocal_declaration_blocks_rename(self):
+        out = normalize("from steami import Led\nled = Led()\ndef f():\n    def g():\n        nonlocal led\n    led = 1\nf()\nled.on()\n")
+        self.assertNotIn("steami_led", out)
+
+    def test_parameter_with_same_name_blocks_rename(self):
+        out = normalize("from steami import Screen\necran = Screen()\ndef f(ecran):\n    return ecran\nf(1)\necran.clear()\n")
+        self.assertIn("ecran = Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_module_attribute_constructor_two_instances(self):
+        out = normalize("import steami\na = steami.Screen()\nb = steami.Screen()\na.clear()\nb.clear()\n")
+        self.assertIn("a = steami.Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_module_attribute_constructor_single_instance(self):
+        out = normalize("import steami\na = steami.Screen()\na.clear()\n")
+        self.assertIn("steami_screen = steami.Screen()", out)
+
+    def test_import_after_side_effect_stays_in_place(self):
+        out = normalize("import sys\nsys.path.append('x')\nimport foo\nprint(foo)\n")
+        self.assertEqual(out.splitlines()[:3], ["import sys", "sys.path.append('x')", "import foo"])
+
+
 class ImportOrderTests(unittest.TestCase):
     def test_imports_follow_first_use(self):
         out = normalize("import time\nfrom steami import Temperature\nt = Temperature()\nwhile True:\n    print(t.read())\n    time.sleep(1)\n")

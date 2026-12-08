@@ -715,7 +715,11 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
                 continue
             if cls in STEAMI_CLASSES:
                 ctor_count[cls] = ctor_count.get(cls, 0) + 1
+    # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
     shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            shadowing.update(n.names)
     for stmt in tree.body:
         if not (
             isinstance(stmt, ast.Assign)
@@ -753,7 +757,8 @@ def _first_use_order(stmts: list[ast.stmt]) -> dict[str, int]:
 
 
 def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
-    """Move top-level imports to the top, without duplicates.
+    """Move top-level imports to the top, without duplicates,
+    unless a statement with side effects precedes them (they stay in place then).
 
     The blocks emit imports in the order their first use is generated, so the
     imports are ordered by first use in the code (unused ones keep their order, last).
@@ -761,13 +766,20 @@ def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
     imports: list[ast.stmt] = []
     seen: set[str] = set()
     rest: list[ast.stmt] = []
+    blocked = False  # a statement with side effects (sys.path.append...) precedes
     for stmt in body:
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             key = ast.dump(stmt)
-            if key not in seen:
-                seen.add(key)
+            if key in seen:
+                continue
+            seen.add(key)
+            if blocked:
+                rest.append(stmt)
+            else:
                 imports.append(stmt)
         else:
+            if _has_side_effects(stmt):
+                blocked = True
             rest.append(stmt)
     used = _first_use_order(rest)
 
