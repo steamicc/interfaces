@@ -590,6 +590,29 @@ class SampleGapTests(unittest.TestCase):
             self.assertIn(line + "\n", out)
         self.assertEqual(run(out), run(src))
 
+    def test_augmented_assignment_of_a_parameter_is_kept(self):
+        # The caller's list is extended in place: `liste = liste + autre` would not.
+        src = "def ajoute(liste, autre):\n    liste += autre\nL = [1]\najoute(L, [2])\nprint(L)\n"
+        out = normalize(src)
+        self.assertIn("liste += autre", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_bytearray_is_kept(self):
+        src = "buf = bytearray(2)\nB = buf\nbuf += b'x'\nprint(B)\n"
+        out = normalize(src)
+        self.assertIn("buf += b'x'", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_set_is_kept(self):
+        src = "s = {1, 2}\nt = s\ns -= {1}\ns |= {3}\nprint(sorted(t))\n"
+        out = normalize(src)
+        self.assertIn("s -= {1}", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_an_unknown_value_is_kept(self):
+        out = normalize("x = foo()\nx += 1\n")
+        self.assertIn("x += 1", out)
+
     def test_augmented_assignment_of_a_list_variable_is_kept(self):
         # A list grows in place: other names bound to it see the change.
         out = normalize("L = [1]\nM = L\nL += M\nprint(M)\n")
@@ -617,6 +640,11 @@ class SampleGapTests(unittest.TestCase):
         self.assertIn("_2 = steami_buttons.get_presses('A')", out)
         self.assertIn("_2 = 3", out)
         self.assertNotIn("_ =", out)
+
+    def test_discard_name_is_kept_when_it_names_a_function(self):
+        out = normalize("def _():\n    return 1\n_ = _()\nprint(_)\n")
+        self.assertIn("def _():", out)
+        self.assertNotIn("_2", out)
 
     def test_global_with_several_names_is_split(self):
         # The global block holds one name.
@@ -663,6 +691,32 @@ class SteamiInitTests(unittest.TestCase):
             ["steami_screen = Screen()", "steami_screen.begin()", "steami_color = Color()", "steami_light = Light()", "PAUSE = 10"],
         )
 
+    def test_objects_are_not_moved_above_a_board_call(self):
+        # The screen depends on the release probed by Steami.begin().
+        src = "from steami import Screen, Steami\nSteami.begin('V1b')\ns = Screen()\ns.begin()\ns.clear()\n"
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("Steami.begin('V1b')"), lines.index("steami_screen = Screen()"))
+
+    def test_objects_are_not_moved_above_a_statement_with_effects(self):
+        src = "import gc\nfrom steami import Screen\ngc.collect()\ns = Screen()\ns.begin()\ns.clear()\n"
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("gc.collect()"), lines.index("steami_screen = Screen()"))
+
+    def test_objects_move_above_constants_and_functions(self):
+        src = "from steami import Screen\nN = 2 * 3\n\ndef f():\n    return N\ns = Screen()\ns.begin()\ns.clear()\nprint(f())\n"
+        lines = normalize(src).splitlines()
+        self.assertEqual(lines[1:4], ["steami_screen = Screen()", "steami_screen.begin()", "N = 2 * 3"])
+
+    def test_begin_in_a_loop_or_a_function_is_kept(self):
+        src = "from steami import Distance\nd = Distance()\n\ndef f():\n    d.begin()\nwhile True:\n    d.begin()\n    f()\n"
+        out = normalize(src)
+        self.assertEqual(out.count("steami_distance.begin()"), 2)
+
+    def test_begin_statement_is_dropped_with_keep_diagnostics(self):
+        # A bare begin() is the start of the sensor, not a diagnostic.
+        out = SteamiNormalizer(keep_diagnostics=True).normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
+        self.assertNotIn("begin()", out)
+
     def test_object_on_a_computed_argument_stays_in_place(self):
         out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
         self.assertEqual(out.splitlines()[1:3], ["p = 24", "pad = Pad(p)"])
@@ -693,7 +747,8 @@ class ScreenCallTests(unittest.TestCase):
 
     def test_dynamic_subtitle_is_split_into_lines(self):
         self.assertEqual(self.screen("s.subtitle(str(h))"), "steami_screen.subtitle(*str(str(h)).split('\\n'))")
-        self.assertEqual(self.screen("s.subtitle('a\\nb')"), "steami_screen.subtitle(*str('a\\nb').split('\\n'))")
+        # A text drawn on one line (with its line break) stays one line.
+        self.assertEqual(self.screen("s.subtitle('a\\nb')"), "steami_screen.subtitle('a\\nb')")
         self.assertEqual(self.screen("s.subtitle('ab')"), "steami_screen.subtitle('ab')")
         self.assertEqual(self.screen("s.subtitle('a', str(h))"), "steami_screen.subtitle('a', str(h))")
 

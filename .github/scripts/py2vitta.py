@@ -767,6 +767,64 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
+IMMUTABLE_RESULT_BUILTINS = {"int", "float", "str", "bool", "round", "abs", "len", "ord", "chr"}
+
+
+def _is_immutable_value(node: ast.AST, unbound_builtins: set[str]) -> bool:
+    """An expression whose value is a number, a text, bytes, a boolean or None."""
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return _is_immutable_value(node.operand, unbound_builtins)
+    if isinstance(node, ast.BinOp):
+        return _is_immutable_value(node.left, unbound_builtins) and _is_immutable_value(node.right, unbound_builtins)
+    if isinstance(node, ast.BoolOp):
+        return all(_is_immutable_value(v, unbound_builtins) for v in node.values)
+    if isinstance(node, (ast.Compare, ast.JoinedStr)):
+        return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        return node.func.id in unbound_builtins
+    return False
+
+
+def _collect_immutable_vars(tree: ast.Module) -> set[str]:
+    """Names that only ever hold a number, a text, a boolean or None: every plain
+    assignment to them has such a value, they are never a parameter, and they are
+    bound in no other way (loop, with, import, unpacking...)."""
+    bound_other = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    plain: dict[str, bool] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound_other.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound_other.update((a.asname or a.name).split(".")[0] for a in node.names)
+    unbound_builtins = IMMUTABLE_RESULT_BUILTINS - bound_other - {
+        n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    plain[target.id] = plain.get(target.id, True) and _is_immutable_value(node.value, unbound_builtins)
+                else:
+                    bound_other.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            ok = node.value is not None and _is_immutable_value(node.value, unbound_builtins)
+            plain[node.target.id] = plain.get(node.target.id, True) and ok
+    # A number or a text stays one under an augmented assignment (or it fails):
+    # those are not checked. Loops, with, walrus, except and del bind in other ways.
+    for node in ast.walk(tree):
+        for field in ("target", "optional_vars"):
+            sub = getattr(node, field, None)
+            if sub is not None and not isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+                bound_other.update(n.id for n in ast.walk(sub) if isinstance(n, ast.Name))
+        if isinstance(node, ast.ExceptHandler) and node.name:
+            bound_other.add(node.name)
+        if isinstance(node, ast.Delete):
+            bound_other.update(n.id for n in ast.walk(node) if isinstance(n, ast.Name))
+    return {name for name, ok in plain.items() if ok and name not in bound_other}
+
+
 def _distinct_name(base: str, taken: set[str]) -> str:
     """The name Blockly's getDistinctName gives: base, base2, base3... (taken is updated)."""
     name, suffix = base, 2
@@ -779,7 +837,12 @@ def _distinct_name(base: str, taken: set[str]) -> str:
 
 def _rename_reserved_discard(tree: ast.Module) -> None:
     """`_` is a reserved name of the blocks, which write the variable `_2`."""
-    if any(isinstance(n, ast.arg) and n.arg == "_" for n in ast.walk(tree)):
+    if any(
+        (isinstance(n, ast.arg) and n.arg == "_")
+        or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "_")
+        or (isinstance(n, ast.alias) and (n.asname or n.name) == "_")
+        for n in ast.walk(tree)
+    ):
         return
     names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "_"]
     if names:
@@ -907,7 +970,9 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
         node.args, node.keywords = args, []
     elif method == "subtitle" and len(node.args) == 1 and not node.keywords:
         text = node.args[0]
-        if not (_is_str_const(text) and "\n" not in text.value):
+        # A text literal keeps its drawing on one line; a computed text is split
+        # into lines, as the subtitle block draws it.
+        if not _is_str_const(text):
             split = ast.Call(
                 func=ast.Attribute(value=_call("str", text), attr="split", ctx=ast.Load()),
                 args=[ast.Constant(value="\n")],
@@ -946,6 +1011,28 @@ def _is_steami_block_object(stmt: ast.stmt) -> bool:
     )
 
 
+def _is_constant_value(node: ast.AST) -> bool:
+    if isinstance(node, ast.UnaryOp):
+        return _is_constant_value(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _is_constant_value(node.left) and _is_constant_value(node.right)
+    return _is_const_expr(node)
+
+
+def _is_definition_or_constant(stmt: ast.stmt) -> bool:
+    """A function or class definition, or a name given a constant value, that does
+    not mention the board (Steami)."""
+    if any(isinstance(n, ast.Name) and n.id == "Steami" for n in ast.walk(stmt)):
+        return False
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return not stmt.decorator_list
+    return (
+        isinstance(stmt, ast.Assign)
+        and all(isinstance(target, ast.Name) for target in stmt.targets)
+        and _is_constant_value(stmt.value)
+    )
+
+
 def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
     """Move the top-level objects of the blocks right after the imports, as the blocks
     write them: the screen first (with its begin()), then in the order of first use."""
@@ -960,7 +1047,13 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[a
     objects: list[ast.Assign] = []
     screen_begin: dict[str, ast.stmt] = {}
     rest: list[ast.stmt] = []
+    # The objects only move above functions and constants: a statement that may act
+    # (Steami.begin('V1b'), gc.collect()...) keeps the objects after it where they are.
+    blocked = False
     for stmt in body[start:]:
+        if blocked:
+            rest.append(stmt)
+            continue
         if _is_steami_block_object(stmt) and assigned[stmt.targets[0].id] == 1:
             objects.append(stmt)
             continue
@@ -977,6 +1070,7 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[a
         ):
             screen_begin[stmt.value.func.value.id] = stmt
             continue
+        blocked = not _is_definition_or_constant(stmt)
         rest.append(stmt)
     if not objects:
         return body
@@ -1019,6 +1113,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         # Names of the HELPER_SOURCES functions the rewrites call.
         self.helpers: set[str] = set()
         self.list_vars: set[str] = set()
+        self.immutable_vars: set[str] = set()
         self.sequence_tuple_vars: set[str] = set()
         self.indexable_vars: set[str] = set()
         self._zip_shadowed = False
@@ -1040,6 +1135,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             elif isinstance(n, (ast.Global, ast.Nonlocal)):
                 self._all_names.update(n.names)
         self.list_vars = _collect_list_vars(tree)
+        self.immutable_vars = _collect_immutable_vars(tree)
         self.sequence_tuple_vars = _collect_sequence_tuple_vars(tree)
         self.indexable_vars = _collect_indexable_vars(tree)
         self._zip_shadowed = _is_name_bound(tree, "zip")
@@ -1088,6 +1184,12 @@ class SteamiNormalizer(ast.NodeTransformer):
         # Transform statements and expressions recursively.
         tree = self.visit(tree)
         assert isinstance(tree, ast.Module)
+        # `sensor.begin()` alone at the top of the program: the blocks start the
+        # sensors themselves (only the screen block writes its begin()). It starts
+        # the sensor, it is not a diagnostic (--keep-diagnostics keeps the code that
+        # tests begin()). A begin() in a loop, a function or a branch restarts the
+        # sensor at that point: it stays.
+        tree.body = [stmt for stmt in tree.body if not self._is_sensor_begin(stmt)]
 
         # Drop module-level constant tables that were completely unrolled, plus unused
         # color variables (e.g. `GAUGE_COLOR = BLUE if Steami.is_v1c() else ...`) after `color=` removal.
@@ -1195,6 +1297,19 @@ class SteamiNormalizer(ast.NodeTransformer):
         _name_repeat_loops(tree)
         ast.fix_missing_locations(tree)
         return ast.unparse(tree) + "\n"
+
+    def _is_sensor_begin(self, stmt: ast.stmt) -> bool:
+        return (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and isinstance(stmt.value.func.value, ast.Name)
+            and stmt.value.func.value.id in self.steami_vars
+            and stmt.value.func.value.id not in self.screen_vars
+            and stmt.value.func.attr == "begin"
+            and not stmt.value.args
+            and not stmt.value.keywords
+        )
 
     def _call_class_name(self, func: ast.AST) -> str | None:
         if isinstance(func, ast.Name):
@@ -1390,20 +1505,6 @@ class SteamiNormalizer(ast.NodeTransformer):
             and node.value.func.attr == "print_info"
         ):
             return None
-        # `sensor.begin()` alone: the blocks start the sensors themselves (only the
-        # screen block writes its begin()).
-        if (
-            not self.keep_diagnostics
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Attribute)
-            and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id in self.steami_vars
-            and node.value.func.value.id not in self.screen_vars
-            and node.value.func.attr == "begin"
-            and not node.value.args
-            and not node.value.keywords
-        ):
-            return None
         # Standalone `buttons.get_presses('A')` used to clear presses has no statement block:
         # bind it to a variable so Blockly emits a clean variables_set + buttonPressCount.
         if (
@@ -1527,11 +1628,12 @@ class SteamiNormalizer(ast.NodeTransformer):
                     )
                 ),
             )
-        # `x += 1` -> `x = x + 1`, as the change and arithmetic blocks write it
-        # (not for a list, which `+=` grows in place).
+        # `x += 1` -> `x = x + 1`, as the change and arithmetic blocks write it, only
+        # when x always holds a number or a text: `+=` changes a list, a bytearray or a
+        # set in place (other names bound to it see the change).
         if (
             isinstance(node.target, ast.Name)
-            and node.target.id not in self.list_vars
+            and node.target.id in self.immutable_vars
             and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Mod))
         ):
             return ast.Assign(
