@@ -27,6 +27,6 @@ while True:
   steami_screen.clear()
   steami_screen.gauge(mm, 0, 1000)
   steami_screen.value(mm if mm >= 0 else '--', unit='mm')
-  steami_screen.title(str('Distance'))
+  steami_screen.title('Distance')
   steami_screen.show()
   utime.sleep_ms(100)

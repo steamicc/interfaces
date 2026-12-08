@@ -6,9 +6,9 @@ function steamiScreenCoordinates(block, screen, ...inputs) {
 
 Blockly.Python.display_steami_addOledText = function (block) {
     const screen = steamiInstance("Screen");
-    const text = steamiValue(block, "TEXT", "''");
+    const text = steamiTextArg(block, "TEXT");
     const at = steamiScreenCoordinates(block, screen, "X", "Y");
-    return `${screen}.text(str(${text}), at=(${at}))` + NEWLINE + `${screen}.show()` + NEWLINE;
+    return `${screen}.text(${text}, at=(${at}))` + NEWLINE + `${screen}.show()` + NEWLINE;
 };
 
 Blockly.Python.display_steami_setOledPixel = function (block) {
@@ -215,17 +215,13 @@ Blockly.Python.display_steami_show = () => steamiInstance("Screen") + ".show()" 
 
 Blockly.Python.display_steami_title = function (block) {
     const screen = steamiInstance("Screen");
-    const text = steamiValue(block, "TEXT", "''");
-    return `${screen}.title(str(${text}))` + NEWLINE;
+    return `${screen}.title(${steamiTextArg(block, "TEXT")})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_value = function (block) {
     const screen = steamiInstance("Screen");
     const value = steamiValue(block, "VALUE", "0");
-    // A text block gives a string literal; any other block (variable, number) may not be a string.
-    const unitBlock = block.getInputTargetBlock("UNIT");
-    const unit = steamiValue(block, "UNIT", "''");
-    return `${screen}.value(${value}, unit=${!unitBlock || unitBlock.type === "text" ? unit : `str(${unit})`})` + NEWLINE;
+    return `${screen}.value(${value}, unit=${steamiTextArg(block, "UNIT")})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_gauge = function (block) {
@@ -260,13 +256,18 @@ Blockly.Python.display_steami_subtitle = function (block) {
     // would get Blockly's indentation inside the string: emit a one-line
     // literal with escaped newlines instead.
     const target = block.getInputTargetBlock("TEXT");
-    const text = target && target.type === "text"
-        ? "'" + target.getFieldValue("TEXT")
+    if (target && target.type === "text") {
+        const literal = "'" + target.getFieldValue("TEXT")
             .replace(/\\/g, "\\\\")
             .replace(/'/g, "\\'")
             .replace(/\r/g, "\\r")
-            .replace(/\n/g, "\\n") + "'"
-        : steamiValue(block, "TEXT", "''");
+            .replace(/\n/g, "\\n") + "'";
+        // The split is only needed when the literal holds several lines.
+        return target.getFieldValue("TEXT").includes("\n")
+            ? `${screen}.subtitle(*str(${literal}).split("\\n"))` + NEWLINE
+            : `${screen}.subtitle(${literal})` + NEWLINE;
+    }
+    const text = steamiValue(block, "TEXT", "''");
     return `${screen}.subtitle(*str(${text}).split("\\n"))` + NEWLINE;
 };
 
@@ -326,10 +327,10 @@ Blockly.Python.display_steami_textWidth = function (block) {
 Blockly.Python.display_steami_textPixels = function (block) {
     // Real pixels: unlike display_steami_addOledText, no u() scaling and no show().
     const screen = steamiInstance("Screen");
-    const text = steamiValue(block, "TEXT", "''");
+    const text = steamiTextArg(block, "TEXT");
     const x = steamiValue(block, "X", "0");
     const y = steamiValue(block, "Y", "0");
-    return `${screen}.text(str(${text}), at=(${x}, ${y}))` + NEWLINE;
+    return `${screen}.text(${text}, at=(${x}, ${y}))` + NEWLINE;
 };
 
 Blockly.Python.display_steami_dimension = function (block) {

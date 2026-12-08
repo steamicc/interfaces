@@ -25,5 +25,5 @@ while True:
   if hz != hz:
     print('son trop faible')
   else:
-    print(str(str(round(hz)) + ' Hz'))
+    print(str(round(hz)) + ' Hz')
   utime.sleep_ms(200)

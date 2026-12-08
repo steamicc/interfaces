@@ -25,7 +25,7 @@ steami_temperature = Temperature()
 while True:
   celsius = steami_temperature.read()
   steami_screen.clear()
-  steami_screen.title(str('Temp'))
+  steami_screen.title('Temp')
   if celsius != celsius:
     steami_screen.value('--', unit='C')
   else:

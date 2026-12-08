@@ -23,3 +23,12 @@ function steamiReading(name, call) {
 function steamiValue(block, input, fallback) {
     return Blockly.Python.valueToCode(block, input, Blockly.Python.ORDER_NONE) || fallback;
 }
+
+// Code of a text input: as is when the connected block outputs a String
+// (text, text_join, io_steami_release), wrapped in str() otherwise.
+function steamiTextArg(block, inputName) {
+    const code = steamiValue(block, inputName, "''");
+    const target = block.getInputTargetBlock(inputName);
+    const check = target && target.outputConnection && target.outputConnection.getCheck();
+    return check && check.includes("String") ? code : `str(${code})`;
+}
