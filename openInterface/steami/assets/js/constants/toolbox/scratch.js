@@ -156,7 +156,11 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'display_steami_arc',
                 'display_steami_ledOn',
                 'display_steami_ledOff',
-                'display_steami_ledToggle'
+                'display_steami_ledToggle',
+                'display_steami_ledOnDynamic',
+                'display_steami_ledOffDynamic',
+                'display_steami_ledToggleDynamic',
+                'display_steami_ledColor'
             ]
         },
         {

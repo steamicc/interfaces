@@ -249,6 +249,24 @@ Blockly.Python.display_steami_ledOn = (block) => steamiLed(block, "on");
 Blockly.Python.display_steami_ledOff = (block) => steamiLed(block, "off");
 Blockly.Python.display_steami_ledToggle = (block) => steamiLed(block, "toggle");
 
+// The colour from a value (a variable, a parameter, the LED colour block).
+function steamiLedDynamic(block, method) {
+    const led = steamiInstance("Led");
+    return `${led}.${method}(${steamiValue(block, "COLOR", "Led.RED")})` + NEWLINE;
+}
+
+Blockly.Python.display_steami_ledOnDynamic = (block) => steamiLedDynamic(block, "on");
+Blockly.Python.display_steami_ledOffDynamic = (block) => steamiLedDynamic(block, "off");
+Blockly.Python.display_steami_ledToggleDynamic = (block) => steamiLedDynamic(block, "toggle");
+
+const STEAMI_LED_COLORS = new Set(["RED", "GREEN", "BLUE"]);
+
+Blockly.Python.display_steami_ledColor = function (block) {
+    steamiImport("Led");
+    const color = block.getFieldValue("COLOR");
+    return [`Led.${STEAMI_LED_COLORS.has(color) ? color : "RED"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
 Blockly.Python.display_steami_subtitle = function (block) {
     const screen = steamiInstance("Screen");
     // A plain text block's field may hold real newlines (multi-line subtitle).

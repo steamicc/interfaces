@@ -1261,6 +1261,26 @@ dessiner(m.read())
     regenMustMatch: ['steami_microphone = Microphone\\(\\)\\n+def dessiner\\(niveau\\):[\\s\\S]*\\nN = 3\\n'],
   },
   {
+    // steamicc/interfaces#134: a colour held by a variable or passed as an argument.
+    name: 'led-of-a-variable-colour',
+    code: `from steami import Led
+leds = Led()
+
+def allumer(couleur):
+    leds.on(couleur)
+    leds.toggle(couleur)
+    leds.off(couleur)
+allumer(Led.BLUE)
+c = Led.RED
+leds.on(c)
+leds.on(Led.GREEN)
+`,
+    expectTypes: ['display_steami_ledOnDynamic', 'display_steami_ledToggleDynamic', 'display_steami_ledOffDynamic',
+      'display_steami_ledColor', 'display_steami_ledOn'],
+    regenMustInclude: ['steami_led.on(couleur)\n', 'steami_led.toggle(couleur)\n', 'steami_led.off(couleur)\n',
+      'allumer(Led.BLUE)\n', 'c = Led.RED\n', 'steami_led.on(c)\n', 'steami_led.on(Led.GREEN)\n', 'from steami import Led\n'],
+  },
+  {
     name: 'subtitle-multiline-keeps-apostrophe',
     code: `from steami import Screen
 s = Screen()
