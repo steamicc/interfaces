@@ -7,7 +7,7 @@ Blockly.Python.communication_serialWrite = function (block) {
     const text = steamiTextArg(block, "TEXT");
     let newlines = block.getFieldValue("NEWLINES");
     newlines = newlines === null ? 0 : parseInt(newlines);
-    const suffix = newlines ? ` + "${"\\n".repeat(newlines)}"` : "";
+    const suffix = newlines ? ` + '${"\\n".repeat(newlines)}'` : "";
     return `print(${text}${suffix})` + NEWLINE;
 };
 

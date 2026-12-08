@@ -30,6 +30,6 @@ while True:
     steami_screen.title('Battery')
     steami_screen.value(percent, unit='%')
     steami_screen.bar(percent, 100)
-    steami_screen.subtitle(*str(text).split("\n"))
+    steami_screen.subtitle(*str(text).split('\n'))
     steami_screen.show()
     utime.sleep_ms(1000)
