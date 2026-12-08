@@ -186,6 +186,15 @@ if (badFiles.text !== annexProgram || badFiles.probe.library !== null) {
   failures.push('invalid #files fragment not ignored: ' + JSON.stringify({text: badFiles.text, probe: badFiles.probe}));
 }
 
+// ?mode=blocks: once translated, the program is shown in block mode
+const blocksPage = new URL(page);
+blocksPage.searchParams.set('mode', 'blocks');
+const inBlocks = await open('code=' + encode("print('ok')"), false, blocksPage);
+if (inBlocks.codingMode !== 'blocks') failures.push('mode=blocks: interface not in block mode: ' + inBlocks.codingMode);
+if (inBlocks.blocks.length < 1 || inBlocks.blocks.includes('forever')) {
+  failures.push('mode=blocks: program not translated into blocks: ' + inBlocks.blocks.join(', '));
+}
+
 const invalid = await open('code=%%%not-base64');
 if (invalid.editor === program || invalid.hash !== '') {
   failures.push('invalid fragment not ignored: ' + JSON.stringify(invalid));

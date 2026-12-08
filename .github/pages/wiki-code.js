@@ -8,11 +8,14 @@
 //   ...&files=<base64url of the UTF-8 JSON {"show_lines.py": "<source>", ...}>
 // The fragment is read before the interface rewrites the URL, then removed so a
 // reload keeps the user's edits. Once the interface has settled, the program
-// replaces the editor content, then is translated into blocks (mixed mode).
+// replaces the editor content, then is translated into blocks (mixed mode), and
+// shown in block mode when the address has ?mode=blocks.
 (() => {
     const params = new URLSearchParams(location.hash.slice(1));
     const encoded = params.get('code');
     if (encoded === null) return;
+    // read now: the interface rewrites ?mode= each time it switches mode
+    const openInBlocks = new URLSearchParams(location.search).get('mode') === 'blocks';
     history.replaceState(history.state, '', location.pathname + location.search);
 
     const decode = (value) => {
@@ -104,6 +107,9 @@
         // the translated forever block keeps the place of the default one and overlaps
         // a longer on_start: arrange the top blocks in a column (Blockly "clean up")
         workspace.cleanUp();
+        // ?mode=blocks: show the translated program in block mode (the button's function,
+        // as for the other modes). Only reached when the translation succeeded.
+        if (openInBlocks) await switchBlockMode(false);
         const first = workspace.getTopBlocks(true)[0];
         if (first) workspace.scrollBoundsIntoView?.(first.getBoundingRectangleWithoutChildren?.() || first.getBoundingRectangle());
     };
