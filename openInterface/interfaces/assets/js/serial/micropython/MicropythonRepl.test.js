@@ -179,7 +179,7 @@ function preparation(fail = {}) {
 	};
 }
 
-function loadUploadingRepl(run, options = {}) {
+function loadUploadingRepl(run, options = {}, externalLibraries = {}) {
 	const replPath = path.join(__dirname, 'MicropythonRepl.js');
 	const consoleMessages = [];
 	const sandbox = {
@@ -197,7 +197,7 @@ function loadUploadingRepl(run, options = {}) {
 		InterfaceMonitor: { writeConsole(message) { consoleMessages.push(message); }, scrollToBottom() {}, playMusicMessage() {} },
 		InterfaceConnection: { varPanel: { isOpen: false } },
 		Main: { getInterface: () => 'steami' },
-		VittaInterface: { externalLibraries: {}, loadExternalLibraries: async () => {} },
+		VittaInterface: { externalLibraries, loadExternalLibraries: async () => {} },
 		sleep_ms: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 		document: { querySelector: () => null }
 	};
@@ -239,6 +239,43 @@ test('a preparation that goes well queues main.py', { timeout: 5000 }, async () 
 	assert.strictEqual(await prepareUpload(repl, serial), null);
 	assert.ok(repl.Queue.length() > 0, 'main.py commands are queued');
 	assert.ok(!repl._boardStep, 'no step left waiting');
+});
+
+test('the libraries removal pastes only the names of the files to remove', { timeout: 5000 }, async () => {
+	// 43 known libraries, as LIBRARIES_PATH_STM32: the removal used to paste
+	// all their names, on one line, inside its os.listdir() loop.
+	const known = Array.from({ length: 43 }, (_, i) => 'library_number_' + i);
+	const externalLibraries = Object.fromEntries(known.map((name) => [name, '']));
+	const files = ['boot.py', 'main.py', 'library_number_7.py', 'mine.py', 'data.txt'];
+	const pasted = [];
+	const run = (code) => {
+		pasted.push(code);
+		if (code.includes('runLibrariesGetter()')) {
+			return '[CMD_LIB_GETTER_START]\r\n' + files.map((name) => `[CMD_FS_FILE]${name}\r\n`).join('') + '[CMD_LIB_GETTER_END]\r\n';
+		}
+		return preparation()(code);
+	};
+	const { repl, serial } = loadUploadingRepl(run, {}, externalLibraries);
+	assert.strictEqual(await prepareUpload(repl, serial), null);
+	const getter = pasted.find((code) => code.includes('runLibrariesGetter()'));
+	assert.match(getter, /^ {4}print\('\[CMD_FS_FILE\]' \+ f\)$/m, 'the collection lists the board files');
+	const removal = pasted.find((code) => code.includes('mpy_removeLibrariesFromFS()'));
+	assert.match(removal, /^ {2}for i in \("main\.py","library_number_7\.py",\):$/m);
+	assert.doesNotMatch(removal, /library_number_0/, 'no name of a library absent from the board');
+	assert.ok(removal.length < 300, `removal script of ${removal.length} bytes`);
+});
+
+test('a removal with nothing to remove leaves every file', { timeout: 5000 }, async () => {
+	const pasted = [];
+	const run = (code) => {
+		pasted.push(code);
+		if (code.includes('runLibrariesGetter()')) return '[CMD_LIB_GETTER_START]\r\n[CMD_FS_FILE]mine.py\r\n[CMD_LIB_GETTER_END]\r\n';
+		return preparation()(code);
+	};
+	const { repl, serial } = loadUploadingRepl(run, {}, { ssd1327: '' });
+	assert.strictEqual(await prepareUpload(repl, serial), null);
+	const removal = pasted.find((code) => code.includes('mpy_removeLibrariesFromFS()'));
+	assert.match(removal, /^ {2}for i in \(\):$/m);
 });
 
 test('a Traceback in the libraries removal rejects the upload with its error', { timeout: 5000 }, async () => {

@@ -55,6 +55,8 @@ class MicropythonRepl {
         this._FSlibrariesCollectedResolve = null;
         this._FSlibrariesRemovedResolve = null;
         this._FSwebFilesUploadedResolve = null;
+        // Files of the board, as listed by the last libraries collection
+        this._filesInFS = [];
         this._FSlibrarySingleDownloadResolve = null;
         this._FileUploadedResolve = null;
         // Preparation script pasted on the board, waiting for its marker (see _waitForBoardStep)
@@ -91,6 +93,7 @@ class MicropythonRepl {
         this.defaultFsPath = options.defaultFsPath ?? '/';
         this.CMDS = {
             LIB_GETTER_START: "[CMD_LIB_GETTER_START]",
+            FS_FILE: "[CMD_FS_FILE]",
             FS_LIB_REMOVED: "[CMD_FS_LIB_REMOVED]",
             LIB_LINE: "[CMD_LIB_LINE]",
             LIB_CHUNK: "[CMD_LIB_CHUNK]",
@@ -325,14 +328,9 @@ class MicropythonRepl {
      * @memberof MicropythonRepl
      */
     async _removeLibrariesFromFS(requestedLibs) {
-        let commands = [
-            "import os",
-            "def mpy_removeLibrariesFromFS():",
-            "  print(os.uname())"
-        ];
-        let scripts = "  scripts = ['main.py'";
+        const scripts = ['main.py'];
         if (["esp32", "m5stack", "galaxia", "pico"].includes(Main.getInterface())) {
-            scripts += ",'vitta_script.js','vitta_style.css','client.js'";
+            scripts.push('vitta_script.js', 'vitta_style.css', 'client.js');
         }
         this.libAlreadyInFs = [];
         const FSlibraries = Object.keys(this.internalLibraries);
@@ -349,26 +347,28 @@ class MicropythonRepl {
                 }
             }
             if (!this.libAlreadyInFs.includes(libName)) {
-                scripts += ",'" + libName + "'";
+                scripts.push(libName);
                 delete this.internalLibraries[libName];
             }
         }
-        const filteredUnusedLib = Object.keys(VittaInterface.externalLibraries).map(lib => lib + '.py')
-            .filter(lib => !requestedLibs.map(lib => lib.filename).includes(lib))
-            .filter(lib => lib !== this.VG_FILENAME);
-        const filteredUnusedLibArr = "['" + filteredUnusedLib.join('\',\'') + "']";
-        scripts += "]";
-        commands.push(scripts)
-        commands = commands.concat([
-            "  for i in os.listdir():",
-            "    if i in scripts or i in " + filteredUnusedLibArr + ":",
-            "      print('Removing ' + i)",
-            "      os.remove(i)",
-            "  print(os.listdir())"
-        ]);
-
-        commands.push("mpy_removeLibrariesFromFS()");
-        commands.push(`print('${this.CMDS.FS_LIB_REMOVED}')`);
+        const requestedNames = requestedLibs.map(lib => lib.filename);
+        const unusedLibs = Object.keys(VittaInterface.externalLibraries).map(lib => lib + '.py')
+            .filter(lib => !requestedNames.includes(lib) && lib !== this.VG_FILENAME);
+        // Decided here from the files the collection listed: the board no
+        // longer gets every known library name (about 800 bytes on one line
+        // for the 43 STM32 libraries) to compare each of its files with.
+        const toRemove = this._filesInFS.filter(name => scripts.includes(name) || unusedLibs.includes(name));
+        const commands = [
+            "import os",
+            "def mpy_removeLibrariesFromFS():",
+            "  print(os.uname())",
+            "  for i in (" + toRemove.map(name => this._asciiPythonString(name) + ",").join("") + "):",
+            "    print('Removing ' + i)",
+            "    os.remove(i)",
+            "  print(os.listdir())",
+            "mpy_removeLibrariesFromFS()",
+            `print('${this.CMDS.FS_LIB_REMOVED}')`
+        ];
         await this.sendPasteCommand(commands);
         await this._waitForBoardStep('libraries removal', resolve => { this._FSlibrariesRemovedResolve = resolve; });
     };
@@ -566,6 +566,7 @@ class MicropythonRepl {
             "def runLibrariesGetter():",
             `  print('${this.CMDS.LIB_GETTER_START}')`,
             "  for f in os.listdir():",
+            `    print('${this.CMDS.FS_FILE}' + f)`,
             "    if f.endswith('.py') and f not in " + FSlibrariesArr + " and f in " + requestLibsArr + ":",
             "      _readFileFromFS(f)",
             "runLibrariesGetter()",
@@ -1278,6 +1279,7 @@ def base64_decode(data):
         // === global collecting mode : start ===
         if (line.includes(this.CMDS.LIB_GETTER_START)) {
             this._collectingLibs = true;
+            this._filesInFS = [];
             this._currentLibName = null;
             this._currentLibLength = 0;
             this._currentLibRead = 0;
@@ -1285,6 +1287,12 @@ def base64_decode(data):
         }
 
         if (!this._collectingLibs && !this._singleLibCollecting) return;
+
+        // === a file of the board, listed for _removeLibrariesFromFS ===
+        if (this._collectingLibs && line.startsWith(this.CMDS.FS_FILE)) {
+            this._filesInFS.push(line.slice(this.CMDS.FS_FILE.length));
+            return;
+        }
 
         // === global colelcting mode : end ===
         if (line.includes(this.CMDS.LIB_GETTER_END)) {
