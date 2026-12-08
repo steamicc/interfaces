@@ -14,8 +14,9 @@ const replPath = path.resolve(import.meta.dirname,
   '../../openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.js');
 const MANIFEST = '.vitta-wiki-annexes';
 
-// Commands sent by MicropythonRepl._removeLibrariesFromFS for a program and its state
-async function cleanupCommands({code, libraries = {}, annexes, requestedLibs}) {
+// Commands sent by MicropythonRepl._removeLibrariesFromFS for a program and its
+// state, on a board holding `files` (as listed by the libraries collection)
+async function cleanupCommands({code, libraries = {}, annexes, requestedLibs}, files) {
   const sandbox = {
     console, Promise, JSON, RegExp, Set, Object, Array, setInterval, clearInterval,
     INTERFACE_NAME: 'steami',
@@ -28,6 +29,7 @@ async function cleanupCommands({code, libraries = {}, annexes, requestedLibs}) {
     sandbox, {filename: replPath});
   const repl = new sandbox.MicropythonRepl({}, {progressBar: null, libraries});
   repl._code = code;
+  repl._filesInFS = Object.keys(files);
   let sent = null;
   repl.sendPasteCommand = async (commands) => {
     sent = commands;
@@ -58,33 +60,44 @@ const program = 'from a import *\nprint(helper)\n';
 
 test('a wiki upload tracks every annex module the program needs', async () => {
   const libraries = {a, b, c, unused: 'x = 1\n'};
-  const commands = await cleanupCommands({code: program, libraries, annexes: ['a.py', 'b.py', 'c.py', 'unused.py']});
-  const left = runOnBoard(commands, {'main.py': 'old\n', 'notes.txt': 'kept\n'});
+  const files = {'main.py': 'old\n', 'notes.txt': 'kept\n'};
+  const commands = await cleanupCommands({code: program, libraries, annexes: ['a.py', 'b.py', 'c.py', 'unused.py']}, files);
+  const left = runOnBoard(commands, files);
   assert.deepEqual(Object.keys(left), [MANIFEST, 'notes.txt']);
   assert.deepEqual(left[MANIFEST].split('\n').sort(), ['a.py', 'b.py', 'c.py']);
 });
 
 test('after a reload, the modules imported by a kept annex stay on the board', async () => {
   // the page no longer knows the annexes: only the program is sent
-  const commands = await cleanupCommands({code: program});
-  const left = runOnBoard(commands, {
+  const files = {
     'main.py': program, 'a.py': a, 'b.py': b, 'c.py': c, 'stale.py': 'x = 1\n', 'user.py': 'untracked\n',
     [MANIFEST]: 'a.py\nb.py\nc.py\nstale.py',
-  });
+  };
+  const commands = await cleanupCommands({code: program}, files);
+  const left = runOnBoard(commands, files);
   assert.deepEqual(Object.keys(left), [MANIFEST, 'a.py', 'b.py', 'c.py', 'user.py']);
   assert.deepEqual(left[MANIFEST].split('\n').sort(), ['a.py', 'b.py', 'c.py']);
 });
 
 test('a program that no longer imports the annexes removes them and the manifest', async () => {
-  const commands = await cleanupCommands({code: 'print(1)\n'});
-  const left = runOnBoard(commands, {'a.py': a, 'b.py': b, 'user.py': 'untracked\n', [MANIFEST]: 'a.py\nb.py'});
+  const files = {'a.py': a, 'b.py': b, 'user.py': 'untracked\n', [MANIFEST]: 'a.py\nb.py'};
+  const commands = await cleanupCommands({code: 'print(1)\n'}, files);
+  const left = runOnBoard(commands, files);
   assert.deepEqual(Object.keys(left), ['user.py']);
+});
+
+test('without manifest nor annex to send, the removal leaves the annex cleanup out', async () => {
+  const files = {'main.py': 'old\n', 'user.py': 'untracked\n'};
+  const commands = await cleanupCommands({code: 'print(1)\n'}, files);
+  assert.ok(!commands.some((line) => line.includes(MANIFEST)), 'no annex cleanup pasted');
+  assert.deepEqual(Object.keys(runOnBoard(commands, files)), ['user.py']);
 });
 
 test('a missing program or library source does not break the cleanup', async () => {
   for (const code of [undefined, null]) {
-    const commands = await cleanupCommands({code, requestedLibs: [{filename: 'a.py', code: null}]});
-    const left = runOnBoard(commands, {'b.py': b, [MANIFEST]: 'b.py'});
+    const files = {'b.py': b, [MANIFEST]: 'b.py'};
+    const commands = await cleanupCommands({code, requestedLibs: [{filename: 'a.py', code: null}]}, files);
+    const left = runOnBoard(commands, files);
     assert.deepEqual(Object.keys(left), []);
   }
 });
