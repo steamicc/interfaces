@@ -100,6 +100,10 @@ function normalize(svg) {
   let out = svg.replace(attrId, (_, name, id) => `${name}="${ids.get(id)}"`);
   out = out.replace(/url\(#([^)]*)\)/g, (m, id) => ids.has(id) ? `url(#${ids.get(id)})` : m);
   out = out.replace(/\b(xlink:href|href)="#([^"]*)"/g, (m, name, id) => ids.has(id) ? `${name}="#${ids.get(id)}"` : m);
+  // Blockly computes the aria labels of blocks and fields lazily: depending on
+  // the timing, a text field reads `Son` or `“, Son, ”`, a dropdown `opérateur:
+  // arrondir` or `grille de choix: arrondir`. They are not drawn: drop them.
+  out = out.replace(/ aria-label="[^"]*"/g, '');
   return out;
 }
 

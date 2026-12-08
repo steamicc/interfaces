@@ -1674,9 +1674,8 @@ class SteamiNormalizer(ast.NodeTransformer):
             and node.func.value.id in self.screen_vars
         ):
             method = node.func.attr
-            # `screen.u(expr)` -> `expr` (blocks emit screen.u() themselves)
-            if method == "u" and len(node.args) == 1 and not node.keywords:
-                return self.visit(node.args[0])
+            # `screen.u(expr)` is kept: the shape blocks write it around their
+            # coordinates, and a coordinate without it is a real pixel.
             if method in SCREEN_DRAW_METHODS:
                 new_kw = []
                 for kw in node.keywords:

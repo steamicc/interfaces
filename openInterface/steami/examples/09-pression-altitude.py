@@ -14,7 +14,6 @@ sur l'interface https://vittascience.com/steami
 """
 
 from steami import Pressure
-import math
 import utime
 
 steami_pressure = Pressure()
@@ -22,5 +21,5 @@ steami_pressure = Pressure()
 while True:
     hpa = steami_pressure.read()
     if hpa == hpa:
-        print(str(round(hpa, 1)) + str(' hPa, ') + str(round(steami_pressure.altitude())) + str(' m'))
+        print(str(round(hpa, 1)) + ' hPa, ' + str(round(steami_pressure.altitude())) + ' m')
     utime.sleep(1)

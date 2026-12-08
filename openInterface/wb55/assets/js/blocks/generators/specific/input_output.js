@@ -159,6 +159,12 @@ Blockly.Python.io_readPulseIn = function (block) {
 };
 
 Blockly.Python.io_getVoltage = function (block) {
+    if (INTERFACE_NAME === 'steami') {
+        // Spaced like ast.unparse, and a division: `(a + b) / 4096 * 3.3`.
+        const order = Blockly.Python.ORDER_MULTIPLICATIVE;
+        const value = Blockly.Python.valueToCode(block, "VALUE", order) || "0";
+        return [value + " / " + block.getFieldValue("BITS") + " * 3.3", order];
+    }
     const value = Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_NONE) || "0";
     return [value + "/" + block.getFieldValue("BITS") + "*3.3", Blockly.Python.ORDER_ATOMIC]
 };

@@ -1229,6 +1229,105 @@ s.subtitle("l'écran")
     regenMustInclude: ['steami_screen.title("l\'écran")', 'steami_screen.subtitle("l\'écran")'],
   },
   {
+    // steamicc/interfaces#123: round() is a builtin, the program does not import math.
+    name: 'round-without-math-import',
+    code: `from steami import Screen, Microphone
+s = Screen()
+m = Microphone()
+s.value(round(m.read()), unit="dB")
+print(round(m.read()))
+`,
+    expectTypes: ['math_round', 'display_steami_value'],
+    regenMustInclude: ['round(steami_microphone.read())'],
+    regenMustExclude: ['import math'],
+  },
+  {
+    // The math functions still import math next to a round().
+    name: 'round-with-math-function-keeps-math-import',
+    code: `import math
+print(round(2.5))
+print(math.sqrt(2))
+`,
+    expectTypes: ['math_round'],
+    regenMustInclude: ['import math', 'round(2.5)', 'math.sqrt(2)'],
+  },
+  {
+    // steamicc/interfaces#124: a printed literal keeps its first and last characters.
+    name: 'print-literal-keeps-its-text',
+    code: `print('Bonjour !')
+print("no result")
+print("l'eau")
+`,
+    expectTypes: ['communication_serialWrite', 'text'],
+    regenMustInclude: ["print('Bonjour !')", "print('no result')", 'print("l\'eau")'],
+  },
+  {
+    // steamicc/interfaces#124: the literals of a join are not wrapped in str().
+    name: 'print-join-of-literals-and-str',
+    code: `x = 3
+print('a' + str(x) + 'b')
+`,
+    expectTypes: ['communication_serialWrite'],
+    regenMustInclude: ["print('a' + str(x) + 'b')"],
+  },
+  {
+    // steamicc/interfaces#124: the graph block writes its own utime.sleep_ms(50).
+    name: 'graph-serial-write-absorbs-its-pause',
+    code: `from steami import Temperature
+import utime
+t = Temperature()
+while True:
+    print('@Graph:Temp:' + str(t.read()) + '|')
+    utime.sleep_ms(50)
+    utime.sleep(1)
+`,
+    expectTypes: ['communication_graphSerialWrite', 'io_pause'],
+    regenMustInclude: ["    utime.sleep_ms(50)\n    utime.sleep(1)"],
+    regenMustMatch: ['^(?![\\s\\S]*sleep_ms\\(50\\)[\\s\\S]*sleep_ms\\(50\\))'],
+  },
+  {
+    // A pause of another length after the graph stays a pause block.
+    name: 'graph-serial-write-keeps-another-pause',
+    code: `from steami import Temperature
+import utime
+t = Temperature()
+print('@Graph:Temp:' + str(t.read()) + '|')
+utime.sleep_ms(200)
+`,
+    expectTypes: ['communication_graphSerialWrite', 'io_pause'],
+    regenMustInclude: ['utime.sleep_ms(50)\nutime.sleep_ms(200)'],
+  },
+  {
+    // steamicc/interfaces#124: the line, text and pixel blocks show the screen
+    // themselves: the show() after them is theirs, not a second show block.
+    name: 'self-showing-screen-blocks-absorb-their-show',
+    code: `from steami import Screen
+s = Screen()
+s.clear()
+s.line(s.u(24), s.u(64), s.u(104), s.u(64))
+s.show()
+s.text('a', at=(s.u(40), s.u(60)))
+s.show()
+s.triangle(s.u(64), s.u(24), s.u(29), s.u(84), s.u(99), s.u(84), fill=False)
+s.show()
+`,
+    expectTypes: ['display_steami_drawOledLine', 'display_steami_addOledText', 'display_steami_triangle'],
+    regenMustInclude: ['steami_screen.line(steami_screen.u(24), steami_screen.u(64), steami_screen.u(104), steami_screen.u(64))\n'
+      + 'steami_screen.show()\nsteami_screen.text(',
+    "steami_screen.text('a', at=(steami_screen.u(40), steami_screen.u(60)))\nsteami_screen.show()\nsteami_screen.triangle("],
+    regenMustExclude: ['steami_screen.show()\nsteami_screen.show()'],
+  },
+  {
+    // steamicc/interfaces#124: the voltage is written like ast.unparse.
+    name: 'adc-voltage-spaced-like-ast-unparse',
+    code: `import pyb
+p0 = pyb.ADC('P0')
+print(p0.read() / 4096 * 3.3)
+`,
+    expectTypes: ['io_getVoltage'],
+    regenMustInclude: ['p0.read() / 4096 * 3.3'],
+  },
+  {
     // A name imported from time and still used by raw code must keep its import.
     name: 'time-import-kept-for-raw-reference',
     code: `from time import sleep

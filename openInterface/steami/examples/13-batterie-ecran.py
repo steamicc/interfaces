@@ -14,7 +14,6 @@ sur l'interface https://vittascience.com/steami
 """
 
 from steami import Battery
-import math
 from steami import Screen
 import utime
 
