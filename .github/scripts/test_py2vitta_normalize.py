@@ -817,7 +817,28 @@ class ScreenCallTests(unittest.TestCase):
         # A text drawn on one line (with its line break) stays one line.
         self.assertEqual(self.screen("s.subtitle('a\\nb')"), "steami_screen.subtitle('a\\nb')")
         self.assertEqual(self.screen("s.subtitle('ab')"), "steami_screen.subtitle('ab')")
-        self.assertEqual(self.screen("s.subtitle('a', str(h))"), "steami_screen.subtitle('a', str(h))")
+
+    def test_subtitle_of_several_lines_is_one_text_split_into_lines(self):
+        # steamicc/interfaces#134: the block draws one text, line by line.
+        self.assertEqual(self.screen("s.subtitle('a', 'b')"), "steami_screen.subtitle(*str('a\\nb').split('\\n'))")
+        self.assertEqual(
+            self.screen("s.subtitle('Pas de jauge', s.error())"),
+            "steami_screen.subtitle(*str('Pas de jauge\\n' + str(steami_screen.error())).split('\\n'))",
+        )
+        self.assertEqual(
+            self.screen("s.subtitle(h, 'b', str(h))"),
+            "steami_screen.subtitle(*str(str(h) + '\\nb\\n' + str(h)).split('\\n'))",
+        )
+
+    def test_subtitle_of_several_lines_draws_the_same_lines(self):
+        # The screen draws each line as a text.
+        src = "lines = []\nh = 3\ndef subtitle(*a):\n    lines.extend(str(x) for x in a)\n"
+        for call in ("subtitle('a', 'b')", "subtitle('Pas de jauge', h)", "subtitle(h, 'b', str(h))"):
+            out = SteamiNormalizer().normalize(
+                "from steami import Screen\ns = Screen()\nh = 3\ns." + call + "\n"
+            ).splitlines()[-1].replace("steami_screen.", "")
+            self.assertEqual(run(src + "subtitle(" + out.split("(", 1)[1] + "\nprint(lines)\n"),
+                             run(src + call + "\nprint(lines)\n"), call)
 
     def test_menu_selection_is_a_keyword(self):
         self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")

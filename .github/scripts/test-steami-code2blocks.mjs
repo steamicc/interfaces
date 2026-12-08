@@ -1230,6 +1230,18 @@ s.subtitle(*str('B').split("\\n"))
     regenMustExclude: ['split('],
   },
   {
+    // steamicc/interfaces#134: py2vitta writes `subtitle(a, b)` as one text split
+    // into lines; a line computed by a block is part of the text.
+    name: 'subtitle-of-a-text-and-a-value-split-into-lines',
+    code: `from steami import Battery, Screen
+s = Screen()
+b = Battery()
+s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
+`,
+    expectTypes: ['display_steami_subtitle', 'io_steami_handleInfo'],
+    regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
+  },
+  {
     name: 'subtitle-multiline-keeps-apostrophe',
     code: `from steami import Screen
 s = Screen()

@@ -1010,6 +1010,18 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
         for name, default in params[len(args):]:
             args.append(keywords[name] if name in keywords else ast.Constant(value=default))
         node.args, node.keywords = args, []
+    elif method == "subtitle" and len(node.args) > 1 and not node.keywords:
+        # Several lines: the block draws one text split into lines. The lines are
+        # joined with line breaks (adjacent texts merged, as the text block holds them).
+        parts: list[ast.expr] = []
+        for line in node.args:
+            parts += [ast.Constant(value="\n"), _ensure_str_operand(line)] if parts else [_ensure_str_operand(line)]
+        split = ast.Call(
+            func=ast.Attribute(value=_call("str", _concat_parts(parts)), attr="split", ctx=ast.Load()),
+            args=[ast.Constant(value="\n")],
+            keywords=[],
+        )
+        node.args = [ast.Starred(value=split, ctx=ast.Load())]
     elif method == "subtitle" and len(node.args) == 1 and not node.keywords:
         text = node.args[0]
         # A text literal keeps its drawing on one line; a computed text is split
