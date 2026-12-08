@@ -1382,6 +1382,32 @@ class LastSamplesTests(unittest.TestCase):
         out = normalize(src)
         self.assertEqual(out.splitlines()[:2], ["from steami import Buttons", "from steami import Compass"])
 
+    def assert_imports_kept_in_order(self, src):
+        out = normalize(src)
+        imports = [line for line in out.splitlines() if line.startswith(("import ", "from "))]
+        self.assertEqual(imports, [line for line in src.splitlines() if line.startswith(("import ", "from "))])
+        return out
+
+    def test_imports_binding_the_same_name_keep_their_order(self):
+        # The last import of pi wins: reordering them would change which pi is used.
+        out = self.assert_imports_kept_in_order(
+            "from math import sqrt\nfrom cmath import pi\nfrom math import pi\n"
+            "from steami import Led\nleds = Led()\nprint(pi)\nprint(sqrt(4))\nleds.on(Led.RED)\n"
+        )
+        self.assertIn("from math import pi\nfrom steami import Led", out.replace("\n\n", "\n"))
+
+    def test_star_import_keeps_the_imports_in_order(self):
+        self.assert_imports_kept_in_order(
+            "from math import pi\nfrom cmath import *\nfrom steami import Led\nleds = Led()\n"
+            "print(pi)\nleds.on(Led.RED)\n"
+        )
+
+    def test_user_modules_keep_the_imports_in_order(self):
+        # Importing a module of the program runs it: its side effects keep their order.
+        self.assert_imports_kept_in_order(
+            "import capteurs\nfrom steami import Led\nleds = Led()\nleds.on(Led.RED)\nprint(capteurs.x)\n"
+        )
+
     def test_screen_guard_leaves_the_begin_the_blocks_write(self):
         src = (
             "from steami import Screen\nscreen = Screen()\n"

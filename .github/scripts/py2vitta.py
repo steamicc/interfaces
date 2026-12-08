@@ -1432,6 +1432,8 @@ def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
         name = alias.asname or alias.name.split(".")[0]
         return used.get(name, len(used))
 
+    if not _imports_reorderable(imports):
+        return imports + rest
     return sorted(imports, key=rank) + rest
 
 
@@ -1763,6 +1765,36 @@ def _is_quick_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
     return not (method == "read" and (call.args or call.keywords))
 
 
+# Modules whose import only binds names: their order does not change the program.
+SIDE_EFFECT_FREE_MODULES = {
+    "steami", "steami_screen", "time", "utime", "math", "machine", "random", "array", "micropython",
+}
+
+
+def _imports_reorderable(imports: list[ast.stmt]) -> bool:
+    """True when the imports can change places without changing the program: no star
+    import, no name bound twice (the last import wins), and only modules whose import
+    has no side effect (steamicc/interfaces#164, review)."""
+    bound: set[str] = set()
+    for stmt in imports:
+        if isinstance(stmt, ast.ImportFrom):
+            if stmt.level or not stmt.module or stmt.module.split(".")[0] not in SIDE_EFFECT_FREE_MODULES:
+                return False
+            modules = []
+        else:
+            modules = [alias.name for alias in stmt.names]
+        if any(module.split(".")[0] not in SIDE_EFFECT_FREE_MODULES for module in modules):
+            return False
+        for alias in stmt.names:
+            if alias.name == "*":
+                return False
+            name = alias.asname or alias.name.split(".")[0]
+            if name in bound:
+                return False
+            bound.add(name)
+    return True
+
+
 def _sort_imports_like_blocks(body: list[ast.stmt], screen_vars: set[str], toolbox: str) -> list[ast.stmt]:
     """The imports at the top in the order the blocks write them: each block adds its
     import when it is generated, in the order of _block_generation_order. The object a
@@ -1771,7 +1803,7 @@ def _sort_imports_like_blocks(body: list[ast.stmt], screen_vars: set[str], toolb
     start = 0
     while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
         start += 1
-    if start < 2:
+    if start < 2 or not _imports_reorderable(body[:start]):
         return body
     created: dict[str, str] = {}
     code: list[ast.stmt] = []

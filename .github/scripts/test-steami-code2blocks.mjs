@@ -961,6 +961,20 @@ print(str(nom) + str(autre))
     regenMustInclude: ['nom = steami_buttons.wait_for_press(5000)\n', 'autre = steami_buttons.wait_for_press()\n'],
   },
   {
+    // A timeout of None waits without end: it is not a number for the TIMEOUT input,
+    // so the call stays code (steamicc/interfaces#164, review).
+    name: 'wait-for-press-none-stays-code',
+    code: `from steami import Buttons
+b = Buttons()
+nom = b.wait_for_press(None)
+print(nom)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_waitForButton'],
+    regenMustInclude: ['wait_for_press(None)'],
+  },
+  {
     // arc default width is 1 in the lib; an explicit color cannot be represented.
     name: 'arc-width-and-color',
     code: `from steami import Screen

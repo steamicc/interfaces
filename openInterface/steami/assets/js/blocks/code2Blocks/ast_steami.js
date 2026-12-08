@@ -1479,6 +1479,8 @@ wrapPrototype('wait_for_press', function (type, identifier, values, mutations, s
 	const kwKeys = Object.keys(kwargs);
 	if (positional.length + kwKeys.length > 1 || kwKeys.some((k) => k !== 'timeout_ms')) return null;
 	const timeout = positional[0] || kwargs.timeout_ms;
+	// None (wait without end) is no number for the TIMEOUT input: keep it as code.
+	if (timeout && unwrapParens(timeout)?.type === 'none') return null;
 	markInstanceUsed(identifier);
 	return timeout ? makeBlock('io_steami_waitForButton', {}, { TIMEOUT: timeout }) : makeBlock('io_steami_waitForButton');
 });
