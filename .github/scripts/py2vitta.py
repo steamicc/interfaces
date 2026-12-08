@@ -1053,6 +1053,32 @@ def _rename_reserved_discard(tree: ast.Module) -> None:
             n.id = new
 
 
+def _whole_float(node: ast.expr) -> ast.expr | None:
+    """`float(n)` for a whole float literal `n.0` (or `-float(n)`), else None."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _whole_float(node.operand)
+        return None if inner is None else ast.UnaryOp(op=ast.USub(), operand=inner)
+    if not (isinstance(node, ast.Constant) and type(node.value) is float and node.value.is_integer()):
+        return None
+    if abs(node.value) >= 2**53:
+        return None
+    return ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[ast.Constant(value=int(node.value))], keywords=[])
+
+
+def _write_whole_floats_as_blocks_do(tree: ast.Module) -> None:
+    """`x = 0.0` -> `x = float(0)` (steamicc/interfaces#153).
+
+    The number block writes 0 for 0.0, an int: `str(x)` and value(x) would then
+    show 0 instead of 0.0. float(0) is the block « convertir … en flottant » around
+    0, the same float. Only the value of an assignment to a name: the blocks
+    write `/ 180.0` in their trigonometry and other literals elsewhere."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets):
+            rewritten = _whole_float(node.value)
+            if rewritten is not None:
+                node.value = rewritten
+
+
 def _name_repeat_loops(tree: ast.Module) -> None:
     """`for i in range(n):` without i in the loop is a repeat block, which writes
     `for count in range(int(n)):` (the next ones count2, count3..., inner loops first)."""
@@ -1740,6 +1766,7 @@ class SteamiNormalizer(ast.NodeTransformer):
 
         _deduplicate_case_insensitive_vars(tree)
         _rename_reserved_discard(tree)
+        _write_whole_floats_as_blocks_do(tree)
         ast.fix_missing_locations(tree)
         _name_repeat_loops(tree)
         ast.fix_missing_locations(tree)

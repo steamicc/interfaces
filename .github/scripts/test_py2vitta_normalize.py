@@ -406,6 +406,31 @@ class FormatSpecTests(unittest.TestCase):
         self.assertIn("'{} {0}'.format(1)", out)
 
 
+class FloatLiteralTests(unittest.TestCase):
+    # steamicc/interfaces#153: the number block writes 0 for 0.0, which is an
+    # int: a whole float is written float(n), the block « convertir … en flottant (float) ».
+    def test_whole_float_is_written_float_of_an_integer(self):
+        src = "x = 0.0\nm = -3.0\nk = 1e3\nprint(x, m, k, str(x))\n"
+        out = normalize(src)
+        self.assertIn("x = float(0)", out)
+        self.assertIn("m = -float(3)", out)
+        self.assertIn("k = float(1000)", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_other_floats_and_integers_are_kept(self):
+        out = normalize("x = 2.5\nn = 3\ny = 0.1\nprint(x, n, y)\n")
+        self.assertIn("x = 2.5", out)
+        self.assertIn("n = 3", out)
+        self.assertIn("y = 0.1", out)
+        self.assertNotIn("float(", out)
+
+    def test_whole_floats_out_of_an_assignment_are_kept(self):
+        # The trigonometry blocks write `/ 180.0` themselves.
+        out = normalize("import math\na = 30\ns = math.sin(a / 180.0 * math.pi)\nprint(s > 0.0)\n")
+        self.assertIn("math.sin(a / 180.0 * math.pi)", out)
+        self.assertIn("s > 0.0", out)
+
+
 class ScreenUnitTests(unittest.TestCase):
     # steamicc/interfaces#124: the shape blocks write screen.u() around their
     # coordinates, and a coordinate without it is a real pixel: keep the call.
