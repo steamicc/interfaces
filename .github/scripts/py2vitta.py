@@ -430,6 +430,155 @@ def _collect_list_vars(tree: ast.AST) -> set[str]:
     return list_like - other
 
 
+# Builtins whose result is never a list (when the program does not rebind them).
+_SCALAR_BUILTINS = frozenset({"int", "float", "str", "round", "abs", "len", "bool", "ord", "chr"})
+# Methods of a list that read it or put back items it already holds.
+_LIST_SAFE_METHODS = frozenset({"pop", "remove", "index", "count", "reverse", "sort", "clear", "copy"})
+# Builtins that read a list without keeping a reference to it.
+_LIST_READERS = frozenset({"len", "sum", "min", "max", "print", "str", "sorted"})
+
+
+def _collect_scalar_item_lists(tree: ast.AST) -> set[str]:
+    """Lists whose items are provably never lists (steamicc/interfaces#159, review).
+
+    `l[i] += x` extends a list item in place, which every alias of that item sees, whereas
+    `l[i] = l[i] + x` builds a new list: the two only mean the same when the item is
+    immutable. A name qualifies when it is only bound to a literal list of scalar values
+    (or `[scalar] * n`), every value put into it (item assignment, `+=` on an item,
+    append, insert, extend, `+=`) cannot be a list, and it is used nowhere else than as
+    `l[...]`, the receiver of a list method, a loop iterable or an argument of a reading
+    builtin, so that no alias can put a list into it.
+    """
+    bound = {name for name in _SCALAR_BUILTINS if _is_name_bound(tree, name)}
+    parents: dict[int, ast.AST] = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[id(child)] = node
+
+    # Names bound to values that cannot be lists (greatest fixpoint).
+    bindings: dict[str, list] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                for name in _iter_target_names(target):
+                    bindings.setdefault(name, []).append(node.value if isinstance(target, ast.Name) else None)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            bindings.setdefault(node.target.id, []).append(node.value)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            bindings.setdefault(node.target.id, []).append(node.value)
+        elif isinstance(node, (ast.For, ast.comprehension)):
+            is_range = (
+                isinstance(node.iter, ast.Call)
+                and isinstance(node.iter.func, ast.Name)
+                and node.iter.func.id == "range"
+                and not _is_name_bound(tree, "range")
+            )
+            for name in _iter_target_names(node.target):
+                bindings.setdefault(name, []).append(ast.Constant(value=0) if is_range and isinstance(node.target, ast.Name) else None)
+        elif isinstance(node, ast.arg):
+            bindings.setdefault(node.arg, []).append(None)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bindings.setdefault((alias.asname or alias.name).split(".")[0], []).append(None)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bindings.setdefault(node.name, []).append(None)
+        elif isinstance(node, ast.NamedExpr):
+            bindings.setdefault(node.target.id, []).append(node.value)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if item.optional_vars is not None:
+                    for name in _iter_target_names(item.optional_vars):
+                        bindings.setdefault(name, []).append(None)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bindings.setdefault(node.name, []).append(None)
+
+    scalar_names = set(bindings)
+
+    def scalar(value: ast.AST | None) -> bool:
+        if isinstance(value, ast.Constant):
+            return True
+        if isinstance(value, ast.Name):
+            return value.id in scalar_names
+        if isinstance(value, ast.UnaryOp):
+            return scalar(value.operand)
+        if isinstance(value, ast.BinOp):
+            return scalar(value.left) and scalar(value.right)
+        if isinstance(value, (ast.Compare, ast.JoinedStr)):
+            return True
+        if isinstance(value, ast.Call):
+            return (
+                isinstance(value.func, ast.Name)
+                and value.func.id in _SCALAR_BUILTINS
+                and value.func.id not in bound
+            )
+        return False
+
+    changed = True
+    while changed:
+        changed = False
+        for name in list(scalar_names):
+            if not all(scalar(value) for value in bindings[name]):
+                scalar_names.discard(name)
+                changed = True
+
+    def scalar_items(value: ast.AST | None) -> bool:
+        if isinstance(value, (ast.List, ast.Tuple)):
+            return all(scalar(elt) for elt in value.elts)
+        if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mult):
+            if isinstance(value.left, (ast.List, ast.Tuple)):
+                return scalar_items(value.left) and scalar(value.right)
+            if isinstance(value.right, (ast.List, ast.Tuple)):
+                return scalar_items(value.right) and scalar(value.left)
+        return False
+
+    candidates = {name for name, values in bindings.items() if values and all(scalar_items(v) for v in values)}
+    # `l += [...]` is one of the bindings above: it must add scalar items too.
+    unsafe: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Name) and node.id in candidates and isinstance(node.ctx, ast.Load)):
+            continue
+        parent = parents.get(id(node))
+        if isinstance(parent, ast.Subscript) and parent.value is node:
+            if isinstance(parent.slice, ast.Slice) and not isinstance(parent.ctx, ast.Load):
+                unsafe.add(node.id)
+                continue
+            grand = parents.get(id(parent))
+            if isinstance(grand, ast.Assign) and parent in grand.targets and not scalar(grand.value):
+                unsafe.add(node.id)
+            elif isinstance(grand, ast.AugAssign) and grand.target is parent and not scalar(grand.value):
+                unsafe.add(node.id)
+            elif isinstance(grand, ast.Assign) and parent in grand.targets and len(grand.targets) > 1:
+                unsafe.add(node.id)
+            elif not isinstance(grand, (ast.Assign, ast.AugAssign)) and not isinstance(parent.ctx, ast.Load):
+                unsafe.add(node.id)  # del, for target, tuple target...
+            continue
+        if isinstance(parent, ast.Attribute) and parent.value is node:
+            call = parents.get(id(parent))
+            if not (isinstance(call, ast.Call) and call.func is parent):
+                unsafe.add(node.id)
+            elif parent.attr in ("append", "insert"):
+                if not call.args or not scalar(call.args[-1]) or call.keywords:
+                    unsafe.add(node.id)
+            elif parent.attr == "extend":
+                if len(call.args) != 1 or not scalar_items(call.args[0]):
+                    unsafe.add(node.id)
+            elif parent.attr not in _LIST_SAFE_METHODS:
+                unsafe.add(node.id)
+            continue
+        if isinstance(parent, (ast.For, ast.comprehension)) and parent.iter is node:
+            continue
+        if (
+            isinstance(parent, ast.Call)
+            and node in parent.args
+            and isinstance(parent.func, ast.Name)
+            and parent.func.id in _LIST_READERS
+            and not _is_name_bound(tree, parent.func.id)
+        ):
+            continue
+        unsafe.add(node.id)
+    return candidates - unsafe
+
+
 def _is_indexable_value(value: ast.AST) -> bool:
     """True for list/tuple/string literals and constructors supporting len() and indexing."""
     if _is_list_value(value) or isinstance(value, ast.Tuple) or _is_str_const(value):
@@ -1579,6 +1728,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.sequence_tuple_vars: set[str] = set()
         self.indexable_vars: set[str] = set()
         self._zip_shadowed = False
+        self._int_shadowed = False
+        self.scalar_item_lists: set[str] = set()
         self.description = ""
         self._module_names: set[str] = set()
         self._all_names: set[str] = set()
@@ -1602,10 +1753,12 @@ class SteamiNormalizer(ast.NodeTransformer):
             elif isinstance(n, (ast.Global, ast.Nonlocal)):
                 self._all_names.update(n.names)
         self.list_vars = _collect_list_vars(tree)
+        self.scalar_item_lists = _collect_scalar_item_lists(tree)
         self.immutable_vars = _collect_immutable_vars(tree)
         self.sequence_tuple_vars = _collect_sequence_tuple_vars(tree)
         self.indexable_vars = _collect_indexable_vars(tree)
         self._zip_shadowed = _is_name_bound(tree, "zip")
+        self._int_shadowed = _is_name_bound(tree, "int")
 
         # Extract module docstring as project description.
         if (
@@ -2088,13 +2241,25 @@ class SteamiNormalizer(ast.NodeTransformer):
             )
         # `arr[i] += delta` -> `arr[i] = arr[i] + delta` when both `arr` and `i`
         # are side-effect-free (list_subscript only supports plain assignment).
+        # `int(i)` is the index the list blocks write (steamicc/interfaces#159).
         if (
             isinstance(node.target, ast.Subscript)
             and isinstance(node.target.value, ast.Name)
             and node.target.value.id in self.list_vars
+            # only for immutable items: `+=` on a list item extends it in place
+            and node.target.value.id in self.scalar_item_lists
             and (
                 isinstance(node.target.slice, ast.Name)
                 or (isinstance(node.target.slice, ast.Constant) and isinstance(node.target.slice.value, int))
+                or (
+                    isinstance(node.target.slice, ast.Call)
+                    and isinstance(node.target.slice.func, ast.Name)
+                    and node.target.slice.func.id == "int"
+                    and not self._int_shadowed
+                    and len(node.target.slice.args) == 1
+                    and not node.target.slice.keywords
+                    and isinstance(node.target.slice.args[0], ast.Name)
+                )
             )
             and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div))
         ):
