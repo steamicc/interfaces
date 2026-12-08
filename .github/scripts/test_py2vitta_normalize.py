@@ -425,16 +425,16 @@ class EqualityTests(unittest.TestCase):
         self.assertFalse(code_equal("if x:\n    y", "if x:\n  y"))
 
     def test_code_equal_ignores_leading_import_order(self):
-        self.assertTrue(code_equal("import b\nfrom a import c\nx = 1", "from a import c\nimport b\nx = 1"))
+        self.assertTrue(code_equal("import utime\nfrom steami import Screen\nx = 1", "from steami import Screen\nimport utime\nx = 1"))
 
     def test_code_equal_sees_different_leading_imports(self):
-        self.assertFalse(code_equal("import a\nx = 1", "import b\nx = 1"))
+        self.assertFalse(code_equal("import time as t\nx = 1", "from steami import Steami\nx = 1"))
 
     def test_code_equal_sees_import_order_after_code(self):
-        self.assertFalse(code_equal("x = 1\nimport a\nimport b", "x = 1\nimport b\nimport a"))
+        self.assertFalse(code_equal("x = 1\nimport utime\nimport time as t", "x = 1\nimport time as t\nimport utime"))
 
     def test_code_equal_counts_duplicate_leading_imports(self):
-        self.assertFalse(code_equal("import a\nimport a\nx = 1", "import a\nx = 1"))
+        self.assertFalse(code_equal("import utime\nimport utime\nx = 1", "import utime\nx = 1"))
 
     def test_stable_xml_drops_ids(self):
         one = '<xml><block type="on_start" id="a?b" x="20" y="20"><field name="X">1</field></block></xml>'

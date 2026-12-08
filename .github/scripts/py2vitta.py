@@ -1975,7 +1975,7 @@ _VARIABLE_RE = re.compile(r'(<variable\b[^>]*?\bid=")([^"]*)("[^>]*>)([^<]*)(</v
 _ID_ATTR_RE = re.compile(r'\s+id="[^"]*"')
 
 
-_IMPORT_LINE_RE = re.compile(r"(import\s+\S|from\s+\S+\s+import\s+\S)")
+_IMPORT_LINE_RE = re.compile(r"(import\s+.+|from\s+\S+\s+import\s+.+)")
 
 
 def code_equal(normalized: str, regenerated: str) -> bool:
