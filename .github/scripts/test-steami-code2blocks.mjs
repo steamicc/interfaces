@@ -168,6 +168,48 @@ if n == 0:
     regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
   },
   {
+    // steamicc/interfaces#134: a begin() whose sensor the blocks take over is the
+    // block « démarrer », not dropped: error() would otherwise say "not started".
+    name: 'sensor-begin-becomes-the-start-block',
+    code: `from steami import Microphone
+micro = Microphone()
+micro.begin()
+if micro.error() != '':
+    print('pas de micro')
+print(micro.read())
+`,
+    expectTypes: ['io_steami_handleBegin', 'io_steami_handleInfo', 'sensors_steami_microphoneLevel'],
+    regenMustMatch: ["steami_microphone = Microphone\\(\\)\\n+steami_microphone\\.begin\\(\\)\\nif steami_microphone\\.error\\(\\) != '':"],
+    regenMustExclude: ['micro.begin()'],
+  },
+  {
+    // The block « démarrer » as a condition: begin() answers True when the sensor answered.
+    name: 'sensor-begin-as-a-condition-and-a-value',
+    code: `from steami import Battery, Gesture
+batterie = Battery()
+gestes = Gesture()
+if not batterie.begin():
+    print(batterie.error())
+a_des_gestes = gestes.begin()
+print(a_des_gestes)
+`,
+    expectTypes: ['io_steami_handleBeginStatus', 'logic_negate', 'variables_set'],
+    regenMustInclude: ['if not steami_battery.begin():\n', 'a_des_gestes = steami_gesture.begin()\n'],
+  },
+  {
+    // The screen block begins its screen in its init: no « démarrer » block for it.
+    name: 'screen-begin-makes-no-start-block',
+    code: `from steami import Screen
+ecran = Screen()
+ecran.begin()
+ecran.title('a')
+ecran.show()
+`,
+    expectTypes: ['display_steami_title'],
+    forbiddenTypes: ['io_steami_handleBegin'],
+    regenMustMatch: ['^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*\\.begin\\(\\))'],
+  },
+  {
     name: 'board-begin-is-v1c-claim-chip-and-status',
     code: `from steami import Steami, Chip, Status
 Steami.begin()
@@ -1188,6 +1230,70 @@ s.subtitle(*str('B').split("\\n"))
     regenMustExclude: ['split('],
   },
   {
+    // steamicc/interfaces#134: py2vitta writes `subtitle(a, b)` as one text split
+    // into lines; a line computed by a block is part of the text.
+    name: 'subtitle-of-a-text-and-a-value-split-into-lines',
+    code: `from steami import Battery, Screen
+s = Screen()
+b = Battery()
+s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
+`,
+    expectTypes: ['display_steami_subtitle', 'io_steami_handleInfo'],
+    regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
+  },
+  {
+    // steamicc/interfaces#134: the value block writes its unit, '' for none, and the
+    // blocks write the functions right after the objects (py2vitta's order).
+    name: 'value-without-unit-and-function-after-the-objects',
+    code: `from steami import Microphone, Screen
+s = Screen()
+s.begin()
+m = Microphone()
+N = 3
+
+def dessiner(niveau):
+    s.value(niveau, unit='')
+    s.show()
+dessiner(m.read())
+`,
+    expectTypes: ['display_steami_value', 'procedures_defnoreturn'],
+    regenMustInclude: ["steami_screen.value(niveau, unit='')"],
+    regenMustMatch: ['steami_microphone = Microphone\\(\\)\\n+def dessiner\\(niveau\\):[\\s\\S]*\\nN = 3\\n'],
+  },
+  {
+    // steamicc/interfaces#134: a colour held by a variable or passed as an argument.
+    name: 'led-of-a-variable-colour',
+    code: `from steami import Led
+leds = Led()
+
+def allumer(couleur):
+    leds.on(couleur)
+    leds.toggle(couleur)
+    leds.off(couleur)
+allumer(Led.BLUE)
+c = Led.RED
+leds.on(c)
+leds.on(Led.GREEN)
+`,
+    expectTypes: ['display_steami_ledOnDynamic', 'display_steami_ledToggleDynamic', 'display_steami_ledOffDynamic',
+      'display_steami_ledColor', 'display_steami_ledOn'],
+    regenMustInclude: ['steami_led.on(couleur)\n', 'steami_led.toggle(couleur)\n', 'steami_led.off(couleur)\n',
+      'allumer(Led.BLUE)\n', 'c = Led.RED\n', 'steami_led.on(c)\n', 'steami_led.on(Led.GREEN)\n', 'from steami import Led\n'],
+  },
+  {
+    // steamicc/interfaces#134: a connector pin read with its pull-up resistor.
+    name: 'digital-pin-read-with-pull-up',
+    code: `import machine
+p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)
+p2 = machine.Pin('P2', machine.Pin.IN)
+niveau = p1.value()
+autre = p2.value()
+`,
+    expectTypes: ['io_steami_readDigitalPinPullUp', 'io_readDigitalPin'],
+    regenMustInclude: ["p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\n", 'niveau = p1.value()\n',
+      "p2 = machine.Pin('P2', machine.Pin.IN)\n", 'autre = p2.value()\n'],
+  },
+  {
     name: 'subtitle-multiline-keeps-apostrophe',
     code: `from steami import Screen
 s = Screen()
@@ -1431,18 +1537,20 @@ ecran.show()
       'steami_screen\\.clear\\(\\)\\nsteami_screen\\.title'],
   },
   {
-    // steamicc/interfaces#99: begin() makes no block, so it does not create the
-    // instance of the blocks: with every other call raw, no alias (NameError).
-    name: 'sensor-with-only-raw-calls-keeps-its-instance',
+    // steamicc/interfaces#99, #134: the block « démarrer » uses the instance of the
+    // blocks, the raw call the program's variable, made its alias: one object
+    // begun once, no NameError.
+    name: 'sensor-with-only-raw-calls-aliases-the-instance-of-the-start-block',
     code: `from steami import Pressure
 p = Pressure()
 p.begin()
 print(p.altitude(1013.25))
 `,
-    expectTypes: [],
+    expectTypes: ['io_steami_handleBegin'],
     allowGeneric: true,
-    regenMustInclude: ['from steami import Pressure', 'p = Pressure()', 'p.begin()', 'p.altitude(1013.25)'],
-    regenMustExclude: ['steami_pressure'],
+    regenMustInclude: ['from steami import Pressure', 'steami_pressure = Pressure()', 'p = steami_pressure',
+      'steami_pressure.begin()', 'p.altitude(1013.25)'],
+    regenMustExclude: ['p = Pressure()', 'p.begin()'],
   },
   {
     name: 'screen-with-only-raw-calls-keeps-its-instance',
@@ -1459,16 +1567,15 @@ ecran.gauge(50, min_val=0, max_val=100, color=RED)
     regenMustExclude: ['= steami_screen', 'steami_screen = ', 'steami_screen.'],
   },
   {
-    // begin() alone is not translated: the program keeps its sensor.
-    name: 'begin-only-instance-is-kept',
+    // begin() alone is the block « démarrer »: the program keeps its sensor, started.
+    name: 'begin-only-instance-is-the-start-block',
     code: `from steami import Temperature
 t = Temperature()
 t.begin()
 `,
-    expectTypes: [],
-    allowGeneric: true,
-    regenMustInclude: ['from steami import Temperature', 't = Temperature()', 't.begin()'],
-    regenMustExclude: ['steami_temperature'],
+    expectTypes: ['io_steami_handleBegin'],
+    regenMustInclude: ['from steami import Temperature', 'steami_temperature = Temperature()', 'steami_temperature.begin()'],
+    regenMustExclude: ['t = Temperature()', 't.begin()'],
   },
   {
     // steamicc/interfaces#73: an import over several lines, every name translated.

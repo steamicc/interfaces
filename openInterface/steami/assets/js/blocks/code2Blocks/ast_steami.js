@@ -1172,11 +1172,25 @@ STEAMI_BOARD_METHODS.begin = function (type, identifier, values, mutations, stat
 	return makeBlock('io_steami_boardBegin');
 };
 
-// Suppress standalone `sensor.begin()` / `screen.begin()` calls.
-// Returning `{ type: '' }` is truthy (so addNestedFieldExpression accepts it)
-// and dropped by getBlockType, then removed by cleanupSteamiBoilerplate when
-// blocks use the instance. begin() makes no block: it does not mark the instance
-// used, or a handle whose other calls stay raw lost its init (steamicc/interfaces#99).
+// `x = Cls()` at the top of the program: an instance that the blocks' own one
+// (`steami_<cls> = Cls()`) can stand for, raw code using it through an alias.
+function hasZeroArgTopLevelInit(identifier) {
+	return (utils.python2Blocks?._moduleChildren || []).some((stmt) => {
+		const assign = stmt.type === 'expression_statement' ? stmt.children?.[0] : null;
+		if (assign?.type !== 'assignment' || assign.children?.[0]?.text !== identifier) return false;
+		const right = assign.children[2];
+		return right?.type === 'call' && callArgs(right).length === 0;
+	});
+}
+
+// Standalone `sensor.begin()`: the block « démarrer », in its place. error(),
+// chip() and is_available() depend on it (steamicc/interfaces#134). The block
+// marks the instance used: raw code still using the program's variable gets it
+// as an alias of the blocks' instance, one object begun once (steamicc/interfaces#99).
+// The screen begins in its init: its begin() makes no block. Returning
+// `{ type: '' }` is truthy (so addNestedFieldExpression accepts it) and dropped
+// by getBlockType, then removed by cleanupSteamiBoilerplate when blocks use the
+// instance; an instance created with arguments keeps its begin() that way too.
 wrapPrototype('begin', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	if (isSteamiBoard(identifier)) {
 		if (lostArguments(statementsNode)) return rawCall(`${identifier}.begin`, statementsNode);
@@ -1184,7 +1198,18 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 	}
 	const info = steamiClassInfo(identifier);
 	if (info && isStatementContext(parent)) {
+		if (info.shortName !== 'Screen' && STEAMI_HANDLE_CLASSES.has(info.shortName)
+			&& allCallArgs(statementsNode).length === 0 && hasZeroArgTopLevelInit(identifier)) {
+			markInstanceUsed(identifier);
+			return makeBlock('io_steami_handleBegin', { HANDLE: info.shortName });
+		}
 		return { type: '' };
+	}
+	// begin() as a value: the block « démarrer … et vérifier le résultat ».
+	if (info && STEAMI_HANDLE_CLASSES.has(info.shortName) && allCallArgs(statementsNode).length === 0
+		&& isHandleSafeForError(utils.python2Blocks, identifier, info.shortName)) {
+		markInstanceUsed(identifier);
+		return makeBlock('io_steami_handleBeginStatus', { HANDLE: info.shortName });
 	}
 	return null;
 });
@@ -1539,12 +1564,21 @@ wrapPrototype('write', function (type, identifier, values, mutations, statements
 });
 
 // RGB LED: on / off / toggle
+// A colour that is not a constant (a variable, a parameter): the LED blocks
+// with a value input (steamicc/interfaces#134). One argument, by position.
+function ledDynamic(type, identifier, statementsNode) {
+	const args = allCallArgs(statementsNode);
+	if (args.length !== 1 || ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(args[0].type)) return null;
+	markInstanceUsed(identifier);
+	return makeBlock(type, {}, { COLOR: args[0] });
+}
+
 wrapPrototype('on', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'Led') return null;
 	const { positional } = splitArgs(statementsNode);
 	const color = extractColorName(positional[0]);
-	if (!color) return null;
+	if (!color) return ledDynamic('display_steami_ledOnDynamic', identifier, statementsNode);
 	markInstanceUsed(identifier);
 	return makeBlock('display_steami_ledOn', { COLOR: color });
 });
@@ -1558,7 +1592,7 @@ wrapPrototype('off', function (type, identifier, values, mutations, statementsNo
 		return makeBlock('display_steami_ledOff', { COLOR: 'ALL' });
 	}
 	const color = extractColorName(positional[0]);
-	if (!color) return null;
+	if (!color) return ledDynamic('display_steami_ledOffDynamic', identifier, statementsNode);
 	markInstanceUsed(identifier);
 	return makeBlock('display_steami_ledOff', { COLOR: color });
 });
@@ -1568,10 +1602,20 @@ wrapPrototype('toggle', function (type, identifier, values, mutations, statement
 	if (info?.shortName !== 'Led') return null;
 	const { positional } = splitArgs(statementsNode);
 	const color = extractColorName(positional[0]);
-	if (!color) return null;
+	if (!color) return ledDynamic('display_steami_ledToggleDynamic', identifier, statementsNode);
 	markInstanceUsed(identifier);
 	return makeBlock('display_steami_ledToggle', { COLOR: color });
 });
+
+// `Led.RED` as a value (a variable, an argument): the LED colour block.
+for (const color of STEAMI_LED_COLORS) {
+	const handler = function () {
+		markSteamiUsed();
+		return makeBlock('display_steami_ledColor', { COLOR: color });
+	};
+	utils.prototypeBlocks[`Led.${color}`] = handler;
+	utils.prototypeBlocks[`steami.Led.${color}`] = handler;
+}
 
 // Screen & UsbFile: clear()
 wrapPrototype('clear', function (type, identifier, values, mutations, statementsNode, statement, parent) {

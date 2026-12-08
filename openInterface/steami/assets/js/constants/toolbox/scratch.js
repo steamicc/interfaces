@@ -156,7 +156,11 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'display_steami_arc',
                 'display_steami_ledOn',
                 'display_steami_ledOff',
-                'display_steami_ledToggle'
+                'display_steami_ledToggle',
+                'display_steami_ledOnDynamic',
+                'display_steami_ledOffDynamic',
+                'display_steami_ledToggleDynamic',
+                'display_steami_ledColor'
             ]
         },
         {
@@ -252,6 +256,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'io_steami_buttonWasReleased',
                 'io_steami_buttonPressCount',
                 'io_steami_hasFunction',
+                'io_steami_handleBegin',
+                'io_steami_handleBeginStatus',
                 'io_steami_waitForButton',
                 'io_steami_release',
                 'io_steami_padInput',
@@ -292,6 +298,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "blocks": [
                 'io_digital_signal',
                 'io_readDigitalPin',
+                'io_steami_readDigitalPinPullUp',
                 'io_writeDigitalPin',
                 'io_readAnalogPin',
                 'io_writePwm',

@@ -629,6 +629,88 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": null
     },
     {
+        "type": "io_steami_handleBegin",
+        "message0": "%{BKY_IO_STEAMI_HANDLEBEGIN_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_HANDLEBEGIN_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "HANDLE",
+                "options": [
+                    ["%{BKY_STEAMI_FUNCTION_TEMPERATURE}", "Temperature"],
+                    ["%{BKY_STEAMI_FUNCTION_HUMIDITY}", "Humidity"],
+                    ["%{BKY_STEAMI_FUNCTION_PRESSURE}", "Pressure"],
+                    ["%{BKY_STEAMI_FUNCTION_DISTANCE}", "Distance"],
+                    ["%{BKY_STEAMI_FUNCTION_PROXIMITY}", "Proximity"],
+                    ["%{BKY_STEAMI_FUNCTION_BATTERY}", "Battery"],
+                    ["%{BKY_STEAMI_FUNCTION_ACCELEROMETER}", "Accelerometer"],
+                    ["%{BKY_STEAMI_FUNCTION_GYROSCOPE}", "Gyroscope"],
+                    ["%{BKY_STEAMI_FUNCTION_MAGNETOMETER}", "Magnetometer"],
+                    ["%{BKY_STEAMI_FUNCTION_COMPASS}", "Compass"],
+                    ["%{BKY_STEAMI_FUNCTION_LIGHT}", "Light"],
+                    ["%{BKY_STEAMI_FUNCTION_COLOR}", "Color"],
+                    ["%{BKY_STEAMI_FUNCTION_GESTURE}", "Gesture"],
+                    ["%{BKY_STEAMI_FUNCTION_BUTTONS}", "Buttons"],
+                    ["%{BKY_STEAMI_FUNCTION_MICROPHONE}", "Microphone"],
+                    ["%{BKY_STEAMI_FUNCTION_USB_FILE}", "UsbFile"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "io_steami_handleBeginStatus",
+        "message0": "%{BKY_IO_STEAMI_HANDLEBEGINSTATUS_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_HANDLEBEGINSTATUS_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "HANDLE",
+                "options": [
+                    ["%{BKY_STEAMI_FUNCTION_TEMPERATURE}", "Temperature"],
+                    ["%{BKY_STEAMI_FUNCTION_HUMIDITY}", "Humidity"],
+                    ["%{BKY_STEAMI_FUNCTION_PRESSURE}", "Pressure"],
+                    ["%{BKY_STEAMI_FUNCTION_DISTANCE}", "Distance"],
+                    ["%{BKY_STEAMI_FUNCTION_PROXIMITY}", "Proximity"],
+                    ["%{BKY_STEAMI_FUNCTION_BATTERY}", "Battery"],
+                    ["%{BKY_STEAMI_FUNCTION_ACCELEROMETER}", "Accelerometer"],
+                    ["%{BKY_STEAMI_FUNCTION_GYROSCOPE}", "Gyroscope"],
+                    ["%{BKY_STEAMI_FUNCTION_MAGNETOMETER}", "Magnetometer"],
+                    ["%{BKY_STEAMI_FUNCTION_COMPASS}", "Compass"],
+                    ["%{BKY_STEAMI_FUNCTION_LIGHT}", "Light"],
+                    ["%{BKY_STEAMI_FUNCTION_COLOR}", "Color"],
+                    ["%{BKY_STEAMI_FUNCTION_GESTURE}", "Gesture"],
+                    ["%{BKY_STEAMI_FUNCTION_BUTTONS}", "Buttons"],
+                    ["%{BKY_STEAMI_FUNCTION_MICROPHONE}", "Microphone"],
+                    ["%{BKY_STEAMI_FUNCTION_SCREEN}", "Screen"],
+                    ["%{BKY_STEAMI_FUNCTION_USB_FILE}", "UsbFile"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
+    },
+    {
+        "type": "io_steami_readDigitalPinPullUp",
+        "message0": "%{BKY_IO_STEAMI_READDIGITALPINPULLUP_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_READDIGITALPINPULLUP_TOOLTIP}",
+        "args0": [{
+            "type": "field_grid_dropdown",
+            "name": "PIN",
+            "options": Blockly.Constants.Pins.digital[Blockly.Constants.getSelectedBoard()]
+        }],
+        "extensions": [
+            "block_init_helpurl",
+            "block_init_color",
+            "pins_management_global"
+        ],
+        "output": "Boolean"
+    },
+    {
         "type": "io_steami_boardBegin",
         "message0": "%{BKY_IO_STEAMI_BOARDBEGIN_TITLE}",
         "tooltip": "%{BKY_IO_STEAMI_BOARDBEGIN_TOOLTIP}",

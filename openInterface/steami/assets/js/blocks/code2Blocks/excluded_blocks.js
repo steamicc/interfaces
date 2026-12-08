@@ -31,6 +31,10 @@ const AUTHORIZED_BLOCKS_DISPLAY = [
     "display_steami_ledOn",
     "display_steami_ledOff",
     "display_steami_ledToggle",
+    "display_steami_ledOnDynamic",
+    "display_steami_ledOffDynamic",
+    "display_steami_ledToggleDynamic",
+    "display_steami_ledColor",
     "display_steami_subtitle",
     "display_steami_graph",
     "display_steami_menu",
@@ -99,6 +103,8 @@ const AUTHORIZED_BLOCKS_IO = [
     "io_steami_padRead",
     "io_steami_padWrite",
     "io_steami_hasFunction",
+    "io_steami_handleBegin",
+    "io_steami_handleBeginStatus",
 ];
 
 const AUTHORIZED_BLOCKS_ACTUATORS = [

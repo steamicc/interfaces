@@ -277,6 +277,59 @@ def _is_diagnostic_print(stmt: ast.stmt, steami_vars: set[str]) -> bool:
     return False
 
 
+# Methods of a STeaMi function whose answer depends on begin() having run: before
+# it, error() says "not started", chip() is empty and is_available() is False.
+STEAMI_STATUS_METHODS = {"error", "chip", "is_available", "status"}
+
+
+# Methods of the board that report what the begin() of the functions found.
+STEAMI_BOARD_STATUS_METHODS = {"last_error", "print_info", "calibrated"}
+
+
+def _status_read_names(tree: ast.AST, steami_vars: set[str]) -> set[str]:
+    """The objects whose error(), chip(), is_available() or status() the program reads.
+
+    A status read on anything but a known STeaMi variable (a parameter, a list
+    element...) may be any of them, as may a report of the board
+    (Steami.last_error(), print_info(), calibrated()): then every object counts."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        receiver = node.func.value
+        if isinstance(receiver, ast.Name) and receiver.id == "Steami":
+            if node.func.attr in STEAMI_BOARD_STATUS_METHODS:
+                return set(steami_vars)
+            continue
+        if node.func.attr not in STEAMI_STATUS_METHODS:
+            continue
+        if isinstance(receiver, ast.Name) and receiver.id in steami_vars:
+            names.add(receiver.id)
+        else:
+            return set(steami_vars)
+    return names
+
+
+def _begin_call(name: str) -> ast.Expr:
+    """The statement `name.begin()`."""
+    func = ast.Attribute(value=ast.Name(id=name, ctx=ast.Load()), attr="begin", ctx=ast.Load())
+    return ast.Expr(value=ast.Call(func=func, args=[], keywords=[]))
+
+
+def _is_begin_statement(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.begin()` alone, for a name of `names`."""
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id in names
+        and stmt.value.func.attr == "begin"
+        and not stmt.value.args
+        and not stmt.value.keywords
+    )
+
+
 def _is_str_call(node: ast.AST) -> bool:
     return (
         isinstance(node, ast.Call)
@@ -767,6 +820,155 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
+# A connector pin of the digital pin blocks ('P0'...) and the modes they write.
+MACHINE_PIN_NAME_RE = re.compile(r"^P\d+$")
+MACHINE_PIN_MODES = (("IN",), ("OUT",), ("IN", "PULL_UP"))
+
+
+def _machine_pin_attr(node: ast.AST) -> str | None:
+    """`X` of `machine.Pin.X`."""
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "Pin"
+        and isinstance(node.value.value, ast.Name)
+        and node.value.value.id == "machine"
+    ):
+        return node.attr
+    return None
+
+
+def _is_block_pin_call(call: ast.Call, pin: str) -> bool:
+    """`Pin('P0', Pin.OUT)` (`pin` names the class), as a pin block declares it."""
+
+    def mode(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == pin:
+            return node.attr
+        return _machine_pin_attr(node) if pin == "machine.Pin" else None
+
+    return (
+        not call.keywords
+        and bool(call.args)
+        and _is_str_const(call.args[0])
+        and bool(MACHINE_PIN_NAME_RE.match(call.args[0].value))
+        and tuple(mode(a) for a in call.args[1:]) in MACHINE_PIN_MODES
+    )
+
+
+def _declared_block_pin(stmt: ast.stmt) -> str | None:
+    """The name a pin block gives to `name = machine.Pin('P0', ...)` ('p0'), when the
+    statement is such a declaration."""
+    if (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and stmt.value.func.attr == "Pin"
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id == "machine"
+        and _is_block_pin_call(stmt.value, "machine.Pin")
+    ):
+        return stmt.value.args[0].value.lower()
+    return None
+
+
+def _binds_otherwise(tree: ast.Module, name: str) -> bool:
+    """True when `name` is bound otherwise than by `import name` / `from machine import name`."""
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load):
+            return True
+        if isinstance(n, ast.arg) and n.arg == name:
+            return True
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name:
+            return True
+        if isinstance(n, (ast.Global, ast.Nonlocal)) and name in n.names:
+            return True
+        if isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+            (a.asname or a.name.split(".")[0]) == name
+            and not (a.asname is None and (isinstance(n, ast.Import) or n.module == "machine"))
+            for a in n.names
+        ):
+            return True
+    return False
+
+
+def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
+    """Write `from machine import Pin` pins as the pin blocks write them:
+    `import machine`, `machine.Pin(...)`, and a pin of the connector declared
+    once (`led = Pin('P0', Pin.OUT)`) named after its pin (`p0`), when that
+    name is free. Left alone when the name `Pin` is used otherwise (aliased,
+    rebound). `taken` is updated."""
+    imports = [
+        stmt
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom)
+        and stmt.module == "machine"
+        and not stmt.level
+        and any(a.name == "Pin" and a.asname is None for a in stmt.names)
+    ]
+    if imports:
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "Pin"]
+        if any(
+            not isinstance(n.ctx, ast.Load)
+            or not (
+                (isinstance(parents.get(n), ast.Call) and parents[n].func is n)
+                or isinstance(parents.get(n), ast.Attribute)
+            )
+            for n in uses
+        ) or _binds_otherwise(tree, "Pin") or _binds_otherwise(tree, "machine"):
+            return
+        # Only a program whose pins all have a block: another pin stays as written.
+        if not all(_is_block_pin_call(parents[n], "Pin") for n in uses if isinstance(parents[n], ast.Call)):
+            return
+        for n in uses:
+            parent = parents[n]
+            replacement = ast.Attribute(value=ast.Name(id="machine", ctx=ast.Load()), attr="Pin", ctx=ast.Load())
+            if isinstance(parent, ast.Call):
+                parent.func = replacement
+            else:
+                parent.value = replacement
+        has_import = any(
+            isinstance(stmt, ast.Import) and any(a.name == "machine" and a.asname is None for a in stmt.names)
+            for stmt in tree.body
+        )
+        body: list[ast.stmt] = []
+        for stmt in tree.body:
+            if stmt in imports:
+                rest = [a for a in stmt.names if not (a.name == "Pin" and a.asname is None)]
+                if not has_import:
+                    body.append(ast.Import(names=[ast.alias(name="machine")]))
+                    has_import = True
+                if rest:
+                    body.append(ast.ImportFrom(module="machine", names=rest, level=0))
+                continue
+            body.append(stmt)
+        tree.body = body
+        taken.add("machine")
+    # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
+    shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            shadowing.update(n.names)
+    stores: dict[str, int] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            stores[n.id] = stores.get(n.id, 0) + 1
+    declarations: dict[str, list[str]] = {}
+    for stmt in tree.body:
+        pin = _declared_block_pin(stmt)
+        if pin is not None:
+            declarations.setdefault(pin, []).append(stmt.targets[0].id)
+    for new, olds in declarations.items():
+        old = olds[0]
+        if len(olds) != 1 or old == new or new in taken or old in shadowing or stores.get(old) != 1:
+            continue
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
 IMMUTABLE_RESULT_BUILTINS = {"int", "float", "str", "bool", "round", "abs", "len", "ord", "chr"}
 
 
@@ -975,6 +1177,25 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
         for name, default in params[len(args):]:
             args.append(keywords[name] if name in keywords else ast.Constant(value=default))
         node.args, node.keywords = args, []
+    elif (
+        method == "subtitle"
+        and len(node.args) > 1
+        and not node.keywords
+        and not any(_is_str_const(a) and "\n" in a.value for a in node.args)
+    ):
+        # Several lines: the block draws one text split into lines. The lines are
+        # joined with line breaks (adjacent texts merged, as the text block holds them).
+        # A text that holds a line break is one line of the call but would become
+        # two: such a call stays as it is.
+        parts: list[ast.expr] = []
+        for line in node.args:
+            parts += [ast.Constant(value="\n"), _ensure_str_operand(line)] if parts else [_ensure_str_operand(line)]
+        split = ast.Call(
+            func=ast.Attribute(value=_call("str", _concat_parts(parts)), attr="split", ctx=ast.Load()),
+            args=[ast.Constant(value="\n")],
+            keywords=[],
+        )
+        node.args = [ast.Starred(value=split, ctx=ast.Load())]
     elif method == "subtitle" and len(node.args) == 1 and not node.keywords:
         text = node.args[0]
         # A text literal keeps its drawing on one line; a computed text is split
@@ -986,6 +1207,12 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
                 keywords=[],
             )
             node.args = [ast.Starred(value=split, ctx=ast.Load())]
+    elif method == "value" and node.args and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"unit"}:
+        # The value block always writes its unit, '' for none: the screen draws
+        # no unit for '' as for None, the default.
+        unit = node.args[1] if len(node.args) == 2 else keywords.get("unit", ast.Constant(value=""))
+        node.args = node.args[:1]
+        node.keywords = [ast.keyword(arg="unit", value=unit)]
     elif method == "menu" and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"items", "selected"}:
         if len(node.args) == 2:
             keywords["selected"] = node.args.pop()
@@ -1018,6 +1245,17 @@ def _is_steami_block_object(stmt: ast.stmt) -> bool:
     )
 
 
+def _is_block_pin_declaration(stmt: ast.stmt) -> bool:
+    """`p0 = machine.Pin('P0', machine.Pin.OUT)`, the declaration a pin block writes."""
+    pin = _declared_block_pin(stmt)
+    return pin is not None and stmt.targets[0].id == pin
+
+
+def _is_block_init(stmt: ast.stmt) -> bool:
+    """A statement the blocks write in their initializations: a STeaMi object or a pin."""
+    return _is_steami_block_object(stmt) or _is_block_pin_declaration(stmt)
+
+
 def _is_constant_value(node: ast.AST) -> bool:
     if isinstance(node, ast.UnaryOp):
         return _is_constant_value(node.operand)
@@ -1040,9 +1278,10 @@ def _is_definition_or_constant(stmt: ast.stmt) -> bool:
     )
 
 
-def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
-    """Move the top-level objects of the blocks right after the imports, as the blocks
-    write them: the screen first (with its begin()), then in the order of first use."""
+def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str]) -> list[ast.stmt]:
+    """Move the top-level objects of the blocks (STeaMi objects, connector pins) right
+    after the imports, as the blocks write them: the screen first (with its begin()),
+    then in the order of first use."""
     start = 0
     while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
         start += 1
@@ -1061,7 +1300,7 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[a
         if blocked:
             rest.append(stmt)
             continue
-        if _is_steami_block_object(stmt) and assigned[stmt.targets[0].id] == 1:
+        if _is_block_init(stmt) and assigned[stmt.targets[0].id] == 1:
             objects.append(stmt)
             continue
         if (
@@ -1077,7 +1316,12 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[a
         ):
             screen_begin[stmt.value.func.value.id] = stmt
             continue
-        blocked = not _is_definition_or_constant(stmt)
+        # A quick call of an object's method (`led.off(Led.BLUE)`,
+        # `micro.set_window(10)`) stays where it is and the objects after it still
+        # go up, as the blocks write them. A call that waits (a press, a
+        # calibration) or starts a function (begin()) keeps them after it: the
+        # screen, which starts when it is created, must not light up earlier.
+        blocked = not (_is_definition_or_constant(stmt) or _is_quick_object_method_call(stmt, steami_vars))
         rest.append(stmt)
     if not objects:
         return body
@@ -1093,6 +1337,70 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[a
         if obj.targets[0].id in screen_begin:
             hoisted.append(screen_begin[obj.targets[0].id])
     return body[:start] + hoisted + rest
+
+
+# Methods of the STeaMi objects that start the hardware (begin()) or wait
+# (calibrate() of the compass and the magnetometer). A method named wait...
+# (wait_for_press() of the buttons) waits too.
+STEAMI_SLOW_METHODS = {"begin", "calibrate", "calibrate_minmax"}
+
+
+def _is_quick_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.method(...)` alone, for a name of `names`, that neither starts the
+    hardware nor waits. A read with an argument (the timeout of Gesture.read())
+    may wait."""
+    if not (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id in names
+    ):
+        return False
+    call = stmt.value
+    method = call.func.attr
+    if method in STEAMI_SLOW_METHODS or method.startswith("wait"):
+        return False
+    return not (method == "read" and (call.args or call.keywords))
+
+
+def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
+    """Move the functions right after the imports and the objects, where the blocks
+    write them. Defining a function does nothing else, so a function moves unless
+    its name is bound elsewhere, it has a decorator, or a default value is not a
+    constant (it would be computed before the names it reads). The screen's
+    begin() is part of its object; a sensor's begin() is a statement after them."""
+    start = 0
+    while start < len(body) and (
+        isinstance(body[start], (ast.Import, ast.ImportFrom))
+        or _is_block_init(body[start])
+        or (_is_begin_statement(body[start], screen_vars) and any(_is_steami_block_object(o) for o in body[:start]))
+    ):
+        start += 1
+    bound: dict[str, int] = {}
+    for stmt in body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                bound[node.id] = bound.get(node.id, 0) + 1
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                bound[node.name] = bound.get(node.name, 0) + 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    name = (alias.asname or alias.name).split(".")[0]
+                    bound[name] = bound.get(name, 0) + 1
+
+    def movable(stmt: ast.stmt) -> bool:
+        return (
+            isinstance(stmt, ast.FunctionDef)
+            and not stmt.decorator_list
+            and bound[stmt.name] == 1
+            and all(_is_constant_value(d) for d in stmt.args.defaults + [d for d in stmt.args.kw_defaults if d])
+        )
+
+    functions = [stmt for stmt in body[start:] if movable(stmt)]
+    if not functions:
+        return body
+    return body[:start] + functions + [stmt for stmt in body[start:] if not movable(stmt)]
 
 
 class _SubstituteNames(ast.NodeTransformer):
@@ -1127,6 +1435,11 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.description = ""
         self._module_names: set[str] = set()
         self._all_names: set[str] = set()
+        # Arguments removed with no block to write them (`color=`): reported with
+        # the generic blocks, so that --strict fails.
+        self.dropped: list[str] = []
+        # id() of the begin() statements put in place of a stripped guard.
+        self._guard_begins: set[int] = set()
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
@@ -1164,6 +1477,7 @@ class SteamiNormalizer(ast.NodeTransformer):
 
         _qualify_tick_imports(tree)
         _canonicalize_steami_names(tree, self._all_names)
+        _canonicalize_machine_pins(tree, self._all_names)
 
         # First pass: collect STeaMi instance variables and small constant tuple tables.
         for stmt in tree.body:
@@ -1191,12 +1505,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         # Transform statements and expressions recursively.
         tree = self.visit(tree)
         assert isinstance(tree, ast.Module)
-        # `sensor.begin()` alone at the top of the program: the blocks start the
-        # sensors themselves (only the screen block writes its begin()). It starts
-        # the sensor, it is not a diagnostic (--keep-diagnostics keeps the code that
-        # tests begin()). A begin() in a loop, a function or a branch restarts the
-        # sensor at that point: it stays.
-        tree.body = [stmt for stmt in tree.body if not self._is_sensor_begin(stmt)]
+        # `sensor.begin()` alone at the top of the program: the sensors start on
+        # their first use, so the blocks need no begin() (only the screen block
+        # writes its own). It stays when the program reads error(), chip(),
+        # is_available() or status() of the sensor: they depend on begin() having
+        # run, and the block « démarrer » writes it. It starts the sensor, it is
+        # not a diagnostic (--keep-diagnostics keeps the code that tests begin()).
+        # A begin() in a loop, a function or a branch restarts the sensor at that
+        # point: it stays. The begin() put in place of a stripped guard follows the
+        # same rule wherever it is.
+        status_read = _status_read_names(tree, self.steami_vars)
+        tree.body = [
+            stmt
+            for stmt in tree.body
+            if not (self._is_sensor_begin(stmt) and stmt.value.func.value.id not in status_read)
+        ]
+        self._drop_guard_begins(tree, status_read)
 
         # Drop module-level constant tables that were completely unrolled, plus unused
         # color variables (e.g. `GAUGE_COLOR = BLUE if Steami.is_v1c() else ...`) after `color=` removal.
@@ -1296,7 +1620,8 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars)
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars)
+        tree.body = _hoist_definitions(tree.body, self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
         _rename_reserved_discard(tree)
@@ -1306,17 +1631,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         return ast.unparse(tree) + "\n"
 
     def _is_sensor_begin(self, stmt: ast.stmt) -> bool:
-        return (
-            isinstance(stmt, ast.Expr)
-            and isinstance(stmt.value, ast.Call)
-            and isinstance(stmt.value.func, ast.Attribute)
-            and isinstance(stmt.value.func.value, ast.Name)
-            and stmt.value.func.value.id in self.steami_vars
-            and stmt.value.func.value.id not in self.screen_vars
-            and stmt.value.func.attr == "begin"
-            and not stmt.value.args
-            and not stmt.value.keywords
-        )
+        return _is_begin_statement(stmt, self.steami_vars - self.screen_vars)
+
+    def _drop_guard_begins(self, tree: ast.AST, status_read: set[str]) -> None:
+        """Remove the begin() put in place of a stripped guard when the program
+        reads no status of its sensor: the first use starts it."""
+        for node in ast.walk(tree):
+            for field in ("body", "orelse", "finalbody"):
+                stmts = getattr(node, field, None)
+                if isinstance(stmts, list):
+                    stmts[:] = [
+                        stmt
+                        for stmt in stmts
+                        if not (id(stmt) in self._guard_begins and stmt.value.func.value.id not in status_read)
+                    ]
+                    if not stmts and field == "body" and not isinstance(node, ast.Module):
+                        stmts.append(ast.Pass())
 
     def _call_class_name(self, func: ast.AST) -> str | None:
         if isinstance(func, ast.Name):
@@ -1409,20 +1739,6 @@ class SteamiNormalizer(ast.NodeTransformer):
                 ast.Assign(targets=[t0], value=ast.Constant(value=64)),
                 ast.Assign(targets=[t1], value=ast.Constant(value=64)),
             ]
-        # `has_x = sensor.begin()` -> `has_x = True` (Blockly blocks auto-init STeaMi sensors)
-        if (
-            not self.keep_diagnostics
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Attribute)
-            and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id in self.steami_vars
-            and node.value.func.attr == "begin"
-            and not node.value.args
-            and not node.value.keywords
-        ):
-            return ast.Assign(targets=node.targets, value=ast.Constant(value=True))
         # `a, b = v1, v2` (tuple literal unpacking) -> separate assignments
         if (
             len(node.targets) == 1
@@ -1566,7 +1882,13 @@ class SteamiNormalizer(ast.NodeTransformer):
                 ok_branch = node.orelse if negated else node.body
                 fail_branch = node.body if negated else node.orelse
                 if _is_diagnostic_branch(fail_branch, self.steami_vars):
+                    # The guard started the sensor: its begin() stays in its place
+                    # while the program reads its status (_drop_guard_begins).
+                    test = node.test.operand if negated else node.test
                     kept: list[ast.stmt] = []
+                    if test.func.attr == "begin" and test.func.value.id not in self.screen_vars:
+                        kept.append(_begin_call(test.func.value.id))
+                        self._guard_begins.add(id(kept[0]))
                     for stmt in ok_branch:
                         if _is_diagnostic_print(stmt, self.steami_vars):
                             continue
@@ -2026,6 +2348,11 @@ class SteamiNormalizer(ast.NodeTransformer):
                 new_kw = []
                 for kw in node.keywords:
                     if kw.arg == "color":
+                        # No block writes a colour: the drawing would be white
+                        # without a word. Reported as an untranslated part.
+                        self.dropped.append(
+                            f"dropped_argument: color={ast.unparse(kw.value)} of {node.func.value.id}.{method}() has no block"
+                        )
                         continue
                     if method == "text" and kw.arg == "at" and isinstance(kw.value, ast.Tuple):
                         kw.value = ast.Tuple(
@@ -2178,6 +2505,17 @@ class SteamiNormalizer(ast.NodeTransformer):
             if rewritten is not None:
                 return rewritten
 
+        # `print(a if c else b)`: the print block writes str() around a value that
+        # is not a text block, as print() itself does.
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "print"
+            and len(node.args) == 1
+            and not node.keywords
+            and isinstance(node.args[0], ast.IfExp)
+        ):
+            node.args = [_call("str", node.args[0])]
+            return node
         # Multi-argument `print(a, b, c)` -> `print(str(a) + " " + str(b) + " " + str(c))`
         if (
             isinstance(node.func, ast.Name)
@@ -2712,6 +3050,7 @@ def convert_files(
                 "mode": mode,
                 "toolbox": toolbox,
                 "normalizedCode": normalized,
+                "dropped": normalizer.dropped,
             }
         )
 
@@ -2790,7 +3129,7 @@ def convert_files(
                     "input": job["inputPath"],
                     "output": job["outputPath"],
                     "blockCount": conv["blockCount"],
-                    "generic": conv["generic"],
+                    "generic": conv["generic"] + job["dropped"],
                     "regenError": conv["regenError"],
                     "normalizedCode": job["normalizedCode"],
                     "regenCode": conv["regenCode"],

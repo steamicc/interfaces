@@ -388,6 +388,80 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
     },
 
     {
+        "type": "display_steami_ledOnDynamic",
+        "message0": "%{BKY_DISPLAY_STEAMI_LEDONDYNAMIC_TITLE}",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_LEDDYNAMIC_TOOLTIP}",
+        "style": "display_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "COLOR"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "display_steami_ledOffDynamic",
+        "message0": "%{BKY_DISPLAY_STEAMI_LEDOFFDYNAMIC_TITLE}",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_LEDDYNAMIC_TOOLTIP}",
+        "style": "display_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "COLOR"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "display_steami_ledToggleDynamic",
+        "message0": "%{BKY_DISPLAY_STEAMI_LEDTOGGLEDYNAMIC_TITLE}",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_LEDDYNAMIC_TOOLTIP}",
+        "style": "display_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "COLOR"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "display_steami_ledColor",
+        "message0": "%{BKY_DISPLAY_STEAMI_LEDCOLOR_TITLE}",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_LEDCOLOR_TOOLTIP}",
+        "style": "display_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "COLOR",
+                "options": [
+                    [
+                        "%{BKY_STEAMI_LED_RED}",
+                        "RED"
+                    ],
+                    [
+                        "%{BKY_STEAMI_LED_GREEN}",
+                        "GREEN"
+                    ],
+                    [
+                        "%{BKY_STEAMI_LED_BLUE}",
+                        "BLUE"
+                    ]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": null
+    },
+
+    {
         "type": "display_steami_subtitle",
         "message0": "%{BKY_DISPLAY_STEAMI_SUBTITLE_TITLE}",
         "args0": [
