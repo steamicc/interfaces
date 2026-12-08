@@ -1295,7 +1295,8 @@ def _block_generation_order(stmts: list[ast.stmt], toolbox: str) -> list[ast.stm
     block and each top-level `while True:` in a forever block (inside the start
     block with the Scratch toolbox). py2vitta lays them out so that the blocks
     are generated in this order: the start block, the functions, the forever
-    blocks.
+    blocks. Several forever blocks are laid out, and so generated, in source
+    order (#146).
     """
     functions = [s for s in stmts if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))]
     loops = [s for s in stmts if toolbox != "scratch" and _is_forever_loop(s)]
@@ -2924,7 +2925,13 @@ try {
             secondary.push(b);
           }
         }
-        primary.sort((a, b) => (a.type === 'on_start' ? -1 : b.type === 'on_start' ? 1 : 0));
+        // The start block, then the forever blocks in source order (#146). code2blocks
+        // creates the forever blocks in source order, and ws.getTopBlocks(false) keeps the
+        // creation order. ws.getTopBlocks(true) sorts by position: organizePrototypeBlocks
+        // only moves the first forever block, so the others would come before it.
+        const created = ws.getTopBlocks(false);
+        const rank = (b) => (b.type === 'on_start' ? -1 : created.indexOf(b));
+        primary.sort((a, b) => rank(a) - rank(b));
         let yLeft = 20;
         let maxLeftWidth = 0;
         for (const b of primary) {

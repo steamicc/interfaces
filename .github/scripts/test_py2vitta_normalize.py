@@ -758,6 +758,19 @@ class SteamiInitTests(unittest.TestCase):
         lines = SteamiNormalizer(toolbox="scratch").normalize(src).splitlines()
         self.assertLess(lines.index("steami_led = Led()"), lines.index("steami_battery = Battery()"))
 
+    def test_several_forever_loops_keep_their_order(self):
+        # steamicc/interfaces#146: py2vitta lays the forever blocks out in source order,
+        # so the loops are generated in that order and the objects of the first loop
+        # are declared first.
+        src = (
+            "from steami import Battery, Led\nbat = Battery()\nled = Led()\n"
+            "while True:\n    led.on(Led.RED)\n    break\n"
+            "while True:\n    print(str(bat.current()))\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("steami_led = Led()"), lines.index("steami_battery = Battery()"))
+        self.assertLess(lines.index("    steami_led.on(Led.RED)"), lines.index("    print(str(steami_battery.current()))"))
+
     def test_begin_in_a_loop_or_a_function_is_kept(self):
         src = "from steami import Distance\nd = Distance()\n\ndef f():\n    d.begin()\nwhile True:\n    d.begin()\n    f()\n"
         out = normalize(src)
