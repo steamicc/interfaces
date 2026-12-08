@@ -1983,16 +1983,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         return node
 
     def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
-        # Drop diagnostic `Steami.print_info()` call
-        if (
-            not self.keep_diagnostics
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Attribute)
-            and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id == "Steami"
-            and node.value.func.attr == "print_info"
-        ):
-            return None
+        # `Steami.print_info()` stays: the block « afficher l'état de la carte »
+        # writes it, and dropping it removed what the program prints (#157).
         # Standalone `buttons.get_presses('A')` used to clear presses has no statement block:
         # bind it to a variable so Blockly emits a clean variables_set + buttonPressCount.
         if (

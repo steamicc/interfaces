@@ -195,15 +195,17 @@ class ForLoopRewriteTests(unittest.TestCase):
         # statement); orelse must be filtered/flattened like body, else
         # ast.unparse crashes on a None entry.
         src = (
-            "from steami import Steami\n"
+            "from steami import Distance\n"
+            "d = Distance()\n"
             "for i, x in enumerate([1, 2]):\n"
             "    print(x)\n"
             "else:\n"
-            "    Steami.print_info()\n"
+            "    if not d.is_available():\n"
+            "        print('No distance sensor')\n"
         )
         out = normalize(src)  # must not raise
         self.assertIn("range(len(", out)
-        self.assertNotIn("print_info", out)
+        self.assertNotIn("is_available", out)
 
     def test_throwaway_target_avoids_existing_name(self):
         # `for _ in range(3)` renamed to `i` must not shadow an existing `i`.
@@ -857,10 +859,15 @@ class SteamiInitTests(unittest.TestCase):
         for read in ("print(Steami.last_error())", "print(Steami.calibrated('lis2mdl'))"):
             src = f"from steami import Distance, Steami\nd = Distance()\nd.begin()\n{read}\nprint(d.read())\n"
             self.assertIn("steami_distance.begin()", normalize(src), read)
-        # print_info() is a diagnostic: it stays (with its begin) only when the diagnostics are kept.
+        # print_info() has its block (steamicc/interfaces#157): it stays, with its begin.
         src = "from steami import Distance, Steami\nd = Distance()\nd.begin()\nSteami.print_info()\nprint(d.read())\n"
-        out = SteamiNormalizer(keep_diagnostics=True).normalize(src)
-        self.assertIn("steami_distance.begin()\nSteami.print_info()", out)
+        self.assertIn("steami_distance.begin()\nSteami.print_info()", normalize(src))
+
+    def test_print_info_is_kept_as_its_block_writes_it(self):
+        # Dropping it removed what the program prints (stockage/calibration-appliquee).
+        for src in ("from steami import Steami\nSteami.print_info()\n",
+                    "import steami\nsteami.Steami.print_info()\n"):
+            self.assertIn("Steami.print_info()", normalize(src), src)
 
     def test_begin_statement_is_dropped_when_another_sensor_reads_its_status(self):
         src = (

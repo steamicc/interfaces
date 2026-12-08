@@ -155,17 +155,18 @@ else:
     ],
   },
   {
+    // dbfs() has no block (readinto() has one since steamicc/interfaces#157).
     name: 'handle-error-stays-raw-when-instance-has-raw-method',
     code: `from steami import Microphone
 micro = Microphone()
-n = micro.readinto(buf)
-if n == 0:
+n = micro.dbfs()
+if n != n:
     print(micro.error())
 `,
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['io_steami_handleInfo'],
-    regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
+    regenMustInclude: ['micro = Microphone()', 'micro.dbfs()', 'micro.error()'],
   },
   {
     // steamicc/interfaces#134: a begin() whose sensor the blocks take over is the
@@ -1868,7 +1869,9 @@ finally:
       'from steami_screen import RED\n', "ecran.graph(historique, min_val=950, max_val=1050, color=RED)"],
     regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
-      'from steami import Gesture, Steami\\n',
+      // Gesture stays imported for the raw Gesture.RIGHT; Steami.print_info() has
+      // its block (steamicc/interfaces#157), which imports Steami.
+      'from steami import Gesture\\n', 'from steami import Steami\\n', '\\nSteami\\.print_info\\(\\)\\n',
       // steamicc/interfaces#101: the show() after the if/elif/else is enough
       'steami_screen\\.clear\\(\\)\\n\\s*if page == 0:'],
   },
@@ -2104,6 +2107,81 @@ pwm_p10.pulse_width(int(128))
     allowGeneric: true,
     forbiddenTypes: ['io_writePwm'],
     regenMustInclude: ['pulse_width(int(128))'],
+  },
+  {
+    // steamicc/interfaces#157: the board report and the configuration zone.
+    name: 'board-report-revision-and-origin-blocks',
+    code: `from steami import Steami
+Steami.print_info()
+r = Steami.revision()
+o = Steami.origin()
+print(str(r) + ' ' + o)
+`,
+    expectTypes: ['io_steami_printInfo', 'io_steami_boardRevision', 'io_steami_boardOrigin'],
+    regenMustInclude: ['from steami import Steami\n', 'Steami.print_info()\n', 'r = Steami.revision()\n',
+      'o = Steami.origin()\n'],
+  },
+  {
+    // steamicc/interfaces#157: the addresses answering on each I2C bus.
+    name: 'i2c-scan-of-both-buses',
+    code: `import machine
+from steami import Steami
+steami_external_i2c = machine.I2C("I2CEXT", freq=100000)
+interne = Steami.i2c().scan()
+externe = steami_external_i2c.scan()
+print(str(len(interne)) + ' ' + str(len(externe)))
+`,
+    expectTypes: ['io_steami_i2cScan'],
+    countTypes: {io_steami_i2cScan: 2},
+    regenMustInclude: ['interne = Steami.i2c().scan()\n', 'externe = steami_external_i2c.scan()\n',
+      'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)\n'],
+  },
+  {
+    // steamicc/interfaces#157: a buffer of samples filled by the microphone.
+    name: 'microphone-samples-into-a-buffer',
+    code: `from array import array
+from steami import Microphone
+micro = Microphone()
+tampon = array('h', bytes(2 * 1600))
+n = micro.readinto(tampon)
+if n == 0:
+    print('Pas de microphone')
+else:
+    print(str(n) + ' ' + str(tampon[0]))
+`,
+    expectTypes: ['sensors_steami_microphoneBuffer', 'sensors_steami_microphoneReadInto'],
+    regenMustInclude: ['from array import array\n', "tampon = array('h', bytes(2 * 1600))\n",
+      'n = steami_microphone.readinto(tampon)\n'],
+  },
+  {
+    // The program's own array() is not the buffer block.
+    name: 'an-array-function-of-the-program-is-not-the-buffer-block',
+    code: `def array(kind, data):
+    return len(data)
+
+taille = array('h', bytes(2 * 4))
+print(str(taille))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_microphoneBuffer'],
+    regenMustInclude: ["array('h', bytes(2 * 4))"],
+    regenMustExclude: ['from array import array'],
+  },
+  {
+    // steamicc/interfaces#157: the threshold of frequency(), 50 dB SPL when empty.
+    name: 'microphone-frequency-threshold',
+    code: `from steami import Microphone
+m = Microphone()
+a = m.frequency()
+b = m.frequency(60)
+c = m.frequency(min_db=55)
+print(str(a) + str(b) + str(c))
+`,
+    expectTypes: ['sensors_steami_microphoneFrequency'],
+    countTypes: {sensors_steami_microphoneFrequency: 3},
+    regenMustInclude: ['a = steami_microphone.frequency()\n', 'b = steami_microphone.frequency(60)\n',
+      'c = steami_microphone.frequency(55)\n'],
   },
 ];
 
@@ -2558,6 +2636,26 @@ try {
       xml: stmt('io_stopPwm', `<field name="PIN">'P11'</field>`)(null),
       include: ["pwm_p11 = machine.PWM(machine.Pin('P11'), freq=100, duty_u16=0)", 'pwm_p11.duty_u16(0)'],
       exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'i2c scan of the external bus declares the bus of the Grove blocks',
+      xml: stmt('variables_set', '<field name="VAR">a</field><value name="VALUE"><block type="io_steami_i2cScan">' +
+        '<field name="BUS">EXT</field></block></value>')(null),
+      include: ['import machine', 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)',
+        'a = steami_external_i2c.scan()'],
+      exclude: ['Steami'],
+    },
+    {
+      name: 'frequency without a threshold writes frequency()',
+      xml: stmt('variables_set', '<field name="VAR">f</field><value name="VALUE">' +
+        '<block type="sensors_steami_microphoneFrequency"></block></value>')(null),
+      include: ['f = steami_microphone.frequency()\n'],
+    },
+    {
+      name: 'samples read into an empty input use an empty buffer',
+      xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
+        '<block type="sensors_steami_microphoneReadInto"></block></value>')(null),
+      include: ['from array import array', "n = steami_microphone.readinto(array('h'))"],
     },
   ];
   for (const gc of GENERATED) {
