@@ -1705,6 +1705,31 @@ steami_screen.show()
     regenMustInclude: ["show_lines(steami_screen, ['a', 'b'])"],
     regenMustExclude: ['steami_screen2'],
   },
+  {
+    // steamicc/interfaces#130: a text keeps its escape sequences as one character
+    // each, written back like ast.unparse (`'\nClap'`, not `'\\nClap'`).
+    name: 'escape-sequences-in-texts',
+    code: String.raw`n = 3
+x = 'Claps: ' + str(n) + '\nClap your hands'
+y = 'a\tb\\c'
+z = "l'eau\n"
+print('fin\x01')
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    regenMustInclude: [String.raw`x = 'Claps: ' + str(n) + '\nClap your hands'`, String.raw`y = 'a\tb\\c'`,
+      String.raw`z = "l'eau\n"`, String.raw`print('fin\x01')`],
+  },
+  {
+    // steamicc/interfaces#130: the shared print reads a text with an escape
+    // sequence in a join as newlines to add and dropped the rest of the join.
+    name: 'print-of-a-join-with-an-escape-sequence-keeps-the-join',
+    code: String.raw`n = 3
+print('a\tb' + str(n))
+print(str(n) + '\n')
+`,
+    expectTypes: ['communication_serialWrite'],
+    regenMustInclude: [String.raw`print('a\tb' + str(n))`, String.raw`print(str(n) + '\n')`],
+  },
 ];
 
 const tab = await openTab();

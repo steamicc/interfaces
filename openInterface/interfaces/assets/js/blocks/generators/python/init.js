@@ -400,8 +400,16 @@ Blockly.Python.quote_ = function (string) {
     Blockly.Python.EXEC_FLAG = false;
     return '"' + string + '"';
   }
-  // Can't use goog.string.quote since % must also be escaped.
-  string = string.replace(/\\/g, '\\\\').replace(/\n/g, '\\\n');
+  if (INTERFACE_NAME === 'steami') {
+    // Written like Python's repr() (and ast.unparse): one escape per special
+    // character, a newline as \n (not a backslash and a line break).
+    string = string.replace(/[\\\n\r\t\x00-\x1f\x7f-\xa0\xad]/g, (c) => (
+      { '\\': '\\\\', '\n': '\\n', '\r': '\\r', '\t': '\\t' }[c]
+      || '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0')));
+  } else {
+    // Can't use goog.string.quote since % must also be escaped.
+    string = string.replace(/\\/g, '\\\\').replace(/\n/g, '\\\n');
+  }
 
   // Follow the CPython behaviour of repr() for a non-byte string.
   var quote = '\'';
