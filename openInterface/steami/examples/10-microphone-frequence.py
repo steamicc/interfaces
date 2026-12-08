@@ -14,7 +14,6 @@ sur l'interface https://vittascience.com/steami
 """
 
 from steami import Microphone
-import math
 import utime
 
 steami_microphone = Microphone()

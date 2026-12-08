@@ -14,7 +14,6 @@ sur l'interface https://vittascience.com/steami
 """
 
 from steami import Pressure
-import math
 import utime
 
 steami_pressure = Pressure()

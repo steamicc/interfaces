@@ -1229,6 +1229,29 @@ s.subtitle("l'écran")
     regenMustInclude: ['steami_screen.title("l\'écran")', 'steami_screen.subtitle("l\'écran")'],
   },
   {
+    // steamicc/interfaces#123: round() is a builtin, the program does not import math.
+    name: 'round-without-math-import',
+    code: `from steami import Screen, Microphone
+s = Screen()
+m = Microphone()
+s.value(round(m.read()), unit="dB")
+print(round(m.read()))
+`,
+    expectTypes: ['math_round', 'display_steami_value'],
+    regenMustInclude: ['round(steami_microphone.read())'],
+    regenMustExclude: ['import math'],
+  },
+  {
+    // The math functions still import math next to a round().
+    name: 'round-with-math-function-keeps-math-import',
+    code: `import math
+print(round(2.5))
+print(math.sqrt(2))
+`,
+    expectTypes: ['math_round'],
+    regenMustInclude: ['import math', 'round(2.5)', 'math.sqrt(2)'],
+  },
+  {
     // A name imported from time and still used by raw code must keep its import.
     name: 'time-import-kept-for-raw-reference',
     code: `from time import sleep
