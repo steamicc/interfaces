@@ -162,3 +162,31 @@ Blockly.Python.io_steami_boardClaim = function (block) {
 Blockly.Python.io_steami_boardClaimStatus = function (block) {
     return [`Steami.claim(${steamiClaimedChip(block)})`, Blockly.Python.ORDER_ATOMIC];
 };
+
+// The board report and its configuration zone (steamicc/interfaces#157).
+Blockly.Python.io_steami_printInfo = function () {
+    steamiImport("Steami");
+    return "Steami.print_info()" + NEWLINE;
+};
+
+Blockly.Python.io_steami_boardRevision = function () {
+    steamiImport("Steami");
+    return ["Steami.revision()", Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python.io_steami_boardOrigin = function () {
+    steamiImport("Steami");
+    return ["Steami.origin()", Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+// The addresses answering on a bus: the internal one shared with the steami
+// classes, or the external one the Grove blocks declare.
+Blockly.Python.io_steami_i2cScan = function (block) {
+    if (block.getFieldValue("BUS") === "EXT") {
+        Blockly.Python.addImport("machine", IMPORT_MACHINE);
+        Blockly.Python.addInit("steami_external_i2c", 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)');
+        return ["steami_external_i2c.scan()", Blockly.Python.ORDER_FUNCTION_CALL];
+    }
+    steamiImport("Steami");
+    return ["Steami.i2c().scan()", Blockly.Python.ORDER_FUNCTION_CALL];
+};

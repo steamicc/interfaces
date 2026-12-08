@@ -195,15 +195,17 @@ class ForLoopRewriteTests(unittest.TestCase):
         # statement); orelse must be filtered/flattened like body, else
         # ast.unparse crashes on a None entry.
         src = (
-            "from steami import Steami\n"
+            "from steami import Distance\n"
+            "d = Distance()\n"
             "for i, x in enumerate([1, 2]):\n"
             "    print(x)\n"
             "else:\n"
-            "    Steami.print_info()\n"
+            "    if not d.is_available():\n"
+            "        print('No distance sensor')\n"
         )
         out = normalize(src)  # must not raise
         self.assertIn("range(len(", out)
-        self.assertNotIn("print_info", out)
+        self.assertNotIn("is_available", out)
 
     def test_throwaway_target_avoids_existing_name(self):
         # `for _ in range(3)` renamed to `i` must not shadow an existing `i`.
@@ -404,6 +406,62 @@ class FormatSpecTests(unittest.TestCase):
     def test_mixed_numbering_kept(self):
         out = normalize("print('{} {0}'.format(1))\n")
         self.assertIn("'{} {0}'.format(1)", out)
+
+
+class FloatLiteralTests(unittest.TestCase):
+    # steamicc/interfaces#153: the number block writes 0 for 0.0, which is an
+    # int: a whole float is written float(n), the block « convertir … en flottant (float) ».
+    def test_whole_float_is_written_float_of_an_integer(self):
+        src = "x = 0.0\nm = -3.0\nk = 1e3\nprint(x, m, k, str(x))\n"
+        out = normalize(src)
+        self.assertIn("x = float(0)", out)
+        self.assertIn("m = -float(3)", out)
+        self.assertIn("k = float(1000)", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_other_floats_and_integers_are_kept(self):
+        out = normalize("x = 2.5\nn = 3\ny = 0.1\nprint(x, n, y)\n")
+        self.assertIn("x = 2.5", out)
+        self.assertIn("n = 3", out)
+        self.assertIn("y = 0.1", out)
+        self.assertNotIn("float(", out)
+
+    def test_whole_floats_out_of_an_assignment_are_kept(self):
+        # The trigonometry blocks write `/ 180.0` themselves.
+        out = normalize("import math\na = 30\ns = math.sin(a / 180.0 * math.pi)\nprint(s > 0.0)\n")
+        self.assertIn("math.sin(a / 180.0 * math.pi)", out)
+        self.assertIn("s > 0.0", out)
+
+
+class FloatRebindingTests(unittest.TestCase):
+    # The float(n) rewrite calls the builtin: not when the program rebinds it.
+    def test_whole_float_kept_when_the_program_rebinds_float(self):
+        for binding in ("def float(x):\n    return x\n", "float = int\n", "from math import floor as float\n",
+                        "def f(float):\n    return float\n", "import float\n"):
+            out = normalize(binding + "x = 0.0\nprint(x)\n")
+            self.assertIn("x = 0.0", out, binding)
+
+
+class MicrophoneKeywordTests(unittest.TestCase):
+    # steamicc/interfaces#157: the blocks write the threshold by position.
+    def test_threshold_keywords_are_written_by_position(self):
+        src = ("from steami import Microphone\nm = Microphone()\n"
+               "print(m.frequency(min_db=55))\nprint(m.is_loud(threshold_db=80))\n")
+        out = normalize(src)
+        self.assertIn("steami_microphone.frequency(55)", out)
+        self.assertIn("steami_microphone.is_loud(80)", out)
+
+    def test_other_receivers_keep_their_keywords(self):
+        src = "class C:\n    def frequency(self, min_db=0):\n        return min_db\nc = C()\nprint(c.frequency(min_db=55))\n"
+        self.assertIn("c.frequency(min_db=55)", normalize(src))
+
+
+class PwmClampTests(unittest.TestCase):
+    # steamicc/interfaces#156: the clamp the PWM block writes is kept as written.
+    def test_pwm_clamp_is_kept(self):
+        src = ("import machine\npwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)\n"
+               "p = 50\npwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))\n")
+        self.assertIn("pwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))", normalize(src))
 
 
 class ScreenUnitTests(unittest.TestCase):
@@ -832,10 +890,15 @@ class SteamiInitTests(unittest.TestCase):
         for read in ("print(Steami.last_error())", "print(Steami.calibrated('lis2mdl'))"):
             src = f"from steami import Distance, Steami\nd = Distance()\nd.begin()\n{read}\nprint(d.read())\n"
             self.assertIn("steami_distance.begin()", normalize(src), read)
-        # print_info() is a diagnostic: it stays (with its begin) only when the diagnostics are kept.
+        # print_info() has its block (steamicc/interfaces#157): it stays, with its begin.
         src = "from steami import Distance, Steami\nd = Distance()\nd.begin()\nSteami.print_info()\nprint(d.read())\n"
-        out = SteamiNormalizer(keep_diagnostics=True).normalize(src)
-        self.assertIn("steami_distance.begin()\nSteami.print_info()", out)
+        self.assertIn("steami_distance.begin()\nSteami.print_info()", normalize(src))
+
+    def test_print_info_is_kept_as_its_block_writes_it(self):
+        # Dropping it removed what the program prints (stockage/calibration-appliquee).
+        for src in ("from steami import Steami\nSteami.print_info()\n",
+                    "import steami\nsteami.Steami.print_info()\n"):
+            self.assertIn("Steami.print_info()", normalize(src), src)
 
     def test_begin_statement_is_dropped_when_another_sensor_reads_its_status(self):
         src = (

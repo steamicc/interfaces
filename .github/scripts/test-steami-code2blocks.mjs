@@ -155,17 +155,18 @@ else:
     ],
   },
   {
+    // dbfs() has no block (readinto() has one since steamicc/interfaces#157).
     name: 'handle-error-stays-raw-when-instance-has-raw-method',
     code: `from steami import Microphone
 micro = Microphone()
-n = micro.readinto(buf)
-if n == 0:
+n = micro.dbfs()
+if n != n:
     print(micro.error())
 `,
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['io_steami_handleInfo'],
-    regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
+    regenMustInclude: ['micro = Microphone()', 'micro.dbfs()', 'micro.error()'],
   },
   {
     // steamicc/interfaces#134: a begin() whose sensor the blocks take over is the
@@ -1868,7 +1869,9 @@ finally:
       'from steami_screen import RED\n', "ecran.graph(historique, min_val=950, max_val=1050, color=RED)"],
     regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
-      'from steami import Gesture, Steami\\n',
+      // Gesture stays imported for the raw Gesture.RIGHT; Steami.print_info() has
+      // its block (steamicc/interfaces#157), which imports Steami.
+      'from steami import Gesture\\n', 'from steami import Steami\\n', '\\nSteami\\.print_info\\(\\)\\n',
       // steamicc/interfaces#101: the show() after the if/elif/else is enough
       'steami_screen\\.clear\\(\\)\\n\\s*if page == 0:'],
   },
@@ -2046,6 +2049,140 @@ for count in range(int(n)):
 `,
     expectTypes: ['controls_repeat'],
     regenMustInclude: ['for count in range(int(n)):\n'],
+  },
+  {
+    // steamicc/interfaces#156: the PWM blocks write a duty cycle in percent
+    // through machine.PWM, and their code comes back to the same blocks.
+    name: 'pwm-percent-duty-round-trips',
+    code: `import machine
+import utime
+
+pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)
+
+pwm_p10.freq(int(1000))
+pwm_p10.duty_u16(32768)
+for niveau in range(0, 101, 10):
+    pwm_p10.duty_u16(int(min(max(niveau, 0), 100) * 65535 / 100))
+    utime.sleep_ms(30)
+pwm_p10.duty_u16(0)
+`,
+    expectTypes: ['io_setPwm', 'io_writePwm', 'io_stopPwm'],
+    regenMustInclude: ["pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)\n",
+      'pwm_p10.freq(int(1000))\npwm_p10.duty_u16(32768)\n',
+      '    pwm_p10.duty_u16(int(min(max(niveau, 0), 100) * 65535 / 100))\n',
+      'pwm_p10.duty_u16(0)\n'],
+    regenMustExclude: ['pyb', 'pulse_width'],
+  },
+  {
+    // steamicc/interfaces#153: value() draws str(x) and x alike unless x is a
+    // float out of range ('nan' against '--'): the text conversion of a call
+    // stays, as it does for a name.
+    name: 'value-keeps-the-text-conversion-of-a-call',
+    code: `from steami import Microphone, Screen
+s = Screen()
+m = Microphone()
+db = m.read()
+s.value(str(round(db)), unit='dB')
+s.value(str(m.read()), unit='dB')
+s.value(str(db), unit='dB')
+s.value(round(db), unit='dB')
+print(str(round(db)))
+`,
+    expectTypes: ['display_steami_value', 'variables_force_type', 'math_round'],
+    countTypes: {variables_force_type: 3},
+    regenMustInclude: ["steami_screen.value(str(round(db)), unit='dB')\n",
+      "steami_screen.value(str(steami_microphone.read()), unit='dB')\n",
+      "steami_screen.value(str(db), unit='dB')\n", "steami_screen.value(round(db), unit='dB')\n",
+      'print(str(round(db)))\n'],
+  },
+  {
+    // The old pyb form wrote timer ticks: it is not the percent block.
+    name: 'pwm-pyb-pulse-width-is-not-the-percent-block',
+    code: `import pyb
+p10 = pyb.Pin('P10', pyb.Pin.OUT_PP)
+tim_p10 = pyb.Timer(16, freq=100)
+pwm_p10 = tim_p10.channel(1, pyb.Timer.PWM, pin=p10)
+pwm_p10.pulse_width(int(128))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_writePwm'],
+    regenMustInclude: ['pulse_width(int(128))'],
+  },
+  {
+    // steamicc/interfaces#157: the board report and the configuration zone.
+    name: 'board-report-revision-and-origin-blocks',
+    code: `from steami import Steami
+Steami.print_info()
+r = Steami.revision()
+o = Steami.origin()
+print(str(r) + ' ' + o)
+`,
+    expectTypes: ['io_steami_printInfo', 'io_steami_boardRevision', 'io_steami_boardOrigin'],
+    regenMustInclude: ['from steami import Steami\n', 'Steami.print_info()\n', 'r = Steami.revision()\n',
+      'o = Steami.origin()\n'],
+  },
+  {
+    // steamicc/interfaces#157: the addresses answering on each I2C bus.
+    name: 'i2c-scan-of-both-buses',
+    code: `import machine
+from steami import Steami
+steami_external_i2c = machine.I2C("I2CEXT", freq=100000)
+interne = Steami.i2c().scan()
+externe = steami_external_i2c.scan()
+print(str(len(interne)) + ' ' + str(len(externe)))
+`,
+    expectTypes: ['io_steami_i2cScan'],
+    countTypes: {io_steami_i2cScan: 2},
+    regenMustInclude: ['interne = Steami.i2c().scan()\n', 'externe = steami_external_i2c.scan()\n',
+      'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)\n'],
+  },
+  {
+    // steamicc/interfaces#157: a buffer of samples filled by the microphone.
+    name: 'microphone-samples-into-a-buffer',
+    code: `from array import array
+from steami import Microphone
+micro = Microphone()
+tampon = array('h', bytes(2 * 1600))
+n = micro.readinto(tampon)
+if n == 0:
+    print('Pas de microphone')
+else:
+    print(str(n) + ' ' + str(tampon[0]))
+`,
+    expectTypes: ['sensors_steami_microphoneBuffer', 'sensors_steami_microphoneReadInto'],
+    regenMustInclude: ['from array import array\n', "tampon = array('h', bytes(2 * 1600))\n",
+      'n = steami_microphone.readinto(tampon)\n'],
+  },
+  {
+    // The program's own array() is not the buffer block.
+    name: 'an-array-function-of-the-program-is-not-the-buffer-block',
+    code: `def array(kind, data):
+    return len(data)
+
+taille = array('h', bytes(2 * 4))
+print(str(taille))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_microphoneBuffer'],
+    regenMustInclude: ["array('h', bytes(2 * 4))"],
+    regenMustExclude: ['from array import array'],
+  },
+  {
+    // steamicc/interfaces#157: the threshold of frequency(), 50 dB SPL when empty.
+    name: 'microphone-frequency-threshold',
+    code: `from steami import Microphone
+m = Microphone()
+a = m.frequency()
+b = m.frequency(60)
+c = m.frequency(min_db=55)
+print(str(a) + str(b) + str(c))
+`,
+    expectTypes: ['sensors_steami_microphoneFrequency'],
+    countTypes: {sensors_steami_microphoneFrequency: 3},
+    regenMustInclude: ['a = steami_microphone.frequency()\n', 'b = steami_microphone.frequency(60)\n',
+      'c = steami_microphone.frequency(55)\n'],
   },
 ];
 
@@ -2479,6 +2616,48 @@ try {
         '<value name="UNIT"><block type="variables_get"><field name="VAR">u</field></block></value></block>',
       include: ['steami_screen.value(3, unit=str(u))'],
     },
+    {
+      name: 'pwm write converts a percent to duty_u16 of machine.PWM',
+      xml: stmt('io_writePwm', `<field name="PIN">'P10'</field><value name="VALUE"><block type="math_arithmetic">` +
+        '<field name="OP">ADD</field><value name="A">' + cond('a') + '</value><value name="B">' + cond('b') +
+        '</value></block></value>')(null),
+      include: ['import machine', "pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)",
+        'pwm_p10.duty_u16(int(min(max(a + b, 0), 100) * 65535 / 100))'],
+      exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'pwm square signal sets the frequency and half the period',
+      xml: stmt('io_setPwm', `<field name="PIN">'P7'</field><value name="FREQUENCY"><block type="math_number">` +
+        '<field name="NUM">440</field></block></value>')(null),
+      include: ["pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)", 'pwm_p7.freq(int(440))\npwm_p7.duty_u16(32768)'],
+      exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'pwm stop writes a zero duty',
+      xml: stmt('io_stopPwm', `<field name="PIN">'P11'</field>`)(null),
+      include: ["pwm_p11 = machine.PWM(machine.Pin('P11'), freq=100, duty_u16=0)", 'pwm_p11.duty_u16(0)'],
+      exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'i2c scan of the external bus declares the bus of the Grove blocks',
+      xml: stmt('variables_set', '<field name="VAR">a</field><value name="VALUE"><block type="io_steami_i2cScan">' +
+        '<field name="BUS">EXT</field></block></value>')(null),
+      include: ['import machine', 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)',
+        'a = steami_external_i2c.scan()'],
+      exclude: ['Steami'],
+    },
+    {
+      name: 'frequency without a threshold writes frequency()',
+      xml: stmt('variables_set', '<field name="VAR">f</field><value name="VALUE">' +
+        '<block type="sensors_steami_microphoneFrequency"></block></value>')(null),
+      include: ['f = steami_microphone.frequency()\n'],
+    },
+    {
+      name: 'samples read into an empty input use a buffer of 1600 samples',
+      xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
+        '<block type="sensors_steami_microphoneReadInto"></block></value>')(null),
+      include: ['from array import array', "n = steami_microphone.readinto(array('h', bytes(2 * 1600)))"],
+    },
   ];
   for (const gc of GENERATED) {
     const code = await tab.evaluate(`(() => {
@@ -2500,6 +2679,37 @@ try {
       console.log(code);
     }
   }
+
+  // A PWM pin missing from the menu falls back to the first PWM pin: the
+  // variable is named after the pin it declares (steamicc/interfaces#156).
+  const pwmFallback = await tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    ws.clear();
+    try {
+      const block = ws.newBlock('io_writePwm');
+      block.getFieldValue = (name) => (name === 'PIN' ? "'P99'" : null);
+      Blockly.Python.init(ws);
+      const line = Blockly.Python.io_writePwm(block);
+      return line + Blockly.Python.finish('');
+    } catch (e) {
+      return 'ERR: ' + e.message;
+    }
+  })()`);
+  const fallbackOk = pwmFallback.includes("pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)")
+    && pwmFallback.includes('pwm_p7.duty_u16(') && !pwmFallback.includes('P99');
+  console.log(`${fallbackOk ? 'PASS' : 'FAIL'} generated: a PWM pin missing from the menu is named after the pin it declares`);
+  if (!fallbackOk) {
+    failed += 1;
+    console.log(pwmFallback);
+  }
+
+  // The toolbox gives « remplir … » a buffer of 1600 samples (steamicc/interfaces#157).
+  const readIntoDefault = await tab.evaluate(`(() => {
+    const xml = ToolboxManager.DB_.get()['sensors_steami_microphoneReadInto'] || '';
+    return /name=.BUFFER.[\\s\\S]*sensors_steami_microphoneBuffer[\\s\\S]*name=.SIZE.[\\s\\S]*1600/.test(xml);
+  })()`);
+  console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
+  if (!readIntoDefault) failed += 1;
 
   // The built-in block examples: their blocks still generate the Python saved
   // with them (steamicc/interfaces#101: an extra show() after clear() in 07).

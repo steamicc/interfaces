@@ -75,6 +75,8 @@ const AUTHORIZED_BLOCKS_SENSORS = [
     "sensors_steami_microphoneLevel",
     "sensors_steami_microphoneLoud",
     "sensors_steami_microphoneFrequency",
+    "sensors_steami_microphoneBuffer",
+    "sensors_steami_microphoneReadInto",
     "sensors_steami_proximity",
     "sensors_steami_isNear",
     "sensors_steami_dewPoint",
@@ -108,6 +110,10 @@ const AUTHORIZED_BLOCKS_IO = [
     "io_steami_hasFunction",
     "io_steami_handleBegin",
     "io_steami_handleBeginStatus",
+    "io_steami_printInfo",
+    "io_steami_boardRevision",
+    "io_steami_boardOrigin",
+    "io_steami_i2cScan",
 ];
 
 const AUTHORIZED_BLOCKS_ACTUATORS = [
