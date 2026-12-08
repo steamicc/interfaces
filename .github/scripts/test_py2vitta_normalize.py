@@ -583,6 +583,48 @@ class SampleGapTests(unittest.TestCase):
         self.assertEqual(run(out), run(src))
 
 
+class SteamiInitTests(unittest.TestCase):
+    """The blocks create the STeaMi objects first, the screen first (steamicc/interfaces#130)."""
+
+    def test_begin_statement_of_a_sensor_is_dropped(self):
+        out = normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
+        self.assertNotIn("begin()", out)
+
+    def test_begin_of_the_screen_is_kept(self):
+        out = normalize("from steami import Screen\ns = Screen()\ns.begin()\ns.clear()\n")
+        self.assertIn("steami_screen = Screen()\nsteami_screen.begin()\n", out)
+
+    def test_begin_used_as_a_value_is_kept(self):
+        out = normalize("from steami import Distance\nd = Distance()\nwhile not d.begin():\n    pass\n")
+        self.assertIn("steami_distance.begin()", out)
+
+    def test_objects_follow_the_imports_screen_first_then_by_first_use(self):
+        src = (
+            "from steami import Light, Color, Screen\n"
+            "import utime\n"
+            "PAUSE = 10\n"
+            "l = Light()\n"
+            "c = Color()\n"
+            "s = Screen()\n"
+            "s.begin()\n"
+            "while True:\n"
+            "    r, v, b = c.read()\n"
+            "    print(l.read(), r)\n"
+            "    s.clear()\n"
+            "    utime.sleep_ms(PAUSE)\n"
+        )
+        lines = normalize(src).splitlines()
+        start = lines.index("steami_screen = Screen()")
+        self.assertEqual(
+            lines[start:start + 5],
+            ["steami_screen = Screen()", "steami_screen.begin()", "steami_color = Color()", "steami_light = Light()", "PAUSE = 10"],
+        )
+
+    def test_object_on_a_computed_argument_stays_in_place(self):
+        out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
+        self.assertEqual(out.splitlines()[1:3], ["p = 24", "pad = Pad(p)"])
+
+
 class ReportTests(unittest.TestCase):
     def run_main(self, results, *args):
         report = Path(tempfile.mkdtemp()) / "r.json"

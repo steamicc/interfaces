@@ -816,6 +816,76 @@ def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
     return sorted(imports, key=rank) + rest
 
 
+def _is_steami_block_object(stmt: ast.stmt) -> bool:
+    """`steami_<class> = Class(<constants>)`, the object a block creates."""
+    if not (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+    ):
+        return False
+    cls = _steami_constructor_class(stmt.value)
+    return (
+        cls is not None
+        and stmt.targets[0].id == _steami_block_name(stmt.value, cls)
+        and all(
+            _is_const_expr(a)
+            or (isinstance(a, ast.Attribute) and isinstance(a.value, ast.Name) and a.value.id == "steami")
+            for a in stmt.value.args
+        )
+        and all(_is_const_expr(k.value) for k in stmt.value.keywords)
+    )
+
+
+def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
+    """Move the top-level objects of the blocks right after the imports, as the blocks
+    write them: the screen first (with its begin()), then in the order of first use."""
+    start = 0
+    while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
+        start += 1
+    assigned: dict[str, int] = {}
+    for stmt in body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                assigned[node.id] = assigned.get(node.id, 0) + 1
+    objects: list[ast.Assign] = []
+    screen_begin: dict[str, ast.stmt] = {}
+    rest: list[ast.stmt] = []
+    for stmt in body[start:]:
+        if _is_steami_block_object(stmt) and assigned[stmt.targets[0].id] == 1:
+            objects.append(stmt)
+            continue
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and isinstance(stmt.value.func.value, ast.Name)
+            and stmt.value.func.attr == "begin"
+            and not stmt.value.args
+            and stmt.value.func.value.id in screen_vars
+            and stmt.value.func.value.id not in screen_begin
+            and any(o.targets[0].id == stmt.value.func.value.id for o in objects)
+        ):
+            screen_begin[stmt.value.func.value.id] = stmt
+            continue
+        rest.append(stmt)
+    if not objects:
+        return body
+    used = _first_use_order(rest)
+
+    def rank(obj: ast.Assign) -> tuple[int, int]:
+        name = obj.targets[0].id
+        return (0 if name in screen_vars else 1, used.get(name, len(used)))
+
+    hoisted: list[ast.stmt] = []
+    for obj in sorted(objects, key=rank):
+        hoisted.append(obj)
+        if obj.targets[0].id in screen_begin:
+            hoisted.append(screen_begin[obj.targets[0].id])
+    return body[:start] + hoisted + rest
+
+
 class _SubstituteNames(ast.NodeTransformer):
     def __init__(self, mapping: dict[str, ast.AST]) -> None:
         self.mapping = mapping
@@ -1009,7 +1079,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = cleaned_body
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
         ast.fix_missing_locations(tree)
@@ -1207,6 +1277,20 @@ class SteamiNormalizer(ast.NodeTransformer):
             and isinstance(node.value.func.value, ast.Name)
             and node.value.func.value.id == "Steami"
             and node.value.func.attr == "print_info"
+        ):
+            return None
+        # `sensor.begin()` alone: the blocks start the sensors themselves (only the
+        # screen block writes its begin()).
+        if (
+            not self.keep_diagnostics
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and isinstance(node.value.func.value, ast.Name)
+            and node.value.func.value.id in self.steami_vars
+            and node.value.func.value.id not in self.screen_vars
+            and node.value.func.attr == "begin"
+            and not node.value.args
+            and not node.value.keywords
         ):
             return None
         # Standalone `buttons.get_presses('A')` used to clear presses has no statement block:
