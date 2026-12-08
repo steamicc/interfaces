@@ -282,16 +282,32 @@ def _is_diagnostic_print(stmt: ast.stmt, steami_vars: set[str]) -> bool:
 STEAMI_STATUS_METHODS = {"error", "chip", "is_available", "status"}
 
 
-def _status_read_names(tree: ast.AST) -> set[str]:
-    """The objects whose error(), chip(), is_available() or status() the program reads."""
-    return {
-        node.func.value.id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.attr in STEAMI_STATUS_METHODS
-    }
+# Methods of the board that report what the begin() of the functions found.
+STEAMI_BOARD_STATUS_METHODS = {"last_error", "print_info", "calibrated"}
+
+
+def _status_read_names(tree: ast.AST, steami_vars: set[str]) -> set[str]:
+    """The objects whose error(), chip(), is_available() or status() the program reads.
+
+    A status read on anything but a known STeaMi variable (a parameter, a list
+    element...) may be any of them, as may a report of the board
+    (Steami.last_error(), print_info(), calibrated()): then every object counts."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        receiver = node.func.value
+        if isinstance(receiver, ast.Name) and receiver.id == "Steami":
+            if node.func.attr in STEAMI_BOARD_STATUS_METHODS:
+                return set(steami_vars)
+            continue
+        if node.func.attr not in STEAMI_STATUS_METHODS:
+            continue
+        if isinstance(receiver, ast.Name) and receiver.id in steami_vars:
+            names.add(receiver.id)
+        else:
+            return set(steami_vars)
+    return names
 
 
 def _begin_call(name: str) -> ast.Expr:
@@ -1475,7 +1491,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         # A begin() in a loop, a function or a branch restarts the sensor at that
         # point: it stays. The begin() put in place of a stripped guard follows the
         # same rule wherever it is.
-        status_read = _status_read_names(tree)
+        status_read = _status_read_names(tree, self.steami_vars)
         tree.body = [
             stmt
             for stmt in tree.body

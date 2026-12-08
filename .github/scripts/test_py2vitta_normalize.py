@@ -768,6 +768,35 @@ class SteamiInitTests(unittest.TestCase):
             ["steami_screen = Screen()", "steami_screen.begin()", "steami_microphone = Microphone()", "steami_microphone.begin()"],
         )
 
+    def test_begin_statement_is_kept_when_a_status_is_read_through_another_name(self):
+        # The object may reach error() under any name: a parameter, an element...
+        src = (
+            "from steami import Microphone\nm = Microphone()\nm.begin()\n"
+            "def montrer(c):\n    print(c.error())\nmontrer(m)\n"
+        )
+        self.assertIn("steami_microphone.begin()", normalize(src))
+        src = "from steami import Humidity\ncapteurs = [Humidity()]\nh = Humidity()\nh.begin()\nprint(capteurs[0].chip())\n"
+        self.assertIn("h.begin()", normalize(src))
+
+    def test_begin_statement_is_kept_when_the_board_reports_errors(self):
+        # Steami.last_error(), print_info() and calibrated() tell what begin() found.
+        for read in ("print(Steami.last_error())", "print(Steami.calibrated('lis2mdl'))"):
+            src = f"from steami import Distance, Steami\nd = Distance()\nd.begin()\n{read}\nprint(d.read())\n"
+            self.assertIn("steami_distance.begin()", normalize(src), read)
+        # print_info() is a diagnostic: it stays (with its begin) only when the diagnostics are kept.
+        src = "from steami import Distance, Steami\nd = Distance()\nd.begin()\nSteami.print_info()\nprint(d.read())\n"
+        out = SteamiNormalizer(keep_diagnostics=True).normalize(src)
+        self.assertIn("steami_distance.begin()\nSteami.print_info()", out)
+
+    def test_begin_statement_is_dropped_when_another_sensor_reads_its_status(self):
+        src = (
+            "from steami import Distance, Microphone\nd = Distance()\nd.begin()\nm = Microphone()\nm.begin()\n"
+            "print(m.error(), d.read())\n"
+        )
+        out = normalize(src)
+        self.assertNotIn("steami_distance.begin()", out)
+        self.assertIn("steami_microphone.begin()", out)
+
     def test_stripped_begin_guard_keeps_the_start_when_the_error_is_read(self):
         src = (
             "from steami import Microphone\nm = Microphone()\n"
