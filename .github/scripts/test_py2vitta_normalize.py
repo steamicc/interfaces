@@ -734,6 +734,30 @@ class SteamiInitTests(unittest.TestCase):
             lines[1:7], ["steami_screen = Screen()", "steami_screen.begin()", "", "def f():", "    return N", "N = 2 * 3"]
         )
 
+    def test_objects_are_ordered_as_the_blocks_generate_them(self):
+        # steamicc/interfaces#145: the blocks generate the start block, then the
+        # functions, then the forever loops; each object is declared at its first use.
+        src = (
+            "from steami import Battery, Led\nled = Led()\nbat = Battery()\n\n"
+            "def allumer():\n    led.on(Led.RED)\n"
+            "if not bat.begin():\n    print(str(bat.error()))\n    while True:\n        pass\n"
+            "while True:\n    allumer()\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("steami_battery = Battery()"), lines.index("steami_led = Led()"))
+
+    def test_objects_of_the_forever_loop_come_after_those_of_the_functions(self):
+        src = (
+            "from steami import Battery, Led\nled = Led()\nbat = Battery()\n\n"
+            "def mesurer():\n    return bat.current()\n"
+            "while True:\n    led.on(Led.RED)\n    print(str(mesurer()))\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("steami_battery = Battery()"), lines.index("steami_led = Led()"))
+        # Scratch toolbox: the forever loop is inside the start block, before the functions.
+        lines = SteamiNormalizer(toolbox="scratch").normalize(src).splitlines()
+        self.assertLess(lines.index("steami_led = Led()"), lines.index("steami_battery = Battery()"))
+
     def test_begin_in_a_loop_or_a_function_is_kept(self):
         src = "from steami import Distance\nd = Distance()\n\ndef f():\n    d.begin()\nwhile True:\n    d.begin()\n    f()\n"
         out = normalize(src)

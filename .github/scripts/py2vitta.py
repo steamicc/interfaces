@@ -1283,10 +1283,32 @@ def _is_definition_or_constant(stmt: ast.stmt) -> bool:
     )
 
 
-def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str]) -> list[ast.stmt]:
+def _is_forever_loop(stmt: ast.stmt) -> bool:
+    """`while True:` at the top level, which code2blocks makes a forever block."""
+    return isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and stmt.test.value is True
+
+
+def _block_generation_order(stmts: list[ast.stmt], toolbox: str) -> list[ast.stmt]:
+    """The top-level statements in the order the blocks generate them.
+
+    code2blocks puts the statements in the start block, each function in its own
+    block and each top-level `while True:` in a forever block (inside the start
+    block with the Scratch toolbox). py2vitta lays them out so that the blocks
+    are generated in this order: the start block, the functions, the forever
+    blocks.
+    """
+    functions = [s for s in stmts if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    loops = [s for s in stmts if toolbox != "scratch" and _is_forever_loop(s)]
+    start = [s for s in stmts if not any(s is t for t in functions + loops)]
+    return start + functions + loops
+
+
+def _hoist_steami_objects(
+    body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str], toolbox: str = "vittascience"
+) -> list[ast.stmt]:
     """Move the top-level objects of the blocks (STeaMi objects, connector pins) right
     after the imports, as the blocks write them: the screen first (with its begin()),
-    then in the order of first use."""
+    then in the order of their first use in the generated blocks (#145)."""
     start = 0
     while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
         start += 1
@@ -1330,7 +1352,7 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_va
         rest.append(stmt)
     if not objects:
         return body
-    used = _first_use_order(rest)
+    used = _first_use_order(_block_generation_order(rest, toolbox))
 
     def rank(obj: ast.Assign) -> tuple[int, int]:
         name = obj.targets[0].id
@@ -1421,8 +1443,10 @@ class _SubstituteNames(ast.NodeTransformer):
 class SteamiNormalizer(ast.NodeTransformer):
     """Deterministic Python AST normalizer for STeaMi Vittascience blocks."""
 
-    def __init__(self, *, keep_diagnostics: bool = False) -> None:
+    def __init__(self, *, keep_diagnostics: bool = False, toolbox: str = "vittascience") -> None:
         self.keep_diagnostics = keep_diagnostics
+        # The toolbox of the project: with Scratch, the forever loop is in the start block.
+        self.toolbox = toolbox
         self.steami_vars: set[str] = set()
         self.screen_vars: set[str] = set()
         self.buttons_vars: set[str] = set()
@@ -1625,7 +1649,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars)
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars, self.toolbox)
         tree.body = _hoist_definitions(tree.body, self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
@@ -2923,6 +2947,23 @@ try {
           b.moveBy(xRight - pos.x, yRight - pos.y);
           yRight += Math.ceil(height) + 60;
         }
+        // The code is generated in the order of ws.getTopBlocks(true): by y + x * sin(3°)
+        // of each block's bounding box. The forever blocks go down until they come after
+        // the last function, so the order is always: start block, functions, forever
+        // blocks, the order py2vitta's normalizer gives the objects (#145).
+        const scan = Math.sin(3 * Math.PI / 180);
+        const key = (b) => {
+          const rect = b.getBoundingRectangle();
+          return rect.top + scan * rect.left;
+        };
+        const forevers = primary.filter((b) => b.type === 'forever');
+        if (forevers.length && secondary.length) {
+          const last = Math.max(...secondary.map(key));
+          if (key(forevers[0]) <= last) {
+            const shift = Math.ceil(last - key(forevers[0])) + 20;
+            for (const b of forevers) b.moveBy(0, shift);
+          }
+        }
       }
       const allBlocks = ws.getAllBlocks(false);
       const generic = allBlocks
@@ -3031,7 +3072,7 @@ def convert_files(
     for src in inputs:
         try:
             raw = src.read_text(encoding="utf-8")
-            normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics)
+            normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics, toolbox=toolbox)
             normalized = normalizer.normalize(raw)
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             failures.append(_error_result(src, None, f"normalization failed: {type(exc).__name__}: {exc}"))
