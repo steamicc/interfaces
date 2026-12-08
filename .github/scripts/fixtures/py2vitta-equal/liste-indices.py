@@ -15,7 +15,7 @@ indice = 0
 while True:
     ecran.clear()
     ecran.title(str(noms[int(indice)]))
-    mesures[int(indice)] = micro.read()
+    mesures[int(indice)] = round(micro.read())
     grille[int(indice / 2)][int(indice % 2)] = indice
     mesures[int(indice)] += 1
     ecran.subtitle(str(micro.read()))
@@ -23,6 +23,7 @@ while True:
     mesures.append(indice)
     ancienne = mesures.pop(0)
     derniere = mesures.pop()
-    mesures.append(ancienne + derniere)
+    mesures.append(0)
+    print(str(ancienne + derniere))
     indice = (indice + 1) % 4
     sleep_ms(200)

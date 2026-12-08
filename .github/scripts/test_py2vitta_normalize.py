@@ -281,6 +281,40 @@ class ForLoopRewriteTests(unittest.TestCase):
         self.assertIn("totals[int(k)] = totals[int(k)] + 2", out)
         self.assertEqual(run(out), run(src))
 
+    def test_subscript_augassign_of_mutable_items_untouched(self):
+        # `+=` on a list item extends that list in place: every alias sees it.
+        # `g[k] = g[k] + b` builds a new list instead (review of #159).
+        for index in ("int(i)", "i", "0"):
+            for op in ("+= b", "*= 2"):
+                with self.subTest(index=index, op=op):
+                    src = f"a = [1]\nb = [9]\ng = [a, [2]]\ni = 0\ng[{index}] {op}\nprint(a)\n"
+                    out = normalize(src)
+                    self.assertIn(f"g[{index}] {op}", out)
+                    self.assertEqual(run(out), run(src))
+
+    def test_subscript_augassign_untouched_when_items_are_not_provably_immutable(self):
+        cases = {
+            # an item assigned a value that may be a list
+            "read": "def f():\n    return [1]\nt = [0, 0]\nt[0] = f()\ny = [2]\nt[0] += y\nprint(t)\n",
+            # an item appended from a name that may hold a list
+            "append": "x = [1]\nt = [0]\nt.append(x)\ni = 1\ny = [2]\nt[i] += y\nprint(x)\n",
+            # the list itself is shared with another name
+            "alias": "t = [0, 0]\nu = t\nt[1] += 1\nprint(u)\n",
+            # the added value may be a list: 3 * [1] makes the item a list
+            "mult": "t = [3]\nv = [1]\nt[0] *= v\nprint(t)\n",
+        }
+        for name, src in cases.items():
+            with self.subTest(name=name):
+                out = normalize(src)
+                self.assertRegex(out, r"t\[\w+\] [+*]=")
+                self.assertEqual(run(out), run(src))
+
+    def test_subscript_augassign_of_numbers_from_scalar_names_rewrites(self):
+        src = "t = [0] * 3\nn = 0\nfor k in range(3):\n    n = n + 1\n    t[k] += n * 2\nprint(t)\n"
+        out = normalize(src)
+        self.assertIn("t[k] = t[k] + n * 2", out)
+        self.assertEqual(run(out), run(src))
+
     def test_subscript_augassign_at_int_index_untouched_when_int_is_bound(self):
         src = "def int(v):\n    return 0\ntotals = [0] * 3\nk = 1\ntotals[int(k)] += 2\n"
         self.assertIn("totals[int(k)] += 2", normalize(src))

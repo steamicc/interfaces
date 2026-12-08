@@ -751,6 +751,12 @@ function cleanupSteamiBoilerplate(p2b) {
 	}
 }
 
+// An override of a Python2Blocks method that cannot be installed is reported:
+// the shared translation would otherwise stay in place without a word.
+function warnMissingOverride(method) {
+	console.warn(`STeaMi code-to-blocks: window.Python2Blocks.${method} is missing, the STeaMi override is not installed`);
+}
+
 function wrapPrototype(name, handler) {
 	const previous = utils.prototypeBlocks[name];
 	utils.prototypeBlocks[name] = function (...args) {
@@ -1749,7 +1755,7 @@ wrapPrototype('subtitle', function (type, identifier, values, mutations, stateme
 // the str() of a call (`print(str(f()))`), so the value marks it to keep it.
 function keepTextOfCall(node) {
 	const n = unwrapParens(node);
-	if (unwrapStr(n) !== n && unwrapStr(n)?.type === 'call') n.steamiKeepStr = true;
+	if (unwrapStr(n) !== n && unwrapParens(unwrapStr(n))?.type === 'call') n.steamiKeepStr = true;
 	return node;
 }
 
@@ -2260,6 +2266,10 @@ function intIndex(node) {
 	if (node?.type !== 'call' || node.children?.[0]?.type !== 'identifier' || node.children[0].text !== 'int') return null;
 	const args = callArgs(node);
 	if (args.length !== 1 || ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(args[0].type)) return null;
+	// int(3) or int(2.5): the block would write the number itself, l[3] or l[2]
+	if (['integer', 'float'].includes(unwrapParens(args[0])?.type)) return null;
+	const sign = args[0].type === 'unary_operator' ? unwrapParens(args[0].children?.[1]) : null;
+	if (['integer', 'float'].includes(sign?.type)) return null;
 	return { where: 'FROM_START', at: args[0] };
 }
 
@@ -2286,6 +2296,7 @@ function itemBlock(type, list, position, extra = {}) {
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineSubscriptExpressionBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineSubscriptExpressionBlockType');
 	if (typeof generic === 'function' && !generic.steamiListIndex) {
 		const listIndex = function (node, ...rest) {
 			const parts = subscriptParts(node);
@@ -2450,6 +2461,7 @@ utils.translateFinallyClause = true;
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineGlobalBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineGlobalBlockType');
 	if (typeof generic === 'function' && !generic.steamiKeepsAllNames) {
 		const keepsAllNames = function (node, ...rest) {
 			const names = (node.children || []).filter((child) => child.type === 'identifier');
@@ -2477,6 +2489,7 @@ function decodePythonEscapes(text) {
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineStringLiteralBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineStringLiteralBlockType');
 	if (typeof generic === 'function' && !generic.steamiKeepsQuotes) {
 		const keepsQuotes = function (node, ...rest) {
 			const result = generic.call(this, node, ...rest);
@@ -2535,6 +2548,7 @@ function importedScreenColors(code) {
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineIdentifierBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineIdentifierBlockType');
 	if (typeof generic === 'function' && !generic.steamiScreenColors) {
 		const screenColors = function (node, ...rest) {
 			if (STEAMI_SCREEN_COLORS.has(node?.text) && importedScreenColors(this.code).has(node.text)) {
@@ -2663,6 +2677,7 @@ function screenColorTuples(p2b) {
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineTupleBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineTupleBlockType');
 	if (typeof generic === 'function' && !generic.steamiScreenColors) {
 		const rgb = function (node, ...rest) {
 			const items = (node?.children || []).filter((c) => !['(', ')', ',', 'comment'].includes(c.type));

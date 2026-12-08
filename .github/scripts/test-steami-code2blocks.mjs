@@ -2218,13 +2218,18 @@ c = l[-i]
 d = s[i]
 e = list(l)[0]
 f = l[+1]
+g = l[int(2)]
+h = l[int(1.5)]
 `,
     expectTypes: [],
     allowGeneric: true,
     genericMustInclude: ['untranslatable_expression:l[i]', 'untranslatable_expression:l[i + 1]',
       'untranslatable_expression:l[-i]', 'untranslatable_expression:s[i]', 'untranslatable_expression:list(l)[0]',
-      'untranslatable_expression:l[+1]'],
-    regenMustInclude: ['a = l[i]\n', 'b = l[i + 1]\n', 'c = l[-i]\n', 'd = s[i]\n', 'e = list(l)[0]\n', 'f = l[+1]\n'],
+      'untranslatable_expression:l[+1]',
+      // review of #159: the block would write l[2] and l[1]
+      'untranslatable_expression:l[int(2)]', 'untranslatable_expression:l[int(1.5)]'],
+    regenMustInclude: ['a = l[i]\n', 'b = l[i + 1]\n', 'c = l[-i]\n', 'd = s[i]\n', 'e = list(l)[0]\n', 'f = l[+1]\n',
+      'g = l[int(2)]\n', 'h = l[int(1.5)]\n'],
     regenMustExclude: ['int(i'],
   },
   {
@@ -2260,13 +2265,14 @@ l[-i] = 7
 l[0:1] = [8]
 l[+1] = 9
 list(l)[0] = 10
+l[int(2)] = 11
 `,
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['lists_setIndex'],
     genericMustInclude: ['untranslatable_block:l[i] = 5', 'untranslatable_block:l[i + 1] = 6',
       'untranslatable_block:l[-i] = 7', 'untranslatable_block:l[0:1] = [8]', 'untranslatable_block:l[+1] = 9',
-      'untranslatable_block:list(l)[0] = 10'],
+      'untranslatable_block:list(l)[0] = 10', 'untranslatable_block:l[int(2)] = 11'],
     regenMustExclude: ['l[0] = ', 'NaN'],
   },
   {
@@ -2294,6 +2300,7 @@ print(l.pop())
     code: `l = [1, 2, 3]
 i = 1
 a = l.pop(i)
+b = l.pop(int(2))
 l.pop(i)
 l.pop(int(i))
 l.pop()
@@ -2302,8 +2309,9 @@ l.pop(0)
     expectTypes: ['lists_getIndex'],
     countTypes: {lists_getIndex: 3},
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_expression:l.pop(i)', 'untranslatable_block:l.pop(i)'],
-    regenMustInclude: ['a = l.pop(i)\n', '\nl.pop(i)\n', 'l.pop(int(i))\n', 'l.pop()\n', 'l.pop(0)\n'],
+    genericMustInclude: ['untranslatable_expression:l.pop(i)', 'untranslatable_block:l.pop(i)',
+      'untranslatable_expression:l.pop(int(2))'],
+    regenMustInclude: ['a = l.pop(i)\n', 'b = l.pop(int(2))\n', '\nl.pop(i)\n', 'l.pop(int(i))\n', 'l.pop()\n', 'l.pop(0)\n'],
   },
   {
     // steamicc/interfaces#158: the subtitle keeps the str() of a call, as the
@@ -2319,9 +2327,10 @@ ecran.subtitle(str(micro.read()))
 ecran.subtitle(*str(str(round(micro.read()))).split('\\n'))
 ecran.subtitle(humidite.chip())
 ecran.subtitle(*str(humidite.chip()).split('\\n'))
+ecran.subtitle(str((micro.read())))
 `,
     expectTypes: ['display_steami_subtitle', 'variables_force_type', 'sensors_steami_microphoneLevel'],
-    countTypes: {display_steami_subtitle: 4, variables_force_type: 2},
+    countTypes: {display_steami_subtitle: 5, variables_force_type: 3},
     regenMustInclude: ["steami_screen.subtitle(*str(str(steami_microphone.read())).split('\\n'))\n",
       "steami_screen.subtitle(*str(str(round(steami_microphone.read()))).split('\\n'))\n",
       // the block's own str() is not kept twice
@@ -2903,6 +2912,35 @@ try {
       return {blocks, generic};
     })()`);
     console.log(`${file.split('/').pop()}: ${res.blocks.length} blocks, generic=${res.generic.length} (${res.generic.join(', ')})`);
+  }
+
+  // Review of steamicc/interfaces#159: an override of a Python2Blocks method
+  // warns when the instance or the method is missing at load time, instead of
+  // leaving the shared translation in place without a word. Last check: the
+  // module is evaluated again, and its interceptors are registered twice.
+  const missing = await tab.evaluate(`(async () => {
+    const saved = window.Python2Blocks;
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => { warnings.push(args.map(String).join(' ')); };
+    try {
+      delete window.Python2Blocks;
+      await import('/openInterface/steami/assets/js/blocks/code2Blocks/ast_steami.js?missing-python2blocks');
+    } catch (e) {
+      warnings.push('ERROR ' + e);
+    } finally {
+      console.warn = warn;
+      window.Python2Blocks = saved;
+    }
+    return warnings;
+  })()`);
+  const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
+    'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType'];
+  const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
+  console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
+  if (unwarned.length) {
+    console.log('  not warned:', unwarned, 'warnings:', missing);
+    failed += 1;
   }
 
   if (failed > 0) process.exitCode = 1;
