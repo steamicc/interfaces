@@ -94,7 +94,7 @@ const STEAMI_HANDLE_EXTRA_METHODS = {
 	Compass: new Set(['calibrate']),
 	Magnetometer: new Set(['calibrate']),
 	Buttons: new Set(['is_pressed', 'was_pressed', 'was_released', 'get_presses', 'wait_for_press']),
-	Microphone: new Set(['set_window']),
+	Microphone: new Set(['set_window', 'readinto']),
 	Screen: new Set([
 		'clear', 'show', 'title', 'subtitle', 'value', 'gauge', 'bar', 'graph',
 		'menu', 'compass', 'watch', 'face', 'text_height', 'text', 'pixel',
@@ -1300,6 +1300,17 @@ for (const method of ZERO_ARG_METHODS) {
 			}
 			return null;
 		}
+		// The threshold of frequency(): its optional input (steamicc/interfaces#157).
+		if (cls === 'Microphone' && method === 'frequency' && (positional.length > 0 || kwKeys.length > 0)) {
+			if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+			const singlePos = positional.length === 1 && kwKeys.length === 0;
+			const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.min_db);
+			if (singlePos || singleKw) {
+				markInstanceUsed(identifier);
+				return makeBlock('sensors_steami_microphoneFrequency', {}, { MIN_DB: positional[0] || kwargs.min_db });
+			}
+			return null;
+		}
 		// These blocks have no input for method arguments: an explicit argument
 		// (altitude(sea_level), is_shaken(threshold), read(timeout)...) must stay
 		// raw rather than be silently dropped.
@@ -1359,6 +1370,19 @@ wrapPrototype('set_window', function (type, identifier, values, mutations, state
 	if (!singlePos && !singleKw) return null;
 	markInstanceUsed(identifier);
 	return makeBlock('sensors_steami_microphoneWindow', {}, { MS: positional[0] || kwargs.ms });
+});
+
+// Microphone: `n = mic.readinto(buf)`, the samples into a buffer (steamicc/interfaces#157).
+wrapPrototype('readinto', function (type, identifier, values, mutations, statementsNode) {
+	if (steamiClassInfo(identifier)?.shortName !== 'Microphone') return null;
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	const kwKeys = Object.keys(kwargs);
+	const singlePos = positional.length === 1 && kwKeys.length === 0;
+	const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.buf);
+	if (!singlePos && !singleKw) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('sensors_steami_microphoneReadInto', {}, { BUFFER: positional[0] || kwargs.buf });
 });
 
 // Proximity: `proximity.is_near(threshold)`
@@ -1710,9 +1734,31 @@ wrapPrototype('subtitle', function (type, identifier, values, mutations, stateme
 	return makeBlock('display_steami_subtitle', {}, { TEXT: text });
 });
 
+// value() draws str(x) and x alike, except a float out of range: x shows '--',
+// str(x) shows 'nan' (steamicc/interfaces#153). The shared translation drops
+// the str() of a call (`print(str(f()))`), so the value marks it to keep it.
+function keepTextOfCall(node) {
+	const n = unwrapParens(node);
+	if (unwrapStr(n) !== n && unwrapStr(n)?.type === 'call') n.steamiKeepStr = true;
+	return node;
+}
+
+utils.callInterceptors.push((node) => {
+	if (!node.steamiKeepStr) return null;
+	return {
+		type: 'variables_force_type',
+		fields: { TYPE: 'TEXT' },
+		values: { VALUE: null },
+		mutations: {},
+		statementsNode: { VALUE: unwrapStr(node) },
+		statement: null,
+	};
+});
+
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1, keywords: ['color'] },
-		({ val, unit, color }) => makeBlock('display_steami_value', {}, withColor({ VALUE: val, UNIT: unit || strNode('') }, color)));
+		({ val, unit, color }) => makeBlock('display_steami_value', {},
+			withColor({ VALUE: keepTextOfCall(val), UNIT: unit || strNode('') }, color)));
 });
 
 wrapPrototype('gauge', function (type, identifier, values, mutations, statementsNode) {

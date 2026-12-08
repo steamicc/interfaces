@@ -53,13 +53,35 @@ Blockly.Python.sensors_steami_gestureTimeout = (block) =>
     steamiReading("Gesture", `read(${steamiValue(block, "TIMEOUT", "0")})`);
 Blockly.Python.sensors_steami_microphoneLevel = () => steamiReading("Microphone", "read()");
 Blockly.Python.sensors_steami_microphoneLoud = () => steamiReading("Microphone", "is_loud()");
-Blockly.Python.sensors_steami_microphoneFrequency = () => steamiReading("Microphone", "frequency()");
+// Empty threshold: frequency() and its 50 dB SPL (steamicc/interfaces#157).
+Blockly.Python.sensors_steami_microphoneFrequency = (block) =>
+    steamiReading("Microphone", `frequency(${steamiValue(block, "MIN_DB", "")})`);
 Blockly.Python.sensors_steami_microphoneWindow = (block) =>
     steamiInstance("Microphone") + `.set_window(${steamiValue(block, "MS", "200")})` + NEWLINE;
 Blockly.Python.sensors_steami_microphoneReady = () => steamiReading("Microphone", "level_ready()");
 Blockly.Python.sensors_steami_microphonePeak = () => steamiReading("Microphone", "peak()");
 Blockly.Python.sensors_steami_microphoneLoudThreshold = (block) =>
     steamiReading("Microphone", `is_loud(${steamiValue(block, "THRESHOLD", "70")})`);
+
+// A buffer of samples for readinto(): array('h') of 16-bit signed integers,
+// 16 samples per millisecond (steamicc/interfaces#157).
+function steamiSampleArray() {
+    Blockly.Python.addImport("array", "from array import array");
+}
+
+function steamiSampleBuffer(size) {
+    steamiSampleArray();
+    return `array('h', bytes(2 * ${size}))`;
+}
+
+Blockly.Python.sensors_steami_microphoneBuffer = function (block) {
+    const size = Blockly.Python.valueToCode(block, "SIZE", Blockly.Python.ORDER_MULTIPLICATIVE) || "1600";
+    return [steamiSampleBuffer(size), Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+// Empty buffer input: the 1600 samples (100 ms) the toolbox puts there.
+Blockly.Python.sensors_steami_microphoneReadInto = (block) =>
+    steamiReading("Microphone", `readinto(${steamiValue(block, "BUFFER", "") || steamiSampleBuffer("1600")})`);
 
 Blockly.Python.sensors_steami_distance = function (block) {
     switch (block.getFieldValue("UNIT")) {

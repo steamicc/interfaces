@@ -804,5 +804,44 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         ],
         "inputsInline": true,
         "output": null
+    },
+    {
+        "type": "io_steami_printInfo",
+        "message0": "%{BKY_IO_STEAMI_PRINTINFO_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_PRINTINFO_TOOLTIP}",
+        "style": "io_blocks",
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "io_steami_boardRevision",
+        "message0": "%{BKY_IO_STEAMI_BOARDREVISION_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDREVISION_TOOLTIP}",
+        "style": "io_blocks",
+        "output": "Number"
+    },
+    {
+        "type": "io_steami_boardOrigin",
+        "message0": "%{BKY_IO_STEAMI_BOARDORIGIN_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDORIGIN_TOOLTIP}",
+        "style": "io_blocks",
+        "output": "String"
+    },
+    {
+        "type": "io_steami_i2cScan",
+        "message0": "%{BKY_IO_STEAMI_I2CSCAN_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_I2CSCAN_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "BUS",
+                "options": [
+                    ["%{BKY_IO_STEAMI_I2CSCAN_INTERNAL}", "INT"],
+                    ["%{BKY_IO_STEAMI_I2CSCAN_EXTERNAL}", "EXT"]
+                ]
+            }
+        ],
+        "output": "Array"
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)

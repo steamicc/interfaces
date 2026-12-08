@@ -372,9 +372,47 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEFREQUENCY_TITLE}",
         "style": "sensors_blocks",
         "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEFREQUENCY_TOOLTIP}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "MIN_DB",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
         "extensions": [
             "block_init_helpurl"
         ],
+        "output": "Number"
+    },
+    {
+        "type": "sensors_steami_microphoneBuffer",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEBUFFER_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEBUFFER_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "SIZE",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Array"
+    },
+    {
+        "type": "sensors_steami_microphoneReadInto",
+        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEREADINTO_TITLE}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEREADINTO_TOOLTIP}",
+        "style": "sensors_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "BUFFER",
+                "check": "Array"
+            }
+        ],
+        "inputsInline": true,
         "output": "Number"
     },
     {
