@@ -37,9 +37,9 @@ class TimeImportTests(unittest.TestCase):
         self.assertIn("import utime", out)
         self.assertIn("utime.sleep(1)", out)
 
-    def test_ticks_keep_time_import(self):
-        # time.ticks_ms/ticks_diff are not rewritten to utime: dropping
-        # `import time` would leave the converted project with a NameError.
+    def test_ticks_use_utime_like_the_blocks(self):
+        # steamicc/interfaces#130: the timing blocks write utime.ticks_*; on
+        # MicroPython time and utime are the same module.
         src = (
             "import time\n"
             "t0 = time.ticks_ms()\n"
@@ -47,10 +47,17 @@ class TimeImportTests(unittest.TestCase):
             "print(time.ticks_diff(time.ticks_ms(), t0))\n"
         )
         out = normalize(src)
-        self.assertIn("import time", out)
+        self.assertNotIn("import time", out)
         self.assertIn("import utime", out)
-        self.assertIn("time.ticks_ms()", out)
+        self.assertIn("utime.ticks_diff(utime.ticks_ms(), t0)", out)
         self.assertIn("utime.sleep(1)", out)
+
+    def test_other_time_functions_keep_time_import(self):
+        # Without a utime equivalent written by the blocks (time.time()):
+        # dropping `import time` would leave the project with a NameError.
+        out = normalize("import time\nprint(time.time())\ntime.sleep(1)\n")
+        self.assertIn("import time", out)
+        self.assertIn("time.time()", out)
 
     def test_from_time_import_sleep(self):
         out = normalize("from time import sleep\nsleep(1)\n")
@@ -210,10 +217,10 @@ class ForLoopRewriteTests(unittest.TestCase):
         out = normalize(src)
         self.assertNotIn("for i in range(3)", out)
 
-    def test_throwaway_target_uses_i_when_free(self):
+    def test_throwaway_target_uses_the_name_of_the_repeat_block(self):
         src = "for _ in range(3):\n    print(1)\n"
         out = normalize(src)
-        self.assertIn("for i in range(3)", out)
+        self.assertIn("for count in range(3)", out)
 
     def test_zip_over_indexable_sequences_rewrites_with_min_len(self):
         src = (
@@ -510,6 +517,33 @@ class CanonicalNamesTests(unittest.TestCase):
         self.assertEqual(out.count("import utime"), 1)
 
 
+class PadNameTests(unittest.TestCase):
+    """The pad blocks name their object after the pin: `steami_pad_p24` (steamicc/interfaces#130)."""
+
+    def test_pad_named_after_its_pin(self):
+        for name in ("pad_p24", "pad", "steami_pad"):
+            with self.subTest(name=name):
+                out = normalize(f"from steami import PAD_P24, Pad\n{name} = Pad(PAD_P24)\nprint({name}.read())\n")
+                self.assertIn("steami_pad_p24 = Pad(PAD_P24)", out)
+                self.assertIn("print(steami_pad_p24.read())", out)
+
+    def test_two_pads_on_two_pins_are_both_named(self):
+        out = normalize(
+            "import steami\na = steami.Pad(steami.PAD_P24)\nb = steami.Pad(steami.PAD_P25)\nprint(a.read(), b.read())\n"
+        )
+        self.assertIn("steami_pad_p24 = steami.Pad(steami.PAD_P24)", out)
+        self.assertIn("steami_pad_p25 = steami.Pad(steami.PAD_P25)", out)
+
+    def test_two_pads_on_one_pin_are_not_renamed(self):
+        out = normalize("from steami import PAD_P24, Pad\na = Pad(PAD_P24)\nb = Pad(PAD_P24)\nprint(a.read(), b.read())\n")
+        self.assertIn("a = Pad(PAD_P24)", out)
+        self.assertNotIn("steami_pad", out)
+
+    def test_pad_with_a_computed_pin_is_not_renamed(self):
+        out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
+        self.assertIn("pad = Pad(p)", out)
+
+
 class CanonicalNamesGuardTests(unittest.TestCase):
     def test_global_declaration_blocks_rename(self):
         out = normalize("from steami import Screen\necran = Screen()\ndef f():\n    global ecran\n    ecran = 3\nf()\necran.clear()\n")
@@ -543,6 +577,217 @@ class ImportOrderTests(unittest.TestCase):
     def test_imports_follow_first_use(self):
         out = normalize("import time\nfrom steami import Temperature\nt = Temperature()\nwhile True:\n    print(t.read())\n    time.sleep(1)\n")
         self.assertEqual(out.splitlines()[:2], ["from steami import Temperature", "import utime"])
+
+
+class SampleGapTests(unittest.TestCase):
+    """Gaps between the samples and the code the blocks regenerate (steamicc/interfaces#130)."""
+
+    def test_augmented_assignment_is_written_out(self):
+        # The blocks write `x = x + 1` (change block, arithmetic block).
+        src = "x = 7\ny = 2\nx += 1\nx += y + 1\nx -= y\nx *= 3\nx /= 2\nx %= 4\nprint(x)\n"
+        out = normalize(src)
+        for line in ("x = x + 1", "x = x + (y + 1)", "x = x - y", "x = x * 3", "x = x / 2", "x = x % 4"):
+            self.assertIn(line + "\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_parameter_is_kept(self):
+        # The caller's list is extended in place: `liste = liste + autre` would not.
+        src = "def ajoute(liste, autre):\n    liste += autre\nL = [1]\najoute(L, [2])\nprint(L)\n"
+        out = normalize(src)
+        self.assertIn("liste += autre", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_bytearray_is_kept(self):
+        src = "buf = bytearray(2)\nB = buf\nbuf += b'x'\nprint(B)\n"
+        out = normalize(src)
+        self.assertIn("buf += b'x'", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_set_is_kept(self):
+        src = "s = {1, 2}\nt = s\ns -= {1}\ns |= {3}\nprint(sorted(t))\n"
+        out = normalize(src)
+        self.assertIn("s -= {1}", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_an_unknown_value_is_kept(self):
+        out = normalize("x = foo()\nx += 1\n")
+        self.assertIn("x += 1", out)
+
+    def test_augmented_assignment_of_a_list_variable_is_kept(self):
+        # A list grows in place: other names bound to it see the change.
+        out = normalize("L = [1]\nM = L\nL += M\nprint(M)\n")
+        self.assertIn("L += M", out)
+
+    def test_repeat_loop_uses_the_name_of_the_repeat_block(self):
+        # `for i in range(n)` without i in the loop is a repeat block: `for count in range(int(n))`.
+        src = "n = 3\nfor i in range(n):\n    for j in range(2):\n        print('x')\nfor k in range(4):\n    print(n)\n"
+        out = normalize(src)
+        self.assertIn("for count2 in range(int(n)):\n    for count in range(2):\n", out)
+        self.assertIn("for count3 in range(4):\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_repeat_loop_name_avoids_the_names_of_the_program(self):
+        out = normalize("count = 1\nfor i in range(2):\n    print(count)\n")
+        self.assertIn("for count2 in range(2):", out)
+
+    def test_loop_variable_used_after_the_loop_is_kept(self):
+        out = normalize("for i in range(2):\n    print('x')\nprint(i)\n")
+        self.assertIn("for i in range(2):", out)
+
+    def test_discarded_value_uses_the_name_of_the_blocks(self):
+        # `_` is reserved by the blocks, which write `_2`.
+        out = normalize("from steami import Buttons\nb = Buttons()\nb.get_presses('A')\n_ = 3\n")
+        self.assertIn("_2 = steami_buttons.get_presses('A')", out)
+        self.assertIn("_2 = 3", out)
+        self.assertNotIn("_ =", out)
+
+    def test_discard_name_is_kept_when_it_names_a_function(self):
+        out = normalize("def _():\n    return 1\n_ = _()\nprint(_)\n")
+        self.assertIn("def _():", out)
+        self.assertNotIn("_2", out)
+
+    def test_global_with_several_names_is_split(self):
+        # The global block holds one name.
+        src = "a = 0\nb = 0\n\ndef f():\n    global a, b\n    a = 1\n    b = 2\nf()\nprint(a, b)\n"
+        out = normalize(src)
+        self.assertIn("    global a\n    global b\n", out)
+        self.assertEqual(run(out), run(src))
+
+
+class SteamiInitTests(unittest.TestCase):
+    """The blocks create the STeaMi objects first, the screen first (steamicc/interfaces#130)."""
+
+    def test_begin_statement_of_a_sensor_is_dropped(self):
+        out = normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
+        self.assertNotIn("begin()", out)
+
+    def test_begin_of_the_screen_is_kept(self):
+        out = normalize("from steami import Screen\ns = Screen()\ns.begin()\ns.clear()\n")
+        self.assertIn("steami_screen = Screen()\nsteami_screen.begin()\n", out)
+
+    def test_begin_used_as_a_value_is_kept(self):
+        out = normalize("from steami import Distance\nd = Distance()\nwhile not d.begin():\n    pass\n")
+        self.assertIn("steami_distance.begin()", out)
+
+    def test_objects_follow_the_imports_screen_first_then_by_first_use(self):
+        src = (
+            "from steami import Light, Color, Screen\n"
+            "import utime\n"
+            "PAUSE = 10\n"
+            "l = Light()\n"
+            "c = Color()\n"
+            "s = Screen()\n"
+            "s.begin()\n"
+            "while True:\n"
+            "    r, v, b = c.read()\n"
+            "    print(l.read(), r)\n"
+            "    s.clear()\n"
+            "    utime.sleep_ms(PAUSE)\n"
+        )
+        lines = normalize(src).splitlines()
+        start = lines.index("steami_screen = Screen()")
+        self.assertEqual(
+            lines[start:start + 5],
+            ["steami_screen = Screen()", "steami_screen.begin()", "steami_color = Color()", "steami_light = Light()", "PAUSE = 10"],
+        )
+
+    def test_objects_are_not_moved_above_a_board_call(self):
+        # The screen depends on the release probed by Steami.begin().
+        src = "from steami import Screen, Steami\nSteami.begin('V1b')\ns = Screen()\ns.begin()\ns.clear()\n"
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("Steami.begin('V1b')"), lines.index("steami_screen = Screen()"))
+
+    def test_objects_are_not_moved_above_a_statement_with_effects(self):
+        src = "import gc\nfrom steami import Screen\ngc.collect()\ns = Screen()\ns.begin()\ns.clear()\n"
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("gc.collect()"), lines.index("steami_screen = Screen()"))
+
+    def test_objects_move_above_constants_and_functions(self):
+        src = "from steami import Screen\nN = 2 * 3\n\ndef f():\n    return N\ns = Screen()\ns.begin()\ns.clear()\nprint(f())\n"
+        lines = normalize(src).splitlines()
+        self.assertEqual(lines[1:4], ["steami_screen = Screen()", "steami_screen.begin()", "N = 2 * 3"])
+
+    def test_begin_in_a_loop_or_a_function_is_kept(self):
+        src = "from steami import Distance\nd = Distance()\n\ndef f():\n    d.begin()\nwhile True:\n    d.begin()\n    f()\n"
+        out = normalize(src)
+        self.assertEqual(out.count("steami_distance.begin()"), 2)
+
+    def test_begin_statement_is_dropped_with_keep_diagnostics(self):
+        # A bare begin() is the start of the sensor, not a diagnostic.
+        out = SteamiNormalizer(keep_diagnostics=True).normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
+        self.assertNotIn("begin()", out)
+
+    def test_object_on_a_computed_argument_stays_in_place(self):
+        out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
+        self.assertEqual(out.splitlines()[1:3], ["p = 24", "pad = Pad(p)"])
+
+
+class ScreenCallTests(unittest.TestCase):
+    """Screen calls written as the blocks write them (steamicc/interfaces#130)."""
+
+    HEAD = "from steami import Screen\ns = Screen()\nh = 3\n"
+
+    def screen(self, line: str) -> str:
+        return normalize(self.HEAD + line + "\n").splitlines()[-1]
+
+    def test_gauge_and_graph_bounds_are_positional(self):
+        self.assertEqual(self.screen("s.gauge(h, min_val=0, max_val=100)"), "steami_screen.gauge(h, 0, 100)")
+        self.assertEqual(self.screen("s.gauge(h)"), "steami_screen.gauge(h, 0, 100)")
+        self.assertEqual(self.screen("s.gauge(h, max_val=50, color=1)"), "steami_screen.gauge(h, 0, 50)")
+        self.assertEqual(self.screen("s.graph([h], min_val=950, max_val=1050)"), "steami_screen.graph([h], 950, 1050)")
+        self.assertEqual(self.screen("s.graph([h], 5)"), "steami_screen.graph([h], 5, 100)")
+
+    def test_bar_maximum_is_written(self):
+        self.assertEqual(self.screen("s.bar(h)"), "steami_screen.bar(h, 100)")
+        self.assertEqual(self.screen("s.bar(h, max_val=50)"), "steami_screen.bar(h, 50)")
+        self.assertEqual(self.screen("s.bar(h, y_offset=4)"), "steami_screen.bar(h, y_offset=4)")
+
+    def test_gauge_with_an_option_without_block_is_kept(self):
+        self.assertEqual(self.screen("s.gauge(h, arc_width=4)"), "steami_screen.gauge(h, arc_width=4)")
+
+    def test_dynamic_subtitle_is_split_into_lines(self):
+        self.assertEqual(self.screen("s.subtitle(str(h))"), "steami_screen.subtitle(*str(str(h)).split('\\n'))")
+        # A text drawn on one line (with its line break) stays one line.
+        self.assertEqual(self.screen("s.subtitle('a\\nb')"), "steami_screen.subtitle('a\\nb')")
+        self.assertEqual(self.screen("s.subtitle('ab')"), "steami_screen.subtitle('ab')")
+        self.assertEqual(self.screen("s.subtitle('a', str(h))"), "steami_screen.subtitle('a', str(h))")
+
+    def test_menu_selection_is_a_keyword(self):
+        self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")
+        self.assertEqual(self.screen("s.menu(['a', 'b'], selected=h)"), "steami_screen.menu(['a', 'b'], selected=h)")
+        self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
+
+
+class RunnerRetryTests(unittest.TestCase):
+    """A Node runner that fails before any result (Chrome not ready) is run once more:
+    the CI of the samples once lost a whole batch to it (steamicc/interfaces#130)."""
+
+    @staticmethod
+    def completed(code, stdout="", stderr=""):
+        return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+    def test_failed_phase_is_run_once_more(self):
+        runs = [self.completed(1, stderr="Vittascience STeaMi ready timed out"), self.completed(0, stdout="[1]")]
+        err = io.StringIO()
+        with mock.patch.object(py2vitta.subprocess, "run", side_effect=runs) as run, contextlib.redirect_stderr(err):
+            self.assertEqual(py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert"), [1])
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("ready timed out", err.getvalue())
+        self.assertIn("convert phase failed (exit 1), running it once more", err.getvalue())
+
+    def test_server_and_devtools_ports_differ(self):
+        # Two ports picked one after the other may be the same one: the editor's
+        # server would then answer the DevTools requests (404) until the timeout.
+        for _ in range(50):
+            http_port, debug_port = py2vitta.find_free_ports(2)
+            self.assertNotEqual(http_port, debug_port)
+
+    def test_phase_failing_twice_stops_the_conversion(self):
+        runs = [self.completed(1, stderr="a"), self.completed(1, stderr="b")]
+        with mock.patch.object(py2vitta.subprocess, "run", side_effect=runs), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError) as raised:
+            py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert")
+        self.assertIn("Conversion failed (exit 1)", str(raised.exception))
 
 
 class ReportTests(unittest.TestCase):

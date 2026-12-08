@@ -2063,6 +2063,25 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	return null;
 });
 
+// The shared translation of a builtin method names its receiver by its code:
+// on a list item, `NOMS[choix].lower()` read a variable called `NOMS[choix]`,
+// written `NOMS_5Bchoix_5D`. The text methods take the item itself as their
+// text; the other builtin methods (append, pop...) stay as code.
+const TEXT_METHODS_ON_ANY_VALUE = new Set(['find', 'rfind', 'count', 'replace', 'split', 'upper', 'lower', 'title', 'strip', 'lstrip', 'rstrip']);
+const LIST_ITEM_RAW_METHODS = new Set(['append', 'copy', 'extend', 'index', 'insert', 'pop', 'remove', 'reverse', 'sort', 'join']);
+
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node.children[0];
+	const receiver = callee?.type === 'attribute' ? callee.children?.[0] : null;
+	if (receiver?.type !== 'subscript') return null;
+	const method = callee.children[2]?.text;
+	if (TEXT_METHODS_ON_ANY_VALUE.has(method)) {
+		const args = utils.getArgumentList(node.children.find((child) => child.type === 'argument_list')?.children || [], true);
+		return utils.prototypeBlocks['list_built_in'](method, receiver, args, parent) || p2b.untranslatableExpression(node);
+	}
+	return LIST_ITEM_RAW_METHODS.has(method) ? p2b.untranslatableExpression(node) : null;
+});
+
 // The shared translation of `.format()` (ast_list.js) only round-trips the text
 // join block, `('{}' * N).format(a, b, ...)` with string and name arguments: any
 // other call loses its format string (`"{:.1f}".format(v)` became `str(v)`) or its
@@ -2086,9 +2105,34 @@ utils.callInterceptors.push((node, parent, p2b) => {
 // from the text of its argument. A string is translated from its content, but
 // an argument kept as code is written from that text: `print("{:.1f}".format(v))`
 // would give `print(str({:.1f}.format(v)))`. Give such an argument its text back.
+function hasEscapedText(node) {
+	return (node.children || []).some((child) => child.type === 'string'
+		&& child.children?.[1]?.children?.some((part) => part.type === 'escape_sequence'));
+}
+function isValueThenNewlines(node) {
+	const [value, operator, text] = node.children || [];
+	const parts = text?.type === 'string' ? text.children?.[1]?.children : null;
+	return node.children.length === 3 && operator?.type === '+' && value?.type !== 'binary_operator'
+		&& parts?.length > 0 && parts.every((part) => part.type === 'escape_sequence' && part.text === '\\n');
+}
 const sharedPrint = utils.prototypeBlocks.print;
 if (typeof sharedPrint === 'function') {
 	utils.prototypeBlocks.print = function (type, fields, values, mutations, statementsNode, statement) {
+		// The shared translation reads a text with an escape sequence in a join as
+		// lines to add after the value (`print(x + '\n')`) and drops the rest of
+		// the join: `print('a\tb' + str(n))` became `print(str(n) + '\n')`. Any
+		// other join is printed as it is.
+		const joined = statementsNode?.length === 1 && statementsNode[0]?.type === 'binary_operator' ? statementsNode[0] : null;
+		if (joined && hasEscapedText(joined) && !isValueThenNewlines(joined)) {
+			return {
+				type: 'communication_serialWrite',
+				fields: {},
+				values: { TEXT: null },
+				mutations: { newlines: false },
+				statementsNode: { TEXT: joined },
+				statement: null,
+			};
+		}
 		const argument = statementsNode?.length === 1 && statementsNode[0]?.type !== 'string' ? statementsNode[0] : null;
 		const text = argument?.text;
 		const block = sharedPrint.call(this, type, fields, values, mutations, statementsNode, statement);
@@ -2118,12 +2162,38 @@ utils.binaryExpressionInterceptors.push((node, p2b) => {
 	return null;
 });
 
-// Parenthesized comparisons and boolean operations are operands of the
-// arithmetic and logic blocks.
-utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator');
+// Parenthesized comparisons, boolean operations and negations are operands of
+// the arithmetic and logic blocks (ast.unparse writes `a and (not b)`).
+utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_operator');
 
 // `try: ... finally:` (e.g. turning the LED off) uses the finally option of the try block.
 utils.translateFinallyClause = true;
+
+// The global block holds one name: `global temp, hum` kept only the last one
+// (`global hum`). A statement with several names stays code.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineGlobalBlockType;
+	if (typeof generic === 'function' && !generic.steamiKeepsAllNames) {
+		const keepsAllNames = function (node, ...rest) {
+			const names = (node.children || []).filter((child) => child.type === 'identifier');
+			return names.length > 1 ? this.untranslatableBlock(node) : generic.call(this, node, ...rest);
+		};
+		keepsAllNames.steamiKeepsAllNames = true;
+		p2b.determineGlobalBlockType = keepsAllNames;
+	}
+}
+
+// The text of a Python string literal: each escape sequence is the character it
+// stands for, so that the text generator writes it back once (`'\n'`, not `'\\n'`).
+const PYTHON_SIMPLE_ESCAPES = { '\n': '', '\\': '\\', "'": "'", '"': '"', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+function decodePythonEscapes(text) {
+	return text.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|[\s\S])/g, (escape, code) => {
+		if (/^[xuU]/.test(code) && code.length > 1) return String.fromCodePoint(parseInt(code.slice(1), 16));
+		if (/^[0-7]+$/.test(code)) return String.fromCodePoint(parseInt(code, 8));
+		return code in PYTHON_SIMPLE_ESCAPES ? PYTHON_SIMPLE_ESCAPES[code] : escape;
+	});
+}
 
 // A plain string literal keeps the quote characters of its text: the generic
 // conversion removes every quote, so "l'ecran" would become "lecran" and the
@@ -2145,7 +2215,7 @@ utils.translateFinallyClause = true;
 			// would lose the first and last characters ('no result' -> 'o resul').
 			const inner = parts.filter((c) => c.type === 'string_content' || c.type === 'escape_sequence')
 				.map((c) => c.text).join('');
-			result.fields = { ...result.fields, TEXT: inner.replace(/\\(['"])/g, '$1') };
+			result.fields = { ...result.fields, TEXT: decodePythonEscapes(inner) };
 			return result;
 		};
 		keepsQuotes.steamiKeepsQuotes = true;

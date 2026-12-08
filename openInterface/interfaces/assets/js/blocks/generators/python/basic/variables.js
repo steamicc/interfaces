@@ -22,6 +22,11 @@ Blockly.Python.variables_set_tuple = function (block) {
     elements[i] = Blockly.Python.valueToCode(block, "ITEM" + i, Blockly.Python.ORDER_NONE) || "0";
   }
 
+  // On STeaMi the code is written like ast.unparse: `a, b = value`.
+  if (INTERFACE_NAME === 'steami') {
+    const targets = elements.length === 1 ? '(' + elements[0] + ',)' : elements.join(', ');
+    return targets + " = " + argument0 + NEWLINE;
+  }
   return '(' + elements + ')' + " = " + argument0 + NEWLINE;
 };
 

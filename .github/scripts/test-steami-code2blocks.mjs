@@ -418,7 +418,7 @@ while True:
 `,
     expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
     forbiddenTypes: ['sensors_steami_color'],
-    regenMustInclude: ['(rouge,vert,bleu) = steami_color.read()'],
+    regenMustInclude: ['rouge, vert, bleu = steami_color.read()'],
   },
   {
     name: 'color-read-preserves-constructor-arguments',
@@ -460,9 +460,9 @@ while True:
     expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     forbiddenTypes: ['sensors_steami_acceleration', 'sensors_steami_magneticField', 'sensors_steami_rotation'],
     regenMustInclude: [
-      '(ax,ay,az) = steami_accelerometer.read()',
-      '(mx,my,mz) = steami_magnetometer.read()',
-      '(gx,gy,gz) = steami_gyroscope.read()',
+      'ax, ay, az = steami_accelerometer.read()',
+      'mx, my, mz = steami_magnetometer.read()',
+      'gx, gy, gz = steami_gyroscope.read()',
     ],
   },
   {
@@ -474,7 +474,7 @@ print(x, y, z)
 `,
     expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     forbiddenTypes: ['sensors_steami_acceleration'],
-    regenMustInclude: ['(x,y,z) = steami_accelerometer.read()'],
+    regenMustInclude: ['x, y, z = steami_accelerometer.read()'],
   },
   {
     name: 'three-axis-read-to-single-variable',
@@ -1625,6 +1625,148 @@ else:
 `,
     expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
     regenMustInclude: ['steami_screen.clear()\nsteami_screen.show()\nif page == 0:'],
+  },
+  {
+    // steamicc/interfaces#130: ast.unparse writes `a and (not b)`; the negation in
+    // parentheses is an operand of the and/or block, not an empty input (True).
+    name: 'parenthesized-not-in-a-boolean-operation',
+    code: `fort = False
+maintenant = True
+if maintenant and (not fort):
+    print('a')
+x = fort or (not maintenant)
+`,
+    expectTypes: ['logic_operation', 'logic_negate'],
+    regenMustInclude: ['if maintenant and (not fort):', 'x = fort or (not maintenant)'],
+  },
+  {
+    // steamicc/interfaces#130: a text method on a list item works on that item,
+    // not on a variable named after the code (`NOMS_5Bchoix_5D.lower()`).
+    name: 'text-method-on-a-list-item',
+    code: `NOMS = ['HAPPY', 'SAD']
+choix = 0
+print(NOMS[choix].lower())
+`,
+    expectTypes: ['text_changeCase', 'lists_getIndex'],
+    regenMustMatch: ['print\\(NOMS\\[(?:int\\()?choix\\)?\\]\\.lower\\(\\)\\)'],
+    regenMustExclude: ['_5B'],
+  },
+  {
+    // A list method on a list item has no block for that item: it stays code.
+    name: 'list-method-on-a-list-item-stays-code',
+    code: `L = [[1], [2]]
+L[0].append(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['L[0].append(3)'],
+    regenMustExclude: ['_5B'],
+  },
+  {
+    // steamicc/interfaces#130: the global block holds one name; a statement with
+    // several names stays code instead of keeping only the last one.
+    name: 'global-with-several-names-keeps-them-all',
+    code: `temp = 0
+hum = 0
+
+def lire():
+    global temp, hum
+    temp = 1
+    hum = 2
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenMustInclude: ['    global temp, hum\n'],
+  },
+  {
+    name: 'global-with-one-name-is-a-block',
+    code: `temp = 0
+
+def lire():
+    global temp
+    temp = 1
+`,
+    expectTypes: ['variables_global'],
+    regenMustInclude: ['    global temp\n'],
+  },
+  {
+    // steamicc/interfaces#130: the screen passed to a function of the program is
+    // the screen of the blocks, not a second variable `steami_screen2`.
+    name: 'screen-passed-to-a-raw-function-keeps-its-name',
+    code: `from steami import Screen
+from show_lines import show_lines
+steami_screen = Screen()
+steami_screen.clear()
+show_lines(steami_screen, ['a', 'b'])
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_clearOledScreen'],
+    allowGeneric: true,
+    regenMustInclude: ["show_lines(steami_screen, ['a', 'b'])"],
+    regenMustExclude: ['steami_screen2'],
+  },
+  {
+    // steamicc/interfaces#130: a text keeps its escape sequences as one character
+    // each, written back like ast.unparse (`'\nClap'`, not `'\\nClap'`).
+    name: 'escape-sequences-in-texts',
+    code: String.raw`n = 3
+x = 'Claps: ' + str(n) + '\nClap your hands'
+y = 'a\tb\\c'
+z = "l'eau\n"
+print('fin\x01')
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    regenMustInclude: [String.raw`x = 'Claps: ' + str(n) + '\nClap your hands'`, String.raw`y = 'a\tb\\c'`,
+      String.raw`z = "l'eau\n"`, String.raw`print('fin\x01')`],
+  },
+  {
+    // steamicc/interfaces#130: the shared print reads a text with an escape
+    // sequence in a join as newlines to add and dropped the rest of the join.
+    name: 'print-of-a-join-with-an-escape-sequence-keeps-the-join',
+    code: String.raw`n = 3
+print('a\tb' + str(n))
+print(str(n) + '\n')
+`,
+    expectTypes: ['communication_serialWrite'],
+    regenMustInclude: [String.raw`print('a\tb' + str(n))`, String.raw`print(str(n) + '\n')`],
+  },
+  {
+    // steamicc/interfaces#130: the menu block writes the selection as the library
+    // names it (`selected=choix`), not `int(choix + 1) - 1`.
+    name: 'menu-selection-written-as-a-keyword',
+    code: `from steami import Screen
+s = Screen()
+e = ['a', 'b']
+choix = 0
+s.menu(e, selected=choix)
+s.menu(e, 1)
+s.menu(e, selected=choix * 2)
+`,
+    expectTypes: ['display_steami_menu'],
+    regenMustInclude: ['steami_screen.menu(e, selected=choix)\n', 'steami_screen.menu(e, selected=1)\n',
+      'steami_screen.menu(e, selected=choix * 2)\n'],
+  },
+  {
+    // steamicc/interfaces#130: an unpacking is written like ast.unparse.
+    name: 'tuple-unpacking-written-like-ast-unparse',
+    code: `from steami import Color
+c = Color()
+rouge, vert, bleu = c.read()
+print(rouge + vert + bleu)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['rouge, vert, bleu = steami_color.read()\n'],
+  },
+  {
+    // steamicc/interfaces#130: the repeat block writes int() around a computed
+    // count: `range(int(n))` is that block with n, not with int(n).
+    name: 'repeat-count-in-int-is-the-count-of-the-block',
+    code: `n = 3
+for count in range(int(n)):
+    print('x')
+`,
+    expectTypes: ['controls_repeat'],
+    regenMustInclude: ['for count in range(int(n)):\n'],
   },
 ];
 

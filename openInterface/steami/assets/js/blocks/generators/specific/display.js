@@ -284,8 +284,20 @@ Blockly.Python.display_steami_graph = function (block) {
 Blockly.Python.display_steami_menu = function (block) {
     const screen = steamiInstance("Screen");
     const items = steamiValue(block, "ITEMS", "['A', 'B', 'C']");
-    const selected = steamiValue(block, "SELECTED", "1");
-    return `${screen}.menu(${items}, int(${selected}) - 1)` + NEWLINE;
+    // The block counts from 1, the library from 0: written as the library names
+    // it, `selected=choix` for `choix + 1`, `selected=1` for 2.
+    const target = block.getInputTargetBlock("SELECTED");
+    const one = (b) => b && b.type === "math_number" && Number(b.getFieldValue("NUM")) === 1;
+    let selected;
+    if (target && target.type === "math_number" && Number.isInteger(Number(target.getFieldValue("NUM")))) {
+        selected = String(Number(target.getFieldValue("NUM")) - 1);
+    } else if (target && target.type === "math_arithmetic" && target.getFieldValue("OP") === "ADD"
+        && one(target.getInputTargetBlock("B")) && target.getInputTargetBlock("A")) {
+        selected = Blockly.Python.valueToCode(target, "A", Blockly.Python.ORDER_NONE);
+    } else {
+        selected = `int(${steamiValue(block, "SELECTED", "1")}) - 1`;
+    }
+    return `${screen}.menu(${items}, selected=${selected})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_compass = function (block) {

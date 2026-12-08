@@ -13,6 +13,19 @@ Blockly.Python.addReservedWords([
     "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
 ].join(","));
 
+// The instances the blocks create are reserved names: a variable block naming
+// one of them (`show_lines(steami_screen, ...)` in code kept as is) reads that
+// instance, instead of a new variable renamed `steami_screen2`.
+const STEAMI_INSTANCE_NAMES = new Set([
+    ...STEAMI_CLASSES.map((name) => "steami_" + name.toLowerCase()),
+    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
+]);
+const genericVariablesGet = Blockly.Python.variables_get;
+Blockly.Python.variables_get = function (block) {
+    const name = block.getField("VAR")?.getVariable?.()?.name;
+    return STEAMI_INSTANCE_NAMES.has(name) ? [name, Blockly.Python.ORDER_ATOMIC] : genericVariablesGet.call(this, block);
+};
+
 Blockly.Python.sensors_steami_temperature = () => steamiReading("Temperature", "read()");
 Blockly.Python.sensors_steami_humidity = () => steamiReading("Humidity", "read()");
 Blockly.Python.sensors_steami_pressure = (block) => steamiReading("Pressure", block.getFieldValue("DATA_TYPE") + "()");
