@@ -816,6 +816,51 @@ def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
     return sorted(imports, key=rank) + rest
 
 
+# Parameters of the screen methods whose blocks write every argument by position
+# (bounds and maximum), with their defaults in steami_screen.
+SCREEN_POSITIONAL_PARAMETERS = {
+    "gauge": (("val", None), ("min_val", 0), ("max_val", 100)),
+    "graph": (("data", None), ("min_val", 0), ("max_val", 100)),
+    "bar": (("val", None), ("max_val", 100)),
+}
+
+
+def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
+    """A screen call (without its color) written as its block writes it: gauge, graph
+    and bar with every bound by position, a dynamic subtitle split into lines, the
+    menu selection as a keyword. A call the block cannot write is left as it is."""
+    method = node.func.attr
+    if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+        return node
+    keywords = {k.arg: k.value for k in node.keywords}
+    if method in SCREEN_POSITIONAL_PARAMETERS:
+        params = SCREEN_POSITIONAL_PARAMETERS[method]
+        names = [name for name, _ in params]
+        if len(node.args) > len(params) or set(keywords) - set(names[len(node.args):]) or not (node.args or names[0] in keywords):
+            return node
+        args = list(node.args)
+        for name, default in params[len(args):]:
+            args.append(keywords[name] if name in keywords else ast.Constant(value=default))
+        node.args, node.keywords = args, []
+    elif method == "subtitle" and len(node.args) == 1 and not node.keywords:
+        text = node.args[0]
+        if not (_is_str_const(text) and "\n" not in text.value):
+            split = ast.Call(
+                func=ast.Attribute(value=_call("str", text), attr="split", ctx=ast.Load()),
+                args=[ast.Constant(value="\n")],
+                keywords=[],
+            )
+            node.args = [ast.Starred(value=split, ctx=ast.Load())]
+    elif method == "menu" and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"items", "selected"}:
+        if len(node.args) == 2:
+            keywords["selected"] = node.args.pop()
+        if node.args or "items" in keywords:
+            items = node.args[0] if node.args else keywords.pop("items")
+            node.args = [items]
+            node.keywords = [ast.keyword(arg="selected", value=keywords.get("selected", ast.Constant(value=0)))]
+    return node
+
+
 def _is_steami_block_object(stmt: ast.stmt) -> bool:
     """`steami_<class> = Class(<constants>)`, the object a block creates."""
     if not (
@@ -1814,7 +1859,7 @@ class SteamiNormalizer(ast.NodeTransformer):
                         new_args.append(self.visit(a))
                 node.args = new_args
                 node.keywords = new_kw
-                return node
+                return _screen_call_like_blocks(node)
             if method == "clear" and len(node.args) == 1 and isinstance(node.args[0], ast.Tuple):
                 node.args[0] = ast.Tuple(
                     elts=[self.visit(e) for e in node.args[0].elts], ctx=ast.Load()

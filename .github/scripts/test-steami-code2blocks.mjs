@@ -1730,6 +1730,22 @@ print(str(n) + '\n')
     expectTypes: ['communication_serialWrite'],
     regenMustInclude: [String.raw`print('a\tb' + str(n))`, String.raw`print(str(n) + '\n')`],
   },
+  {
+    // steamicc/interfaces#130: the menu block writes the selection as the library
+    // names it (`selected=choix`), not `int(choix + 1) - 1`.
+    name: 'menu-selection-written-as-a-keyword',
+    code: `from steami import Screen
+s = Screen()
+e = ['a', 'b']
+choix = 0
+s.menu(e, selected=choix)
+s.menu(e, 1)
+s.menu(e, selected=choix * 2)
+`,
+    expectTypes: ['display_steami_menu'],
+    regenMustInclude: ['steami_screen.menu(e, selected=choix)\n', 'steami_screen.menu(e, selected=1)\n',
+      'steami_screen.menu(e, selected=choix * 2)\n'],
+  },
 ];
 
 const tab = await openTab();

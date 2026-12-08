@@ -625,6 +625,41 @@ class SteamiInitTests(unittest.TestCase):
         self.assertEqual(out.splitlines()[1:3], ["p = 24", "pad = Pad(p)"])
 
 
+class ScreenCallTests(unittest.TestCase):
+    """Screen calls written as the blocks write them (steamicc/interfaces#130)."""
+
+    HEAD = "from steami import Screen\ns = Screen()\nh = 3\n"
+
+    def screen(self, line: str) -> str:
+        return normalize(self.HEAD + line + "\n").splitlines()[-1]
+
+    def test_gauge_and_graph_bounds_are_positional(self):
+        self.assertEqual(self.screen("s.gauge(h, min_val=0, max_val=100)"), "steami_screen.gauge(h, 0, 100)")
+        self.assertEqual(self.screen("s.gauge(h)"), "steami_screen.gauge(h, 0, 100)")
+        self.assertEqual(self.screen("s.gauge(h, max_val=50, color=1)"), "steami_screen.gauge(h, 0, 50)")
+        self.assertEqual(self.screen("s.graph([h], min_val=950, max_val=1050)"), "steami_screen.graph([h], 950, 1050)")
+        self.assertEqual(self.screen("s.graph([h], 5)"), "steami_screen.graph([h], 5, 100)")
+
+    def test_bar_maximum_is_written(self):
+        self.assertEqual(self.screen("s.bar(h)"), "steami_screen.bar(h, 100)")
+        self.assertEqual(self.screen("s.bar(h, max_val=50)"), "steami_screen.bar(h, 50)")
+        self.assertEqual(self.screen("s.bar(h, y_offset=4)"), "steami_screen.bar(h, y_offset=4)")
+
+    def test_gauge_with_an_option_without_block_is_kept(self):
+        self.assertEqual(self.screen("s.gauge(h, arc_width=4)"), "steami_screen.gauge(h, arc_width=4)")
+
+    def test_dynamic_subtitle_is_split_into_lines(self):
+        self.assertEqual(self.screen("s.subtitle(str(h))"), "steami_screen.subtitle(*str(str(h)).split('\\n'))")
+        self.assertEqual(self.screen("s.subtitle('a\\nb')"), "steami_screen.subtitle(*str('a\\nb').split('\\n'))")
+        self.assertEqual(self.screen("s.subtitle('ab')"), "steami_screen.subtitle('ab')")
+        self.assertEqual(self.screen("s.subtitle('a', str(h))"), "steami_screen.subtitle('a', str(h))")
+
+    def test_menu_selection_is_a_keyword(self):
+        self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")
+        self.assertEqual(self.screen("s.menu(['a', 'b'], selected=h)"), "steami_screen.menu(['a', 'b'], selected=h)")
+        self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
+
+
 class ReportTests(unittest.TestCase):
     def run_main(self, results, *args):
         report = Path(tempfile.mkdtemp()) / "r.json"
