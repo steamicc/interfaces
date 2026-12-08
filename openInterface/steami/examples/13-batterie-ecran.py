@@ -13,9 +13,7 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Battery
-import math
 from steami import Screen
 import utime
 
@@ -24,13 +22,13 @@ steami_screen.begin()
 steami_battery = Battery()
 
 while True:
-  volts = steami_battery.voltage()
-  text = '--' if volts != volts else str(round(volts * 1000)) + ' mV'
-  percent = steami_battery.percent()
-  steami_screen.clear()
-  steami_screen.title(str('Battery'))
-  steami_screen.value(percent, unit='%')
-  steami_screen.bar(percent, 100)
-  steami_screen.subtitle(*str(text).split("\n"))
-  steami_screen.show()
-  utime.sleep_ms(1000)
+    volts = steami_battery.voltage()
+    text = '--' if volts != volts else str(round(volts * 1000)) + ' mV'
+    percent = steami_battery.percent()
+    steami_screen.clear()
+    steami_screen.title('Battery')
+    steami_screen.value(percent, unit='%')
+    steami_screen.bar(percent, 100)
+    steami_screen.subtitle(*str(text).split('\n'))
+    steami_screen.show()
+    utime.sleep_ms(1000)

@@ -7,9 +7,15 @@ Run: python3 .github/scripts/test_py2vitta_normalize.py
 import ast
 import contextlib
 import io
+import json
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from py2vitta import SteamiNormalizer
+import py2vitta
+from py2vitta import SteamiNormalizer, code_equal, stable_xml
 
 
 def normalize(source: str) -> str:
@@ -31,9 +37,9 @@ class TimeImportTests(unittest.TestCase):
         self.assertIn("import utime", out)
         self.assertIn("utime.sleep(1)", out)
 
-    def test_ticks_keep_time_import(self):
-        # time.ticks_ms/ticks_diff are not rewritten to utime: dropping
-        # `import time` would leave the converted project with a NameError.
+    def test_ticks_use_utime_like_the_blocks(self):
+        # steamicc/interfaces#130: the timing blocks write utime.ticks_*; on
+        # MicroPython time and utime are the same module.
         src = (
             "import time\n"
             "t0 = time.ticks_ms()\n"
@@ -41,10 +47,17 @@ class TimeImportTests(unittest.TestCase):
             "print(time.ticks_diff(time.ticks_ms(), t0))\n"
         )
         out = normalize(src)
-        self.assertIn("import time", out)
+        self.assertNotIn("import time", out)
         self.assertIn("import utime", out)
-        self.assertIn("time.ticks_ms()", out)
+        self.assertIn("utime.ticks_diff(utime.ticks_ms(), t0)", out)
         self.assertIn("utime.sleep(1)", out)
+
+    def test_other_time_functions_keep_time_import(self):
+        # Without a utime equivalent written by the blocks (time.time()):
+        # dropping `import time` would leave the project with a NameError.
+        out = normalize("import time\nprint(time.time())\ntime.sleep(1)\n")
+        self.assertIn("import time", out)
+        self.assertIn("time.time()", out)
 
     def test_from_time_import_sleep(self):
         out = normalize("from time import sleep\nsleep(1)\n")
@@ -204,10 +217,10 @@ class ForLoopRewriteTests(unittest.TestCase):
         out = normalize(src)
         self.assertNotIn("for i in range(3)", out)
 
-    def test_throwaway_target_uses_i_when_free(self):
+    def test_throwaway_target_uses_the_name_of_the_repeat_block(self):
         src = "for _ in range(3):\n    print(1)\n"
         out = normalize(src)
-        self.assertIn("for i in range(3)", out)
+        self.assertIn("for count in range(3)", out)
 
     def test_zip_over_indexable_sequences_rewrites_with_min_len(self):
         src = (
@@ -391,6 +404,850 @@ class FormatSpecTests(unittest.TestCase):
     def test_mixed_numbering_kept(self):
         out = normalize("print('{} {0}'.format(1))\n")
         self.assertIn("'{} {0}'.format(1)", out)
+
+
+class ScreenUnitTests(unittest.TestCase):
+    # steamicc/interfaces#124: the shape blocks write screen.u() around their
+    # coordinates, and a coordinate without it is a real pixel: keep the call.
+    def test_screen_u_is_kept_in_shapes(self):
+        out = normalize(
+            "from steami import Screen\n"
+            "steami_screen = Screen()\n"
+            "steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(40))\n"
+            "steami_screen.text('a', at=(steami_screen.u(8), steami_screen.u(16)))\n"
+        )
+        self.assertIn("steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(40))", out)
+        self.assertIn("steami_screen.text('a', at=(steami_screen.u(8), steami_screen.u(16)))", out)
+
+    def test_screen_u_is_kept_as_a_value(self):
+        out = normalize("from steami import Screen\nsteami_screen = Screen()\nm = steami_screen.u(10)\n")
+        self.assertIn("m = steami_screen.u(10)", out)
+
+
+class EqualityTests(unittest.TestCase):
+    def test_code_equal_ignores_blank_lines_and_trailing_spaces(self):
+        self.assertTrue(code_equal("a\n\nb  \n", "a\nb\n"))
+
+    def test_code_equal_sees_indent(self):
+        self.assertFalse(code_equal("if x:\n    y", "if x:\n  y"))
+
+    def test_code_equal_ignores_leading_import_order(self):
+        self.assertTrue(code_equal("import utime\nfrom steami import Screen\nx = 1", "from steami import Screen\nimport utime\nx = 1"))
+
+    def test_code_equal_sees_different_leading_imports(self):
+        self.assertFalse(code_equal("import time as t\nx = 1", "from steami import Steami\nx = 1"))
+
+    def test_code_equal_sees_import_order_after_code(self):
+        self.assertFalse(code_equal("x = 1\nimport utime\nimport time as t", "x = 1\nimport time as t\nimport utime"))
+
+    def test_code_equal_counts_duplicate_leading_imports(self):
+        self.assertFalse(code_equal("import utime\nimport utime\nx = 1", "import utime\nx = 1"))
+
+    def test_stable_xml_drops_ids(self):
+        one = '<xml><block type="on_start" id="a?b" x="20" y="20"><field name="X">1</field></block></xml>'
+        two = '<xml><block type="on_start" id="zz{" x="164" y="7"><field name="X">1</field></block></xml>'
+        self.assertEqual(stable_xml(one), stable_xml(two))
+        self.assertNotIn("id=", stable_xml(one))
+
+    def test_stable_xml_keeps_variables_reloadable(self):
+        def xml(vid, bid):
+            return (
+                f'<xml><variables><variable id="{vid}">n</variable></variables>'
+                f'<block type="variables_set" id="{bid}" x="3" y="4">'
+                f'<field name="VAR" id="{vid}">n</field></block></xml>'
+            )
+
+        out = stable_xml(xml("q!w", "b1"))
+        self.assertEqual(out, stable_xml(xml("e@r", "b2")))
+        self.assertEqual(out.count("var_n"), 2)
+
+    def test_stable_xml_maps_procedure_parameters(self):
+        def xml(vid, pid, bid):
+            return (
+                f'<xml><variables><variable id="{vid}">x</variable></variables>'
+                f'<block type="procedures_defnoreturn" id="{bid}" x="9" y="9">'
+                f'<mutation name="f"><arg name="x" varid="{vid}" paramId="{pid}"></arg></mutation>'
+                f'<field name="{pid}">x</field>'
+                f'<value name="V"><shadow type="text" id="{bid}s"></shadow></value></block></xml>'
+            )
+
+        out = stable_xml(xml("q!w", "p?1", "b1"))
+        self.assertEqual(out, stable_xml(xml("e@r", "p?2", "b2")))
+        self.assertIn('varid="var_x"', out)
+        self.assertNotIn("p?", out)
+
+
+class CanonicalNamesTests(unittest.TestCase):
+    def test_single_instance_renamed(self):
+        out = normalize("from steami import Screen\necran = Screen()\necran.begin()\necran.title('a')\necran.show()\n")
+        self.assertIn("steami_screen = Screen()", out)
+        self.assertIn("steami_screen.title('a')", out)
+        self.assertNotIn("ecran", out)
+
+    def test_two_screens_not_renamed(self):
+        out = normalize("from steami import Screen\na = Screen()\nb = Screen()\na.clear()\nb.clear()\n")
+        self.assertIn("a = Screen()", out)
+        self.assertIn("b = Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_taken_target_not_renamed(self):
+        out = normalize("from steami import Screen\nsteami_screen = 1\necran = Screen()\necran.clear()\n")
+        self.assertIn("ecran = Screen()", out)
+
+    def test_attribute_and_string_untouched(self):
+        out = normalize("from steami import Screen\necran = Screen()\nx = 'ecran'\nprint(x, other.ecran)\n")
+        self.assertIn("steami_screen = Screen()", out)
+        self.assertIn("'ecran'", out)
+        self.assertIn("other.ecran", out)
+
+    def test_non_steami_object_untouched(self):
+        out = normalize("from machine import Pin\nled = Pin(2)\nled.on()\n")
+        self.assertIn("led = Pin(2)", out)
+
+    def test_grouped_import_split(self):
+        out = normalize("from steami import Screen, Buttons\nfrom steami import Led\n")
+        self.assertEqual(
+            out.splitlines()[:3],
+            ["from steami import Screen", "from steami import Buttons", "from steami import Led"],
+        )
+
+    def test_import_in_middle_hoisted(self):
+        out = normalize("x = 1\nfrom steami import Screen\nimport utime\nprint(x)\nimport utime\n")
+        self.assertEqual(out.splitlines()[:3], ["from steami import Screen", "import utime", "x = 1"])
+        self.assertEqual(out.count("import utime"), 1)
+
+
+class PadNameTests(unittest.TestCase):
+    """The pad blocks name their object after the pin: `steami_pad_p24` (steamicc/interfaces#130)."""
+
+    def test_pad_named_after_its_pin(self):
+        for name in ("pad_p24", "pad", "steami_pad"):
+            with self.subTest(name=name):
+                out = normalize(f"from steami import PAD_P24, Pad\n{name} = Pad(PAD_P24)\nprint({name}.read())\n")
+                self.assertIn("steami_pad_p24 = Pad(PAD_P24)", out)
+                self.assertIn("print(steami_pad_p24.read())", out)
+
+    def test_two_pads_on_two_pins_are_both_named(self):
+        out = normalize(
+            "import steami\na = steami.Pad(steami.PAD_P24)\nb = steami.Pad(steami.PAD_P25)\nprint(a.read(), b.read())\n"
+        )
+        self.assertIn("steami_pad_p24 = steami.Pad(steami.PAD_P24)", out)
+        self.assertIn("steami_pad_p25 = steami.Pad(steami.PAD_P25)", out)
+
+    def test_two_pads_on_one_pin_are_not_renamed(self):
+        out = normalize("from steami import PAD_P24, Pad\na = Pad(PAD_P24)\nb = Pad(PAD_P24)\nprint(a.read(), b.read())\n")
+        self.assertIn("a = Pad(PAD_P24)", out)
+        self.assertNotIn("steami_pad", out)
+
+    def test_pad_with_a_computed_pin_is_not_renamed(self):
+        out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
+        self.assertIn("pad = Pad(p)", out)
+
+
+class CanonicalNamesGuardTests(unittest.TestCase):
+    def test_global_declaration_blocks_rename(self):
+        out = normalize("from steami import Screen\necran = Screen()\ndef f():\n    global ecran\n    ecran = 3\nf()\necran.clear()\n")
+        self.assertIn("ecran = Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_nonlocal_declaration_blocks_rename(self):
+        out = normalize("from steami import Led\nled = Led()\ndef f():\n    def g():\n        nonlocal led\n    led = 1\nf()\nled.on()\n")
+        self.assertNotIn("steami_led", out)
+
+    def test_parameter_with_same_name_blocks_rename(self):
+        out = normalize("from steami import Screen\necran = Screen()\ndef f(ecran):\n    return ecran\nf(1)\necran.clear()\n")
+        self.assertIn("ecran = Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_module_attribute_constructor_two_instances(self):
+        out = normalize("import steami\na = steami.Screen()\nb = steami.Screen()\na.clear()\nb.clear()\n")
+        self.assertIn("a = steami.Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_module_attribute_constructor_single_instance(self):
+        out = normalize("import steami\na = steami.Screen()\na.clear()\n")
+        self.assertIn("steami_screen = steami.Screen()", out)
+
+    def test_import_after_side_effect_stays_in_place(self):
+        out = normalize("import sys\nsys.path.append('x')\nimport foo\nprint(foo)\n")
+        self.assertEqual(out.splitlines()[:3], ["import sys", "sys.path.append('x')", "import foo"])
+
+
+class ImportOrderTests(unittest.TestCase):
+    def test_imports_follow_first_use(self):
+        out = normalize("import time\nfrom steami import Temperature\nt = Temperature()\nwhile True:\n    print(t.read())\n    time.sleep(1)\n")
+        self.assertEqual(out.splitlines()[:2], ["from steami import Temperature", "import utime"])
+
+
+class SampleGapTests(unittest.TestCase):
+    """Gaps between the samples and the code the blocks regenerate (steamicc/interfaces#130)."""
+
+    def test_augmented_assignment_is_written_out(self):
+        # The blocks write `x = x + 1` (change block, arithmetic block).
+        src = "x = 7\ny = 2\nx += 1\nx += y + 1\nx -= y\nx *= 3\nx /= 2\nx %= 4\nprint(x)\n"
+        out = normalize(src)
+        for line in ("x = x + 1", "x = x + (y + 1)", "x = x - y", "x = x * 3", "x = x / 2", "x = x % 4"):
+            self.assertIn(line + "\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_parameter_is_kept(self):
+        # The caller's list is extended in place: `liste = liste + autre` would not.
+        src = "def ajoute(liste, autre):\n    liste += autre\nL = [1]\najoute(L, [2])\nprint(L)\n"
+        out = normalize(src)
+        self.assertIn("liste += autre", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_bytearray_is_kept(self):
+        src = "buf = bytearray(2)\nB = buf\nbuf += b'x'\nprint(B)\n"
+        out = normalize(src)
+        self.assertIn("buf += b'x'", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_set_is_kept(self):
+        src = "s = {1, 2}\nt = s\ns -= {1}\ns |= {3}\nprint(sorted(t))\n"
+        out = normalize(src)
+        self.assertIn("s -= {1}", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_an_unknown_value_is_kept(self):
+        out = normalize("x = foo()\nx += 1\n")
+        self.assertIn("x += 1", out)
+
+    def test_augmented_assignment_of_a_list_variable_is_kept(self):
+        # A list grows in place: other names bound to it see the change.
+        out = normalize("L = [1]\nM = L\nL += M\nprint(M)\n")
+        self.assertIn("L += M", out)
+
+    def test_repeat_loop_uses_the_name_of_the_repeat_block(self):
+        # `for i in range(n)` without i in the loop is a repeat block: `for count in range(int(n))`.
+        src = "n = 3\nfor i in range(n):\n    for j in range(2):\n        print('x')\nfor k in range(4):\n    print(n)\n"
+        out = normalize(src)
+        self.assertIn("for count2 in range(int(n)):\n    for count in range(2):\n", out)
+        self.assertIn("for count3 in range(4):\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_repeat_loop_name_avoids_the_names_of_the_program(self):
+        out = normalize("count = 1\nfor i in range(2):\n    print(count)\n")
+        self.assertIn("for count2 in range(2):", out)
+
+    def test_repeat_loop_already_named_count_keeps_its_name(self):
+        # The loop's own name is not a variable of the blocks: `count` stays `count`.
+        out = normalize("for count in range(3):\n    print('x')\n")
+        self.assertIn("for count in range(3):", out)
+        self.assertNotIn("count2", out)
+
+    def test_successive_repeat_loops_named_count_are_numbered_in_order(self):
+        src = "for count in range(2):\n    print('a')\nfor i in range(3):\n    print('b')\n"
+        out = normalize(src)
+        self.assertIn("for count in range(2):", out)
+        self.assertIn("for count2 in range(3):", out)
+
+    def test_nested_repeat_loops_named_count_number_the_inner_one_first(self):
+        # The generator writes the body before the name: the inner loop is `count`.
+        src = "for count2 in range(2):\n    for count in range(3):\n        print('x')\n"
+        out = normalize(src)
+        self.assertIn("for count2 in range(2):\n    for count in range(3):\n", out)
+        src = "for count in range(2):\n    for count2 in range(3):\n        print('x')\n"
+        self.assertIn("for count2 in range(2):\n    for count in range(3):\n", normalize(src))
+
+    def test_user_variable_named_count_pushes_the_loop_to_count2(self):
+        out = normalize("count = 1\nfor count2 in range(2):\n    print(count)\n")
+        self.assertIn("for count2 in range(2):", out)
+
+    def test_loop_variable_used_after_the_loop_is_kept(self):
+        out = normalize("for i in range(2):\n    print('x')\nprint(i)\n")
+        self.assertIn("for i in range(2):", out)
+
+    def test_discarded_value_uses_the_name_of_the_blocks(self):
+        # `_` is reserved by the blocks, which write `_2`.
+        out = normalize("from steami import Buttons\nb = Buttons()\nb.get_presses('A')\n_ = 3\n")
+        self.assertIn("_2 = steami_buttons.get_presses('A')", out)
+        self.assertIn("_2 = 3", out)
+        self.assertNotIn("_ =", out)
+
+    def test_discard_name_is_kept_when_it_names_a_function(self):
+        out = normalize("def _():\n    return 1\n_ = _()\nprint(_)\n")
+        self.assertIn("def _():", out)
+        self.assertNotIn("_2", out)
+
+    def test_global_with_several_names_is_split(self):
+        # The global block holds one name.
+        src = "a = 0\nb = 0\n\ndef f():\n    global a, b\n    a = 1\n    b = 2\nf()\nprint(a, b)\n"
+        out = normalize(src)
+        self.assertIn("    global a\n    global b\n", out)
+        self.assertEqual(run(out), run(src))
+
+
+class SteamiInitTests(unittest.TestCase):
+    """The blocks create the STeaMi objects first, the screen first (steamicc/interfaces#130)."""
+
+    def test_begin_statement_of_a_sensor_is_dropped(self):
+        out = normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
+        self.assertNotIn("begin()", out)
+
+    def test_begin_of_the_screen_is_kept(self):
+        out = normalize("from steami import Screen\ns = Screen()\ns.begin()\ns.clear()\n")
+        self.assertIn("steami_screen = Screen()\nsteami_screen.begin()\n", out)
+
+    def test_begin_used_as_a_value_is_kept(self):
+        out = normalize("from steami import Distance\nd = Distance()\nwhile not d.begin():\n    pass\n")
+        self.assertIn("steami_distance.begin()", out)
+
+    def test_objects_follow_the_imports_screen_first_then_by_first_use(self):
+        src = (
+            "from steami import Light, Color, Screen\n"
+            "import utime\n"
+            "PAUSE = 10\n"
+            "l = Light()\n"
+            "c = Color()\n"
+            "s = Screen()\n"
+            "s.begin()\n"
+            "while True:\n"
+            "    r, v, b = c.read()\n"
+            "    print(l.read(), r)\n"
+            "    s.clear()\n"
+            "    utime.sleep_ms(PAUSE)\n"
+        )
+        lines = normalize(src).splitlines()
+        start = lines.index("steami_screen = Screen()")
+        self.assertEqual(
+            lines[start:start + 5],
+            ["steami_screen = Screen()", "steami_screen.begin()", "steami_color = Color()", "steami_light = Light()", "PAUSE = 10"],
+        )
+
+    def test_objects_are_not_moved_above_a_board_call(self):
+        # The screen depends on the release probed by Steami.begin().
+        src = "from steami import Screen, Steami\nSteami.begin('V1b')\ns = Screen()\ns.begin()\ns.clear()\n"
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("Steami.begin('V1b')"), lines.index("steami_screen = Screen()"))
+
+    def test_objects_are_not_moved_above_a_statement_with_effects(self):
+        src = "import gc\nfrom steami import Screen\ngc.collect()\ns = Screen()\ns.begin()\ns.clear()\n"
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("gc.collect()"), lines.index("steami_screen = Screen()"))
+
+    def test_objects_move_above_constants_and_functions(self):
+        src = "from steami import Screen\nN = 2 * 3\n\ndef f():\n    return N\ns = Screen()\ns.begin()\ns.clear()\nprint(f())\n"
+        lines = normalize(src).splitlines()
+        # The blocks write the functions right after the objects (steamicc/interfaces#134).
+        self.assertEqual(
+            lines[1:7], ["steami_screen = Screen()", "steami_screen.begin()", "", "def f():", "    return N", "N = 2 * 3"]
+        )
+
+    def test_objects_are_ordered_as_the_blocks_generate_them(self):
+        # steamicc/interfaces#145: the blocks generate the start block, then the
+        # functions, then the forever loops; each object is declared at its first use.
+        src = (
+            "from steami import Battery, Led\nled = Led()\nbat = Battery()\n\n"
+            "def allumer():\n    led.on(Led.RED)\n"
+            "if not bat.begin():\n    print(str(bat.error()))\n    while True:\n        pass\n"
+            "while True:\n    allumer()\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("steami_battery = Battery()"), lines.index("steami_led = Led()"))
+
+    def test_objects_of_the_forever_loop_come_after_those_of_the_functions(self):
+        src = (
+            "from steami import Battery, Led\nled = Led()\nbat = Battery()\n\n"
+            "def mesurer():\n    return bat.current()\n"
+            "while True:\n    led.on(Led.RED)\n    print(str(mesurer()))\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("steami_battery = Battery()"), lines.index("steami_led = Led()"))
+        # Scratch toolbox: the forever loop is inside the start block, before the functions.
+        lines = SteamiNormalizer(toolbox="scratch").normalize(src).splitlines()
+        self.assertLess(lines.index("steami_led = Led()"), lines.index("steami_battery = Battery()"))
+
+    def test_several_forever_loops_keep_their_order(self):
+        # steamicc/interfaces#146: py2vitta lays the forever blocks out in source order,
+        # so the loops are generated in that order and the objects of the first loop
+        # are declared first.
+        src = (
+            "from steami import Battery, Led\nbat = Battery()\nled = Led()\n"
+            "while True:\n    led.on(Led.RED)\n    break\n"
+            "while True:\n    print(str(bat.current()))\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertLess(lines.index("steami_led = Led()"), lines.index("steami_battery = Battery()"))
+        self.assertLess(lines.index("    steami_led.on(Led.RED)"), lines.index("    print(str(steami_battery.current()))"))
+
+    def test_begin_in_a_loop_or_a_function_is_kept(self):
+        src = "from steami import Distance\nd = Distance()\n\ndef f():\n    d.begin()\nwhile True:\n    d.begin()\n    f()\n"
+        out = normalize(src)
+        self.assertEqual(out.count("steami_distance.begin()"), 2)
+
+    def test_begin_statement_is_dropped_with_keep_diagnostics(self):
+        # A bare begin() is the start of the sensor, not a diagnostic.
+        out = SteamiNormalizer(keep_diagnostics=True).normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
+        self.assertNotIn("begin()", out)
+
+    def test_begin_statement_is_kept_when_the_program_reads_the_error(self):
+        # steamicc/interfaces#134: without begin(), error() says "not started".
+        src = (
+            "from steami import Microphone\nm = Microphone()\nm.begin()\n"
+            "if m.error() != '':\n    print('pas de micro')\nprint(m.read())\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_microphone = Microphone()\nsteami_microphone.begin()\nif steami_microphone.error() != '':", out)
+
+    def test_begin_statement_is_kept_for_chip_and_is_available(self):
+        for read in ("print(h.chip())", "print(h.is_available())", "print(h.status())"):
+            out = normalize(f"from steami import Humidity\nh = Humidity()\nh.begin()\n{read}\n")
+            self.assertIn("steami_humidity.begin()", out, read)
+
+    def test_kept_begin_statement_keeps_the_objects_after_it_in_place(self):
+        # begin() starts the sensor: an object after it is not created before it.
+        src = (
+            "from steami import Microphone, Screen\nm = Microphone()\nm.begin()\n"
+            "s = Screen()\ns.begin()\ns.title(m.error())\n"
+        )
+        self.assertEqual(
+            normalize(src).splitlines()[2:6],
+            ["steami_microphone = Microphone()", "steami_microphone.begin()", "steami_screen = Screen()", "steami_screen.begin()"],
+        )
+
+    def test_objects_are_not_moved_above_a_wait(self):
+        # The screen lights up after the press, not before.
+        for wait in ("b.wait_for_press()", "c.calibrate()", "g.read(1000)"):
+            src = (
+                "from steami import Buttons, Compass, Gesture, Screen\nb = Buttons()\nc = Compass()\ng = Gesture()\n"
+                f"{wait}\ns = Screen()\ns.begin()\ns.clear()\n"
+            )
+            lines = normalize(src).splitlines()
+            wait_line = next(line for line in lines if wait.split(".")[1] in line)
+            self.assertLess(lines.index(wait_line), lines.index("steami_screen = Screen()"), wait)
+
+    def test_begin_statement_is_kept_when_a_status_is_read_through_another_name(self):
+        # The object may reach error() under any name: a parameter, an element...
+        src = (
+            "from steami import Microphone\nm = Microphone()\nm.begin()\n"
+            "def montrer(c):\n    print(c.error())\nmontrer(m)\n"
+        )
+        self.assertIn("steami_microphone.begin()", normalize(src))
+        src = "from steami import Humidity\ncapteurs = [Humidity()]\nh = Humidity()\nh.begin()\nprint(capteurs[0].chip())\n"
+        self.assertIn("h.begin()", normalize(src))
+
+    def test_begin_statement_is_kept_when_the_board_reports_errors(self):
+        # Steami.last_error(), print_info() and calibrated() tell what begin() found.
+        for read in ("print(Steami.last_error())", "print(Steami.calibrated('lis2mdl'))"):
+            src = f"from steami import Distance, Steami\nd = Distance()\nd.begin()\n{read}\nprint(d.read())\n"
+            self.assertIn("steami_distance.begin()", normalize(src), read)
+        # print_info() is a diagnostic: it stays (with its begin) only when the diagnostics are kept.
+        src = "from steami import Distance, Steami\nd = Distance()\nd.begin()\nSteami.print_info()\nprint(d.read())\n"
+        out = SteamiNormalizer(keep_diagnostics=True).normalize(src)
+        self.assertIn("steami_distance.begin()\nSteami.print_info()", out)
+
+    def test_begin_statement_is_dropped_when_another_sensor_reads_its_status(self):
+        src = (
+            "from steami import Distance, Microphone\nd = Distance()\nd.begin()\nm = Microphone()\nm.begin()\n"
+            "print(m.error(), d.read())\n"
+        )
+        out = normalize(src)
+        self.assertNotIn("steami_distance.begin()", out)
+        self.assertIn("steami_microphone.begin()", out)
+
+    def test_stripped_begin_guard_keeps_the_start_when_the_error_is_read(self):
+        src = (
+            "from steami import Microphone\nm = Microphone()\n"
+            "if not m.begin():\n    print('pas de micro')\n"
+            "while True:\n    print(m.error())\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_microphone.begin()\nwhile True:", out)
+        self.assertNotIn("pas de micro", out)
+
+    def test_stripped_begin_guard_without_status_read_leaves_no_begin(self):
+        src = "from steami import Microphone\nm = Microphone()\nif not m.begin():\n    print('pas de micro')\nprint(m.read())\n"
+        self.assertNotIn("begin()", normalize(src))
+
+    def test_begin_result_is_kept_in_an_assignment(self):
+        # `ok = g.begin()` is False on a board without the sensor: not True.
+        out = normalize("from steami import Gesture\ng = Gesture()\nok = g.begin()\nprint(ok)\n")
+        self.assertIn("ok = steami_gesture.begin()", out)
+
+    def test_objects_go_above_the_method_calls_of_the_objects(self):
+        # steamicc/interfaces#134: creating an object touches no hardware.
+        src = (
+            "from steami import Led, Microphone, Screen\ns = Screen()\ns.begin()\nl = Led()\n"
+            "l.off(Led.BLUE)\nm = Microphone()\nm.set_window(10)\nprint(m.read())\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertEqual(
+            lines[3:8],
+            ["steami_screen = Screen()", "steami_screen.begin()", "steami_led = Led()",
+             "steami_microphone = Microphone()", "steami_led.off(Led.BLUE)"],
+        )
+
+    def test_functions_follow_the_objects_as_the_blocks_write_them(self):
+        src = (
+            "from steami import Screen\nN = 3\ns = Screen()\ns.begin()\nprint(N)\n"
+            "def f(a, b=2, c=None):\n    return N + a\nprint(f(1))\n"
+        )
+        lines = normalize(src).splitlines()
+        self.assertEqual(lines[1:4], ["steami_screen = Screen()", "steami_screen.begin()", ""])
+        self.assertEqual(lines[4], "def f(a, b=2, c=None):")
+        self.assertIn("N = 3\nprint(N)\nprint(f(1))", normalize(src))
+
+    def test_function_whose_default_is_a_variable_stays_in_place(self):
+        src = "X = 1\nprint(X)\ndef f(a=X):\n    return a\nprint(f())\n"
+        self.assertEqual(normalize(src), src.replace("\ndef", "\n\ndef"))
+
+    def test_function_defined_twice_stays_in_place(self):
+        src = "def f():\n    return 1\nprint(f())\n\ndef f():\n    return 2\nprint(f())\n"
+        self.assertEqual(normalize(src), src)
+
+    def test_decorated_function_stays_in_place(self):
+        src = "import micropython\nprint(1)\n\n@micropython.native\ndef f():\n    return 1\n"
+        self.assertEqual(normalize(src), src)
+
+    def test_object_on_a_computed_argument_stays_in_place(self):
+        out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
+        self.assertEqual(out.splitlines()[1:3], ["p = 24", "pad = Pad(p)"])
+
+
+class ScreenCallTests(unittest.TestCase):
+    """Screen calls written as the blocks write them (steamicc/interfaces#130)."""
+
+    HEAD = "from steami import Screen\ns = Screen()\nh = 3\n"
+
+    def screen(self, line: str) -> str:
+        return normalize(self.HEAD + line + "\n").splitlines()[-1]
+
+    def test_gauge_and_graph_bounds_are_positional(self):
+        self.assertEqual(self.screen("s.gauge(h, min_val=0, max_val=100)"), "steami_screen.gauge(h, 0, 100)")
+        self.assertEqual(self.screen("s.gauge(h)"), "steami_screen.gauge(h, 0, 100)")
+        self.assertEqual(self.screen("s.gauge(h, max_val=50, color=1)"), "steami_screen.gauge(h, 0, 50, color=1)")
+        self.assertEqual(self.screen("s.graph([h], min_val=950, max_val=1050)"), "steami_screen.graph([h], 950, 1050)")
+        self.assertEqual(self.screen("s.graph([h], 5)"), "steami_screen.graph([h], 5, 100)")
+
+    def test_bar_maximum_is_written(self):
+        self.assertEqual(self.screen("s.bar(h)"), "steami_screen.bar(h, 100)")
+        self.assertEqual(self.screen("s.bar(h, max_val=50)"), "steami_screen.bar(h, 50)")
+        self.assertEqual(self.screen("s.bar(h, y_offset=4)"), "steami_screen.bar(h, y_offset=4)")
+
+    def test_gauge_with_an_option_without_block_is_kept(self):
+        self.assertEqual(self.screen("s.gauge(h, arc_width=4)"), "steami_screen.gauge(h, arc_width=4)")
+
+    def test_dynamic_subtitle_is_split_into_lines(self):
+        self.assertEqual(self.screen("s.subtitle(str(h))"), "steami_screen.subtitle(*str(str(h)).split('\\n'))")
+        # A text drawn on one line (with its line break) stays one line.
+        self.assertEqual(self.screen("s.subtitle('a\\nb')"), "steami_screen.subtitle('a\\nb')")
+        self.assertEqual(self.screen("s.subtitle('ab')"), "steami_screen.subtitle('ab')")
+
+    def test_subtitle_of_several_lines_is_one_text_split_into_lines(self):
+        # steamicc/interfaces#134: the block draws one text, line by line.
+        self.assertEqual(self.screen("s.subtitle('a', 'b')"), "steami_screen.subtitle(*str('a\\nb').split('\\n'))")
+        self.assertEqual(
+            self.screen("s.subtitle('Pas de jauge', s.error())"),
+            "steami_screen.subtitle(*str('Pas de jauge\\n' + str(steami_screen.error())).split('\\n'))",
+        )
+        self.assertEqual(
+            self.screen("s.subtitle(h, 'b', str(h))"),
+            "steami_screen.subtitle(*str(str(h) + '\\nb\\n' + str(h)).split('\\n'))",
+        )
+
+    def test_subtitle_line_that_is_a_concatenation_is_chained_flat(self):
+        # steamicc/interfaces#144: `'a\n' + ('b' + str(h))` makes a math_arithmetic block
+        # with text operands, which Blockly refuses; the chain is written flat.
+        self.assertEqual(
+            self.screen("s.subtitle('a', 'b: ' + str(h) + ' u')"),
+            "steami_screen.subtitle(*str('a\\nb: ' + str(h) + ' u').split('\\n'))",
+        )
+        self.assertEqual(
+            self.screen("s.subtitle('x' + str(h), 'y' + str(h))"),
+            "steami_screen.subtitle(*str('x' + str(h) + '\\ny' + str(h)).split('\\n'))",
+        )
+
+    def test_subtitle_with_a_line_break_in_a_text_is_left_as_written(self):
+        # Each argument is one line: 'a\\nb' is drawn on one line, not split.
+        self.assertEqual(self.screen("s.subtitle('a\\nb', 'c')"), "steami_screen.subtitle('a\\nb', 'c')")
+        self.assertEqual(self.screen("s.subtitle(h, 'a\\nb')"), "steami_screen.subtitle(h, 'a\\nb')")
+
+    def test_subtitle_of_several_lines_draws_the_same_lines(self):
+        # The screen draws each line as a text.
+        src = "lines = []\nh = 3\ndef subtitle(*a):\n    lines.extend(str(x) for x in a)\n"
+        for call in ("subtitle('a', 'b')", "subtitle('Pas de jauge', h)", "subtitle(h, 'b', str(h))",
+                     "subtitle('a', 'b: ' + str(h) + ' u', 'x' + str(h))"):
+            out = SteamiNormalizer().normalize(
+                "from steami import Screen\ns = Screen()\nh = 3\ns." + call + "\n"
+            ).splitlines()[-1].replace("steami_screen.", "")
+            self.assertEqual(run(src + "subtitle(" + out.split("(", 1)[1] + "\nprint(lines)\n"),
+                             run(src + call + "\nprint(lines)\n"), call)
+
+    def test_value_unit_is_a_keyword_as_the_block_writes_it(self):
+        # The screen draws no unit for None as for '' (steamicc/interfaces#134).
+        self.assertEqual(self.screen("s.value('ON')"), "steami_screen.value('ON', unit='')")
+        self.assertEqual(self.screen("s.value(h, 'C')"), "steami_screen.value(h, unit='C')")
+        self.assertEqual(self.screen("s.value(h, unit='C')"), "steami_screen.value(h, unit='C')")
+        self.assertEqual(self.screen("s.value(h, label='T')"), "steami_screen.value(h, label='T')")
+
+    def test_menu_selection_is_a_keyword(self):
+        self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")
+        self.assertEqual(self.screen("s.menu(['a', 'b'], selected=h)"), "steami_screen.menu(['a', 'b'], selected=h)")
+        self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
+
+
+class ScreenColorTests(unittest.TestCase):
+    """The colour input and the « plein » box of the drawing blocks: color= and fill=
+    written as the blocks write them, by keyword, colour first (steamicc/interfaces#151)."""
+
+    HEAD = "from steami import Screen\nfrom steami_screen import RED, WHITE\ns = Screen()\nh = 3\n"
+
+    def screen(self, line: str) -> str:
+        normalizer = SteamiNormalizer()
+        out = normalizer.normalize(self.HEAD + line + "\n").splitlines()[-1]
+        self.assertEqual(normalizer.dropped, [], line)
+        return out
+
+    def test_shape_colour_and_fill_are_keywords(self):
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, RED, fill=True)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, RED, True)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, fill=True, color=RED)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.circle(1, 2, 3, RED)"), "steami_screen.circle(1, 2, 3, color=RED)")
+        self.assertEqual(self.screen("s.circle(1, 2, 3, fill=True)"), "steami_screen.circle(1, 2, 3, fill=True)")
+        self.assertEqual(self.screen("s.line(1, 2, 3, 4, RED)"), "steami_screen.line(1, 2, 3, 4, color=RED)")
+
+    def test_fill_false_is_the_default_of_rect_and_circle(self):
+        # The box unticked writes nothing: fill=False is the library default.
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, fill=False)"), "steami_screen.rect(1, 2, 3, 4)")
+        self.assertEqual(self.screen("s.circle(1, 2, 3, WHITE, False)"), "steami_screen.circle(1, 2, 3, color=WHITE)")
+
+    def test_triangle_always_writes_fill(self):
+        # The triangle block writes fill= whatever its choice (vide or plein).
+        self.assertEqual(self.screen("s.triangle(1, 2, 3, 4, 5, 6)"),
+                         "steami_screen.triangle(1, 2, 3, 4, 5, 6, fill=False)")
+        self.assertEqual(self.screen("s.triangle(1, 2, 3, 4, 5, 6, RED, True)"),
+                         "steami_screen.triangle(1, 2, 3, 4, 5, 6, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.triangle(1, 2, 3, 4, 5, 6, fill=h > 2, color=RED)"),
+                         "steami_screen.triangle(1, 2, 3, 4, 5, 6, color=RED, fill=h > 2)")
+
+    def test_rgb_colour_stays_a_tuple(self):
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, (255, 165, 0), fill=True)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=(255, 165, 0), fill=True)")
+        out = normalize(self.HEAD + "ORANGE = (255, 165, 0)\ns.circle(1, 2, 3, ORANGE)\n")
+        self.assertIn("ORANGE = (255, 165, 0)", out)
+
+    def test_text_position_and_colour_are_keywords(self):
+        self.assertEqual(self.screen("s.text('a')"), "steami_screen.text('a', at='CENTER')")
+        self.assertEqual(self.screen("s.text('a', 'N')"), "steami_screen.text('a', at='N')")
+        self.assertEqual(self.screen("s.text('a', 'N', WHITE)"), "steami_screen.text('a', at='N', color=WHITE)")
+        self.assertEqual(self.screen("s.text('a', color=RED)"), "steami_screen.text('a', at='CENTER', color=RED)")
+        self.assertEqual(self.screen("s.text('a', (1, 2), RED)"), "steami_screen.text('a', at=(1, 2), color=RED)")
+        # A scale has no block: the call is left as written.
+        self.assertEqual(self.screen("s.text('a', 'N', RED, 2)"), "steami_screen.text('a', 'N', RED, 2)")
+
+    def test_value_and_gauge_colour_is_a_keyword(self):
+        self.assertEqual(self.screen("s.value('ON', color=RED)"), "steami_screen.value('ON', unit='', color=RED)")
+        self.assertEqual(self.screen("s.value(h, 'C', color=RED)"), "steami_screen.value(h, unit='C', color=RED)")
+        self.assertEqual(self.screen("s.gauge(h, 0, 10, RED)"), "steami_screen.gauge(h, 0, 10, color=RED)")
+        self.assertEqual(self.screen("s.gauge(h, color=RED)"), "steami_screen.gauge(h, 0, 100, color=RED)")
+
+    def test_keywords_with_side_effects_keep_their_order(self):
+        # Reordering would change which call runs first.
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, fill=f(), color=g())"),
+                         "steami_screen.rect(1, 2, 3, 4, fill=f(), color=g())")
+        self.assertEqual(self.screen("s.gauge(h, color=g(), max_val=f())"),
+                         "steami_screen.gauge(h, color=g(), max_val=f())")
+        self.assertEqual(self.screen("s.value(h, color=g(), unit=f())"), "steami_screen.value(h, color=g(), unit=f())")
+
+    def test_calls_without_colour_are_unchanged(self):
+        for line, out in (
+            ("s.rect(1, 2, 3, 4)", "steami_screen.rect(1, 2, 3, 4)"),
+            ("s.circle(1, 2, 3)", "steami_screen.circle(1, 2, 3)"),
+            ("s.line(1, 2, 3, 4)", "steami_screen.line(1, 2, 3, 4)"),
+            ("s.value(h, 'C')", "steami_screen.value(h, unit='C')"),
+            ("s.gauge(h, 0, 10)", "steami_screen.gauge(h, 0, 10)"),
+            ("s.text('a', at=(s.u(1), s.u(2)))", "steami_screen.text('a', at=(steami_screen.u(1), steami_screen.u(2)))"),
+        ):
+            self.assertEqual(self.screen(line), out)
+
+    def test_named_colour_draws_the_same(self):
+        # Keyword or position: the library receives the same colour and fill.
+        src = ("calls = []\ndef rect(x, y, w, h, color=(255, 255, 255), fill=False):\n"
+               "    calls.append((x, y, w, h, color, fill))\nRED = (255, 85, 85)\n")
+        for call in ("rect(1, 2, 3, 4, RED, True)", "rect(1, 2, 3, 4, fill=False)", "rect(1, 2, 3, 4, RED)"):
+            out = SteamiNormalizer().normalize(self.HEAD + "s." + call + "\n").splitlines()[-1]
+            out = out.replace("steami_screen.", "")
+            self.assertEqual(run(src + out + "\nprint(calls)\n"), run(src + call + "\nprint(calls)\n"), call)
+
+
+class MachinePinTests(unittest.TestCase):
+    """`from machine import Pin` written as the pin blocks write it (steamicc/interfaces#134)."""
+
+    def test_output_pin_is_named_after_its_pin(self):
+        out = normalize("from machine import Pin\nled = Pin('P0', Pin.OUT)\nled.on()\nled.off()\n")
+        self.assertEqual(out, "import machine\np0 = machine.Pin('P0', machine.Pin.OUT)\np0.on()\np0.off()\n")
+
+    def test_input_pin_with_pull_up(self):
+        out = normalize("from machine import Pin\ncontact = Pin('P1', Pin.IN, Pin.PULL_UP)\nprint(contact.value())\n")
+        self.assertIn("p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\nprint(p1.value())", out)
+
+    def test_other_names_of_machine_stay_imported(self):
+        out = normalize("from machine import PWM, Pin\nled = Pin('P0', Pin.OUT)\npwm = PWM(led)\n")
+        self.assertIn("from machine import PWM\n", out)
+        self.assertIn("import machine\n", out)
+        self.assertIn("pwm = PWM(p0)", out)
+
+    def test_taken_name_or_shared_pin_keeps_the_variable(self):
+        out = normalize("from machine import Pin\np0 = 3\nled = Pin('P0', Pin.OUT)\nled.on()\n")
+        self.assertIn("led = machine.Pin('P0', machine.Pin.OUT)", out)
+        out = normalize("from machine import Pin\na = Pin('P0', Pin.OUT)\nb = Pin('P0', Pin.IN)\n")
+        self.assertIn("a = machine.Pin('P0', machine.Pin.OUT)", out)
+        self.assertIn("b = machine.Pin('P0', machine.Pin.IN)", out)
+
+    def test_pin_name_used_otherwise_is_left_alone(self):
+        src = "from machine import Pin\nP = Pin\nled = P('P0', Pin.OUT)\n"
+        self.assertEqual(normalize(src), src)
+
+    def test_pins_are_declared_in_the_order_of_first_use(self):
+        src = "from machine import Pin\nled = Pin('P0', Pin.OUT)\ncontact = Pin('P1', Pin.IN)\nprint(contact.value())\nled.on()\n"
+        self.assertIn("p1 = machine.Pin('P1', machine.Pin.IN)\np0 = machine.Pin('P0', machine.Pin.OUT)\n", normalize(src))
+
+    def test_conditional_print_is_a_text(self):
+        # The print block writes str() around a value that is not a text block.
+        self.assertIn("print(str('a' if x == 0 else 'b'))", normalize("x = 1\nprint('a' if x == 0 else 'b')\n"))
+
+
+class StatementAfterLoopTests(unittest.TestCase):
+    """code2blocks moves every top-level statement into the start block: one written
+    after a forever loop would run before it. --strict reports it (steamicc/interfaces#148)."""
+
+    LOOP = "while True:\n    led.toggle(Led.RED)\n    n = n + 1\n    if n >= 3:\n        break\n"
+    HEAD = "from steami import Led\nimport utime\nled = Led()\nn = 0\n"
+
+    def reported(self, source, toolbox="vittascience"):
+        normalizer = SteamiNormalizer(toolbox=toolbox)
+        normalizer.normalize(source)
+        return normalizer.dropped
+
+    def test_statement_between_loops_is_reported(self):
+        got = self.reported(self.HEAD + self.LOOP + "print('fin')\n" + self.LOOP)
+        self.assertEqual(len(got), 1)
+        self.assertIn("statement_after_loop: print('fin')", got[0])
+        self.assertIn("run it before the first forever loop", got[0])
+
+    def test_statement_after_the_last_loop_is_reported(self):
+        got = self.reported(self.HEAD + self.LOOP + "print('fin')\n")
+        self.assertEqual(len(got), 1)
+
+    def test_nothing_after_the_loop_stays_ok(self):
+        self.assertEqual(self.reported(self.HEAD + self.LOOP), [])
+        self.assertEqual(self.reported(self.HEAD + self.LOOP + self.LOOP), [])
+
+    def test_statement_before_the_loop_stays_ok(self):
+        self.assertEqual(self.reported(self.HEAD + "print('debut')\n" + self.LOOP), [])
+
+    def test_function_and_import_after_the_loop_stay_ok(self):
+        got = self.reported(self.HEAD + self.LOOP + "def f():\n    print(1)\n")
+        self.assertEqual(got, [])
+        got = self.reported(self.HEAD + self.LOOP + "import math\n")
+        self.assertEqual(got, [])
+
+    def test_scratch_toolbox_keeps_the_loop_in_the_start_block(self):
+        self.assertEqual(self.reported(self.HEAD + self.LOOP + "print('fin')\n", toolbox="scratch"), [])
+
+
+class DroppedArgumentTests(unittest.TestCase):
+    """A screen colour that no block writes: py2vitta says so instead of drawing in
+    white without a word (steamicc/interfaces#134)."""
+
+    def test_color_of_a_screen_call_without_colour_input_is_reported(self):
+        normalizer = SteamiNormalizer()
+        normalizer.normalize(
+            "from steami import Screen\nfrom steami_screen import BLUE\ns = Screen()\n"
+            "s.title('a', color=BLUE)\ns.bar(3, 10, color=BLUE)\ns.value('ON', color=BLUE)\n"
+        )
+        self.assertEqual(
+            normalizer.dropped,
+            [
+                "dropped_argument: color=BLUE of steami_screen.title() has no block",
+                "dropped_argument: color=BLUE of steami_screen.bar() has no block",
+            ],
+        )
+
+    def test_call_without_color_reports_nothing(self):
+        normalizer = SteamiNormalizer()
+        normalizer.normalize("from steami import Screen\ns = Screen()\ns.value(3, unit='C')\n")
+        self.assertEqual(normalizer.dropped, [])
+
+    def test_dropped_argument_fails_strict(self):
+        result = {
+            "input": "a.py", "output": "o.py", "blockCount": 1,
+            "generic": ["dropped_argument: color=BLUE of steami_screen.value() has no block"],
+            "regenError": None, "verify": {"synced": True}, "normalizedCode": "a", "regenCode": "a",
+            "xml": "", "equal": True,
+        }
+        out = io.StringIO()
+        with mock.patch.object(py2vitta, "convert_files", return_value=[result]), \
+                mock.patch.object(sys, "argv", ["py2vitta", "a.py", "--strict"]), contextlib.redirect_stdout(out):
+            self.assertEqual(py2vitta.main(), 1)
+        self.assertIn("[WARN] a.py", out.getvalue())
+        self.assertIn("! dropped_argument: color=BLUE", out.getvalue())
+
+
+class RunnerRetryTests(unittest.TestCase):
+    """A Node runner that fails before any result (Chrome not ready) is run once more:
+    the CI of the samples once lost a whole batch to it (steamicc/interfaces#130)."""
+
+    @staticmethod
+    def completed(code, stdout="", stderr=""):
+        return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+    def test_failed_phase_is_run_once_more(self):
+        runs = [self.completed(1, stderr="Vittascience STeaMi ready timed out"), self.completed(0, stdout="[1]")]
+        err = io.StringIO()
+        with mock.patch.object(py2vitta.subprocess, "run", side_effect=runs) as run, contextlib.redirect_stderr(err):
+            self.assertEqual(py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert"), [1])
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("ready timed out", err.getvalue())
+        self.assertIn("convert phase failed (exit 1), running it once more", err.getvalue())
+
+    def test_server_and_devtools_ports_differ(self):
+        # Two ports picked one after the other may be the same one: the editor's
+        # server would then answer the DevTools requests (404) until the timeout.
+        for _ in range(50):
+            http_port, debug_port = py2vitta.find_free_ports(2)
+            self.assertNotEqual(http_port, debug_port)
+
+    def test_phase_failing_twice_stops_the_conversion(self):
+        runs = [self.completed(1, stderr="a"), self.completed(1, stderr="b")]
+        with mock.patch.object(py2vitta.subprocess, "run", side_effect=runs), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError) as raised:
+            py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert")
+        self.assertIn("Conversion failed (exit 1)", str(raised.exception))
+
+
+class ReportTests(unittest.TestCase):
+    def run_main(self, results, *args):
+        report = Path(tempfile.mkdtemp()) / "r.json"
+        argv = ["py2vitta", "a.py", "--report", str(report), *args]
+        with mock.patch.object(py2vitta, "convert_files", return_value=results), \
+                mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+            code = py2vitta.main()
+        return code, json.loads(report.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def result(equal):
+        return {
+            "input": "a.py", "output": "o.py", "blockCount": 1, "generic": [], "regenError": None,
+            "verify": {"synced": True}, "normalizedCode": "a", "regenCode": "b", "xml": "", "equal": equal,
+        }
+
+    def test_unequal_fails_only_with_require_equal(self):
+        code, report = self.run_main([self.result(False)])
+        self.assertEqual(code, 0)
+        self.assertEqual(list(report[0]), ["input", "output", "blockCount", "generic", "equal", "error"])
+        self.assertFalse(report[0]["equal"])
+        code, _ = self.run_main([self.result(False)], "--require-equal")
+        self.assertEqual(code, 1)
+
+    def test_equal_passes_with_require_equal(self):
+        code, report = self.run_main([self.result(True)], "--require-equal")
+        self.assertEqual(code, 0)
+        self.assertTrue(report[0]["equal"])
 
 
 if __name__ == "__main__":

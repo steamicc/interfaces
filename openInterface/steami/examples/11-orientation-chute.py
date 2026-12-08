@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Accelerometer
 import utime
 
@@ -22,10 +21,10 @@ steami_accelerometer = Accelerometer()
 derniere = None
 
 while True:
-  if steami_accelerometer.is_falling():
-    print('Chute !')
-  position = steami_accelerometer.orientation()
-  if position != derniere:
-    print(str(position))
-    derniere = position
-  utime.sleep_ms(10)
+    if steami_accelerometer.is_falling():
+        print('Chute !')
+    position = steami_accelerometer.orientation()
+    if position != derniere:
+        print(str(position))
+        derniere = position
+    utime.sleep_ms(10)

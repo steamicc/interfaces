@@ -13,14 +13,13 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Humidity
 import utime
 
 steami_humidity = Humidity()
 
 while True:
-  rosee = steami_humidity.dew_point()
-  if rosee == rosee:
-    print(str(str('point de rosée : ') + str(round(rosee, 1)) + str(' °C')))
-  utime.sleep(1)
+    rosee = steami_humidity.dew_point()
+    if rosee == rosee:
+        print('point de rosée : ' + str(round(rosee, 1)) + ' °C')
+    utime.sleep(1)

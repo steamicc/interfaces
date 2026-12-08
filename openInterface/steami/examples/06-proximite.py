@@ -13,16 +13,15 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Proximity
 import utime
 
 steami_proximity = Proximity()
 
 while True:
-  valeur = steami_proximity.read()
-  if steami_proximity.is_near(100):
-    print(str(str(valeur) + ' proche'))
-  else:
-    print(str(valeur))
-  utime.sleep_ms(200)
+    valeur = steami_proximity.read()
+    if steami_proximity.is_near(100):
+        print(str(valeur) + ' proche')
+    else:
+        print(str(valeur))
+    utime.sleep_ms(200)

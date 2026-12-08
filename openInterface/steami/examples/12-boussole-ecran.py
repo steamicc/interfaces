@@ -13,7 +13,6 @@ sur l'interface https://vittascience.com/steami
 
 """
 
-import machine
 from steami import Compass
 from steami import Screen
 import utime
@@ -23,8 +22,8 @@ steami_screen.begin()
 steami_compass = Compass()
 
 while True:
-  cap = steami_compass.heading()
-  steami_screen.clear()
-  steami_screen.compass(cap)
-  steami_screen.show()
-  utime.sleep_ms(100)
+    cap = steami_compass.heading()
+    steami_screen.clear()
+    steami_screen.compass(cap)
+    steami_screen.show()
+    utime.sleep_ms(100)

@@ -1264,6 +1264,15 @@ export default class Python2Blocks {
 			if (args.length === 1 && !variableUsed) {
 				forBlock.values['TIMES'] = null;
 				forBlock.statementsNode['TIMES'] = args[0];
+				// On STeaMi the block writes int() around a computed count:
+				// "range(int(n))" is the block with n (else int(int(n))).
+				const count = args[0];
+				const countArgs = count?.type === 'call' && count.children?.[0]?.text === 'int'
+					? utils.getArgumentList(count.children.find((child) => child.type === 'argument_list')?.children || [])
+					: [];
+				if (INTERFACE_NAME === 'steami' && countArgs.length === 1 && countArgs[0].type !== 'list_splat') {
+					forBlock.statementsNode['TIMES'] = countArgs[0];
+				}
 				forBlock.type = 'controls_repeat';
 			} else if (args.length >= 1) {
 				forBlock.fields['VAR'] = variableElement;

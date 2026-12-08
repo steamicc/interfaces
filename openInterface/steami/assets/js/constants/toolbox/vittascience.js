@@ -413,6 +413,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'display_steami_addOledText',
                         'display_steami_textPixels',
+                        'display_steami_textAt',
                         'display_steami_setOledPixel',
                         'display_steami_drawOledLine',
                         'display_steami_setOledBackground',
@@ -437,9 +438,15 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'display_steami_toPixels',
                         'display_steami_triangle',
                         'display_steami_arc',
+                        'display_steami_screenColor',
+                        'display_steami_screenColorRgb',
                         'display_steami_ledOn',
                         'display_steami_ledOff',
-                        'display_steami_ledToggle'
+                        'display_steami_ledToggle',
+                        'display_steami_ledOnDynamic',
+                        'display_steami_ledOffDynamic',
+                        'display_steami_ledToggleDynamic',
+                        'display_steami_ledColor'
                     ]
                 }
             ]
@@ -467,6 +474,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_steami_buttonWasReleased',
                         'io_steami_buttonPressCount',
                         'io_steami_hasFunction',
+                        'io_steami_handleBegin',
+                        'io_steami_handleBeginStatus',
                         'io_steami_waitForButton',
                         'io_steami_tone',
                         'io_steami_noTone',
@@ -499,6 +508,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'io_digital_signal',
                         'io_readDigitalPin',
+                        'io_steami_readDigitalPinPullUp',
                         'io_writeDigitalPin',
                         'io_readAnalogPin',
                         'io_writePwm',

@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import copy
+import difflib
 import glob
 import json
 import os
@@ -275,6 +277,59 @@ def _is_diagnostic_print(stmt: ast.stmt, steami_vars: set[str]) -> bool:
     return False
 
 
+# Methods of a STeaMi function whose answer depends on begin() having run: before
+# it, error() says "not started", chip() is empty and is_available() is False.
+STEAMI_STATUS_METHODS = {"error", "chip", "is_available", "status"}
+
+
+# Methods of the board that report what the begin() of the functions found.
+STEAMI_BOARD_STATUS_METHODS = {"last_error", "print_info", "calibrated"}
+
+
+def _status_read_names(tree: ast.AST, steami_vars: set[str]) -> set[str]:
+    """The objects whose error(), chip(), is_available() or status() the program reads.
+
+    A status read on anything but a known STeaMi variable (a parameter, a list
+    element...) may be any of them, as may a report of the board
+    (Steami.last_error(), print_info(), calibrated()): then every object counts."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        receiver = node.func.value
+        if isinstance(receiver, ast.Name) and receiver.id == "Steami":
+            if node.func.attr in STEAMI_BOARD_STATUS_METHODS:
+                return set(steami_vars)
+            continue
+        if node.func.attr not in STEAMI_STATUS_METHODS:
+            continue
+        if isinstance(receiver, ast.Name) and receiver.id in steami_vars:
+            names.add(receiver.id)
+        else:
+            return set(steami_vars)
+    return names
+
+
+def _begin_call(name: str) -> ast.Expr:
+    """The statement `name.begin()`."""
+    func = ast.Attribute(value=ast.Name(id=name, ctx=ast.Load()), attr="begin", ctx=ast.Load())
+    return ast.Expr(value=ast.Call(func=func, args=[], keywords=[]))
+
+
+def _is_begin_statement(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.begin()` alone, for a name of `names`."""
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id in names
+        and stmt.value.func.attr == "begin"
+        and not stmt.value.args
+        and not stmt.value.keywords
+    )
+
+
 def _is_str_call(node: ast.AST) -> bool:
     return (
         isinstance(node, ast.Call)
@@ -331,6 +386,10 @@ def _error_result(src: Path, out_path: Path | None, message: str) -> dict:
         "generic": [],
         "regenError": None,
         "verify": {"synced": False},
+        "normalizedCode": "",
+        "regenCode": "",
+        "xml": "",
+        "equal": False,
         "error": message,
     }
 
@@ -675,6 +734,787 @@ def _deduplicate_case_insensitive_vars(tree: ast.Module) -> None:
             node.names = [rename_map.get(n, n) for n in node.names]
 
 
+class _RenameName(ast.NodeTransformer):
+    """Rename every Name node `old` to `new` (attributes and strings untouched)."""
+
+    def __init__(self, old: str, new: str) -> None:
+        self.old = old
+        self.new = new
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id == self.old:
+            node.id = self.new
+        return node
+
+
+STEAMI_PADS = {"PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29"}
+
+
+def _steami_constructor_class(call: ast.Call) -> str | None:
+    """`Class` of a `Class(...)`, `steami.Class(...)` or `steami_screen.Class(...)` call."""
+    f = call.func
+    if isinstance(f, ast.Name):
+        cls = f.id
+    elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("steami", "steami_screen"):
+        cls = f.attr
+    else:
+        return None
+    return cls if cls in STEAMI_CLASSES else None
+
+
+def _steami_block_name(call: ast.Call, cls: str) -> str | None:
+    """The name the blocks give the object: `steami_<class>`, `steami_pad_p24` for a pad
+    (the pad blocks name it after its pin). None when the pin is not a constant."""
+    if cls != "Pad":
+        return "steami_" + cls.lower()
+    if len(call.args) != 1 or call.keywords:
+        return None
+    pin = call.args[0]
+    if isinstance(pin, ast.Attribute) and isinstance(pin.value, ast.Name) and pin.value.id == "steami":
+        pin_name = pin.attr
+    elif isinstance(pin, ast.Name):
+        pin_name = pin.id
+    else:
+        return None
+    return "steami_" + pin_name.lower() if pin_name in STEAMI_PADS else None
+
+
+def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
+    """Rename the object of a STeaMi class to the name the blocks give it
+    (`steami_<class>`, `steami_pad_p24` for a pad).
+
+    Only when the program has exactly one object with that block name (a single
+    top-level `name = Class()`, one pad per pin, no pad on a computed pin) and the
+    target name is free; `taken` is updated.
+    """
+    ctor_count: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            cls = _steami_constructor_class(node)
+            if cls is not None:
+                key = _steami_block_name(node, cls) or cls
+                ctor_count[key] = ctor_count.get(key, 0) + 1
+    # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
+    shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            shadowing.update(n.names)
+    for stmt in tree.body:
+        if not (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Call)
+        ):
+            continue
+        cls = _steami_constructor_class(stmt.value)
+        new = _steami_block_name(stmt.value, cls) if cls is not None else None
+        # A pad on a computed pin may be any pin: no pad is renamed then.
+        if new is None or ctor_count.get(new) != 1 or (cls == "Pad" and "Pad" in ctor_count):
+            continue
+        old = stmt.targets[0].id
+        if old == new or new in taken or old in shadowing:
+            continue
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
+# A connector pin of the digital pin blocks ('P0'...) and the modes they write.
+MACHINE_PIN_NAME_RE = re.compile(r"^P\d+$")
+MACHINE_PIN_MODES = (("IN",), ("OUT",), ("IN", "PULL_UP"))
+
+
+def _machine_pin_attr(node: ast.AST) -> str | None:
+    """`X` of `machine.Pin.X`."""
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "Pin"
+        and isinstance(node.value.value, ast.Name)
+        and node.value.value.id == "machine"
+    ):
+        return node.attr
+    return None
+
+
+def _is_block_pin_call(call: ast.Call, pin: str) -> bool:
+    """`Pin('P0', Pin.OUT)` (`pin` names the class), as a pin block declares it."""
+
+    def mode(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == pin:
+            return node.attr
+        return _machine_pin_attr(node) if pin == "machine.Pin" else None
+
+    return (
+        not call.keywords
+        and bool(call.args)
+        and _is_str_const(call.args[0])
+        and bool(MACHINE_PIN_NAME_RE.match(call.args[0].value))
+        and tuple(mode(a) for a in call.args[1:]) in MACHINE_PIN_MODES
+    )
+
+
+def _declared_block_pin(stmt: ast.stmt) -> str | None:
+    """The name a pin block gives to `name = machine.Pin('P0', ...)` ('p0'), when the
+    statement is such a declaration."""
+    if (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and stmt.value.func.attr == "Pin"
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id == "machine"
+        and _is_block_pin_call(stmt.value, "machine.Pin")
+    ):
+        return stmt.value.args[0].value.lower()
+    return None
+
+
+def _binds_otherwise(tree: ast.Module, name: str) -> bool:
+    """True when `name` is bound otherwise than by `import name` / `from machine import name`."""
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load):
+            return True
+        if isinstance(n, ast.arg) and n.arg == name:
+            return True
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name:
+            return True
+        if isinstance(n, (ast.Global, ast.Nonlocal)) and name in n.names:
+            return True
+        if isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+            (a.asname or a.name.split(".")[0]) == name
+            and not (a.asname is None and (isinstance(n, ast.Import) or n.module == "machine"))
+            for a in n.names
+        ):
+            return True
+    return False
+
+
+def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
+    """Write `from machine import Pin` pins as the pin blocks write them:
+    `import machine`, `machine.Pin(...)`, and a pin of the connector declared
+    once (`led = Pin('P0', Pin.OUT)`) named after its pin (`p0`), when that
+    name is free. Left alone when the name `Pin` is used otherwise (aliased,
+    rebound). `taken` is updated."""
+    imports = [
+        stmt
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom)
+        and stmt.module == "machine"
+        and not stmt.level
+        and any(a.name == "Pin" and a.asname is None for a in stmt.names)
+    ]
+    if imports:
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "Pin"]
+        if any(
+            not isinstance(n.ctx, ast.Load)
+            or not (
+                (isinstance(parents.get(n), ast.Call) and parents[n].func is n)
+                or isinstance(parents.get(n), ast.Attribute)
+            )
+            for n in uses
+        ) or _binds_otherwise(tree, "Pin") or _binds_otherwise(tree, "machine"):
+            return
+        # Only a program whose pins all have a block: another pin stays as written.
+        if not all(_is_block_pin_call(parents[n], "Pin") for n in uses if isinstance(parents[n], ast.Call)):
+            return
+        for n in uses:
+            parent = parents[n]
+            replacement = ast.Attribute(value=ast.Name(id="machine", ctx=ast.Load()), attr="Pin", ctx=ast.Load())
+            if isinstance(parent, ast.Call):
+                parent.func = replacement
+            else:
+                parent.value = replacement
+        has_import = any(
+            isinstance(stmt, ast.Import) and any(a.name == "machine" and a.asname is None for a in stmt.names)
+            for stmt in tree.body
+        )
+        body: list[ast.stmt] = []
+        for stmt in tree.body:
+            if stmt in imports:
+                rest = [a for a in stmt.names if not (a.name == "Pin" and a.asname is None)]
+                if not has_import:
+                    body.append(ast.Import(names=[ast.alias(name="machine")]))
+                    has_import = True
+                if rest:
+                    body.append(ast.ImportFrom(module="machine", names=rest, level=0))
+                continue
+            body.append(stmt)
+        tree.body = body
+        taken.add("machine")
+    # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
+    shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            shadowing.update(n.names)
+    stores: dict[str, int] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            stores[n.id] = stores.get(n.id, 0) + 1
+    declarations: dict[str, list[str]] = {}
+    for stmt in tree.body:
+        pin = _declared_block_pin(stmt)
+        if pin is not None:
+            declarations.setdefault(pin, []).append(stmt.targets[0].id)
+    for new, olds in declarations.items():
+        old = olds[0]
+        if len(olds) != 1 or old == new or new in taken or old in shadowing or stores.get(old) != 1:
+            continue
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
+IMMUTABLE_RESULT_BUILTINS = {"int", "float", "str", "bool", "round", "abs", "len", "ord", "chr"}
+
+
+def _is_immutable_value(node: ast.AST, unbound_builtins: set[str]) -> bool:
+    """An expression whose value is a number, a text, bytes, a boolean or None."""
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return _is_immutable_value(node.operand, unbound_builtins)
+    if isinstance(node, ast.BinOp):
+        return _is_immutable_value(node.left, unbound_builtins) and _is_immutable_value(node.right, unbound_builtins)
+    if isinstance(node, ast.BoolOp):
+        return all(_is_immutable_value(v, unbound_builtins) for v in node.values)
+    if isinstance(node, (ast.Compare, ast.JoinedStr)):
+        return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        return node.func.id in unbound_builtins
+    return False
+
+
+def _collect_immutable_vars(tree: ast.Module) -> set[str]:
+    """Names that only ever hold a number, a text, a boolean or None: every plain
+    assignment to them has such a value, they are never a parameter, and they are
+    bound in no other way (loop, with, import, unpacking...)."""
+    bound_other = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    plain: dict[str, bool] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound_other.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound_other.update((a.asname or a.name).split(".")[0] for a in node.names)
+    unbound_builtins = IMMUTABLE_RESULT_BUILTINS - bound_other - {
+        n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    plain[target.id] = plain.get(target.id, True) and _is_immutable_value(node.value, unbound_builtins)
+                else:
+                    bound_other.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            ok = node.value is not None and _is_immutable_value(node.value, unbound_builtins)
+            plain[node.target.id] = plain.get(node.target.id, True) and ok
+    # A number or a text stays one under an augmented assignment (or it fails):
+    # those are not checked. Loops, with, walrus, except and del bind in other ways.
+    for node in ast.walk(tree):
+        for field in ("target", "optional_vars"):
+            sub = getattr(node, field, None)
+            if sub is not None and not isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+                bound_other.update(n.id for n in ast.walk(sub) if isinstance(n, ast.Name))
+        if isinstance(node, ast.ExceptHandler) and node.name:
+            bound_other.add(node.name)
+        if isinstance(node, ast.Delete):
+            bound_other.update(n.id for n in ast.walk(node) if isinstance(n, ast.Name))
+    return {name for name, ok in plain.items() if ok and name not in bound_other}
+
+
+def _distinct_name(base: str, taken: set[str]) -> str:
+    """The name Blockly's getDistinctName gives: base, base2, base3... (taken is updated)."""
+    name, suffix = base, 2
+    while name in taken:
+        name = f"{base}{suffix}"
+        suffix += 1
+    taken.add(name)
+    return name
+
+
+def _rename_reserved_discard(tree: ast.Module) -> None:
+    """`_` is a reserved name of the blocks, which write the variable `_2`."""
+    if any(
+        (isinstance(n, ast.arg) and n.arg == "_")
+        or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "_")
+        or (isinstance(n, ast.alias) and (n.asname or n.name) == "_")
+        for n in ast.walk(tree)
+    ):
+        return
+    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "_"]
+    if names:
+        new = _distinct_name("_2", {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)})
+        for n in names:
+            n.id = new
+
+
+def _name_repeat_loops(tree: ast.Module) -> None:
+    """`for i in range(n):` without i in the loop is a repeat block, which writes
+    `for count in range(int(n)):` (the next ones count2, count3..., inner loops first)."""
+    counts: dict[str, int] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            counts[n.id] = counts.get(n.id, 0) + 1
+
+    def is_repeat(node: ast.AST) -> bool:
+        if not (
+            isinstance(node, ast.For)
+            and not node.orelse
+            and isinstance(node.target, ast.Name)
+            and isinstance(node.iter, ast.Call)
+            and isinstance(node.iter.func, ast.Name)
+            and node.iter.func.id == "range"
+            and len(node.iter.args) == 1
+            and not node.iter.keywords
+            and not isinstance(node.iter.args[0], ast.Starred)
+        ):
+            return False
+        # The test of code2Blocks: the name as a word in the code of the loop.
+        body = "\n".join(ast.unparse(s) for s in node.body)
+        return not (re.search(rf"\b{re.escape(node.target.id)}\b", body) or counts[node.target.id] != 1)
+
+    # The name of a repeat loop is not a variable of the blocks: it is not taken.
+    loops = {id(n) for n in ast.walk(tree) if is_repeat(n)}
+    loop_names = {n.target.id for n in ast.walk(tree) if id(n) in loops}
+    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - loop_names
+    taken |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    taken |= {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+
+    def visit(node: ast.AST) -> None:
+        # The helpers are written as the blocks write them.
+        if isinstance(node, ast.FunctionDef) and node.name in HELPER_SOURCES:
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+        if id(node) not in loops:
+            return
+        node.target.id = _distinct_name("count", taken)
+        times = node.iter.args[0]
+        if not (isinstance(times, ast.Constant) and type(times.value) is int):
+            node.iter.args[0] = _call("int", times)
+
+    visit(tree)
+
+
+def _first_use_order(stmts: list[ast.stmt]) -> dict[str, int]:
+    """Rank of each Name's first appearance, walking the code in source order."""
+    order: dict[str, int] = {}
+
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, ast.Name) and node.id not in order:
+            order[node.id] = len(order)
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    for stmt in stmts:
+        walk(stmt)
+    return order
+
+
+def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
+    """Move top-level imports to the top, without duplicates,
+    unless a statement with side effects precedes them (they stay in place then).
+
+    The blocks emit imports in the order their first use is generated, so the
+    imports are ordered by first use in the code (unused ones keep their order, last).
+    """
+    imports: list[ast.stmt] = []
+    seen: set[str] = set()
+    rest: list[ast.stmt] = []
+    blocked = False  # a statement with side effects (sys.path.append...) precedes
+    for stmt in body:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            key = ast.dump(stmt)
+            if key in seen:
+                continue
+            seen.add(key)
+            if blocked:
+                rest.append(stmt)
+            else:
+                imports.append(stmt)
+        else:
+            if _has_side_effects(stmt):
+                blocked = True
+            rest.append(stmt)
+    used = _first_use_order(rest)
+
+    def rank(stmt: ast.stmt) -> int:
+        alias = stmt.names[0]
+        name = alias.asname or alias.name.split(".")[0]
+        return used.get(name, len(used))
+
+    return sorted(imports, key=rank) + rest
+
+
+# Parameters of the screen methods whose blocks write every argument by position
+# (bounds and maximum), with their defaults in steami_screen.
+SCREEN_POSITIONAL_PARAMETERS = {
+    "gauge": (("val", None), ("min_val", 0), ("max_val", 100)),
+    "graph": (("data", None), ("min_val", 0), ("max_val", 100)),
+    "bar": (("val", None), ("max_val", 100)),
+}
+
+
+# Parameters of the drawing methods whose blocks have a colour input (and a
+# « plein » box or choice), in the order of the steami_screen signature. The first
+# `coordinates` of them stay positional; the others are written by keyword, in
+# this order, as the blocks write them (steamicc/interfaces#151).
+SCREEN_COLOUR_SIGNATURES = {
+    "rect": (("x", "y", "w", "h"), ("color", "fill")),
+    "circle": (("x", "y", "r"), ("color", "fill")),
+    "triangle": (("x0", "y0", "x1", "y1", "x2", "y2"), ("color", "fill")),
+    "line": (("x1", "y1", "x2", "y2"), ("color",)),
+    "text": (("text",), ("at", "color")),
+}
+
+# The drawing methods whose blocks write a colour: color= stays.
+SCREEN_COLOUR_METHODS = set(SCREEN_COLOUR_SIGNATURES) | {"value", "gauge"}
+
+
+def _keywords_in_order(
+    node: ast.Call, written: list[tuple[str, ast.expr]], keywords: list[tuple[str, ast.expr]]
+) -> list[ast.keyword] | None:
+    """`keywords` as ast keywords, or None when their order differs from the order
+    the call evaluated them in (`written`) and one of them has side effects."""
+    order = [name for name, _ in written]
+    if [name for name, _ in keywords if name in order] != [name for name in order if name in dict(keywords)]:
+        if any(_has_side_effects(value) for _, value in written):
+            return None
+    return [ast.keyword(arg=name, value=value) for name, value in keywords]
+
+
+def _screen_colour_call_like_blocks(node: ast.Call) -> ast.Call:
+    """A drawing with a colour input written as its block writes it: coordinates by
+    position, then at=, color= and fill= by keyword. fill=False is the default of
+    rect and circle (the box unticked writes nothing); the triangle always writes
+    its fill. text() always writes its position, CENTER by default. A call with an
+    argument the block cannot write (a scale, an argument by name in place of a
+    coordinate) is left as it is."""
+    method = node.func.attr
+    coordinates, options = SCREEN_COLOUR_SIGNATURES[method]
+    if len(node.args) < len(coordinates) or len(node.args) > len(coordinates) + len(options):
+        return node
+    written = list(zip(options, node.args[len(coordinates):])) + [(k.arg, k.value) for k in node.keywords]
+    names = [name for name, _ in written]
+    if len(set(names)) != len(names) or not set(names) <= set(options):
+        return node
+    values = dict(written)
+    if method == "text":
+        values.setdefault("at", ast.Constant(value="CENTER"))
+    if "fill" in options:
+        fill = values.get("fill")
+        if method == "triangle" and fill is None:
+            values["fill"] = ast.Constant(value=False)
+        elif method != "triangle" and isinstance(fill, ast.Constant) and fill.value is False:
+            del values["fill"]
+    keywords = _keywords_in_order(node, written, [(name, values[name]) for name in options if name in values])
+    if keywords is None:
+        return node
+    node.args = node.args[: len(coordinates)]
+    node.keywords = keywords
+    return node
+
+
+def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
+    """A screen call written as its block writes it: gauge, graph and bar with every
+    bound by position, a dynamic subtitle split into lines, the menu selection as a
+    keyword, the colour of a drawing by keyword. A call the block cannot write is
+    left as it is."""
+    method = node.func.attr
+    if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+        return node
+    if method in SCREEN_COLOUR_SIGNATURES:
+        return _screen_colour_call_like_blocks(node)
+    keywords = {k.arg: k.value for k in node.keywords}
+    if method in SCREEN_POSITIONAL_PARAMETERS:
+        params = SCREEN_POSITIONAL_PARAMETERS[method]
+        names = [name for name, _ in params]
+        # The gauge's colour (4th by position) is written by keyword after the bounds.
+        color = None
+        if method == "gauge":
+            if len(node.args) == len(params) + 1 and "color" not in keywords:
+                color = node.args[-1]
+            elif "color" in keywords and len(node.args) <= len(params):
+                color = keywords.pop("color")
+            # A colour named before a bound would be evaluated after it.
+            if node.keywords and node.keywords[-1].arg != "color" and "color" in {k.arg for k in node.keywords} \
+                    and any(_has_side_effects(k.value) for k in node.keywords):
+                return node
+        args = list(node.args[: len(params)]) if color is not None else list(node.args)
+        if len(args) > len(params) or set(keywords) - set(names[len(args):]) or not (args or names[0] in keywords):
+            return node
+        for name, default in params[len(args):]:
+            args.append(keywords[name] if name in keywords else ast.Constant(value=default))
+        node.args, node.keywords = args, [ast.keyword(arg="color", value=color)] if color is not None else []
+    elif (
+        method == "subtitle"
+        and len(node.args) > 1
+        and not node.keywords
+        and not any(_is_str_const(a) and "\n" in a.value for a in node.args)
+    ):
+        # Several lines: the block draws one text split into lines. The lines are
+        # joined with line breaks (adjacent texts merged, as the text block holds them).
+        # A text that holds a line break is one line of the call but would become
+        # two: such a call stays as it is.
+        # A line that is a concatenation is chained flat with the others: between
+        # parentheses it would make an arithmetic block holding texts (#144).
+        parts: list[ast.expr] = []
+        for line in node.args:
+            parts += [ast.Constant(value="\n"), _ensure_str_operand(line)] if parts else [_ensure_str_operand(line)]
+        text = _concat_parts(parts)
+        if isinstance(text, ast.BinOp):
+            text = _flatten_str_concat(text)
+        split = ast.Call(
+            func=ast.Attribute(value=_call("str", text), attr="split", ctx=ast.Load()),
+            args=[ast.Constant(value="\n")],
+            keywords=[],
+        )
+        node.args = [ast.Starred(value=split, ctx=ast.Load())]
+    elif method == "subtitle" and len(node.args) == 1 and not node.keywords:
+        text = node.args[0]
+        # A text literal keeps its drawing on one line; a computed text is split
+        # into lines, as the subtitle block draws it.
+        if not _is_str_const(text):
+            split = ast.Call(
+                func=ast.Attribute(value=_call("str", text), attr="split", ctx=ast.Load()),
+                args=[ast.Constant(value="\n")],
+                keywords=[],
+            )
+            node.args = [ast.Starred(value=split, ctx=ast.Load())]
+    elif (
+        method == "value"
+        and 1 <= len(node.args) <= 2
+        and set(keywords) <= {"unit", "color"}
+        and not (len(node.args) == 2 and "unit" in keywords)
+    ):
+        # The value block always writes its unit, '' for none: the screen draws
+        # no unit for '' as for None, the default. Its colour comes after.
+        written = [("unit", node.args[1])] if len(node.args) == 2 else []
+        written += [(k.arg, k.value) for k in node.keywords]
+        values = {"unit": ast.Constant(value=""), **dict(written)}
+        kept = _keywords_in_order(node, written, [(n, values[n]) for n in ("unit", "color") if n in values])
+        if kept is None:
+            return node
+        node.args = node.args[:1]
+        node.keywords = kept
+    elif method == "menu" and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"items", "selected"}:
+        if len(node.args) == 2:
+            keywords["selected"] = node.args.pop()
+        if node.args or "items" in keywords:
+            items = node.args[0] if node.args else keywords.pop("items")
+            node.args = [items]
+            node.keywords = [ast.keyword(arg="selected", value=keywords.get("selected", ast.Constant(value=0)))]
+    return node
+
+
+def _is_steami_block_object(stmt: ast.stmt) -> bool:
+    """`steami_<class> = Class(<constants>)`, the object a block creates."""
+    if not (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+    ):
+        return False
+    cls = _steami_constructor_class(stmt.value)
+    return (
+        cls is not None
+        and stmt.targets[0].id == _steami_block_name(stmt.value, cls)
+        and all(
+            _is_const_expr(a)
+            or (isinstance(a, ast.Attribute) and isinstance(a.value, ast.Name) and a.value.id == "steami")
+            for a in stmt.value.args
+        )
+        and all(_is_const_expr(k.value) for k in stmt.value.keywords)
+    )
+
+
+def _is_block_pin_declaration(stmt: ast.stmt) -> bool:
+    """`p0 = machine.Pin('P0', machine.Pin.OUT)`, the declaration a pin block writes."""
+    pin = _declared_block_pin(stmt)
+    return pin is not None and stmt.targets[0].id == pin
+
+
+def _is_block_init(stmt: ast.stmt) -> bool:
+    """A statement the blocks write in their initializations: a STeaMi object or a pin."""
+    return _is_steami_block_object(stmt) or _is_block_pin_declaration(stmt)
+
+
+def _is_constant_value(node: ast.AST) -> bool:
+    if isinstance(node, ast.UnaryOp):
+        return _is_constant_value(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _is_constant_value(node.left) and _is_constant_value(node.right)
+    return _is_const_expr(node)
+
+
+def _is_definition_or_constant(stmt: ast.stmt) -> bool:
+    """A function or class definition, or a name given a constant value, that does
+    not mention the board (Steami)."""
+    if any(isinstance(n, ast.Name) and n.id == "Steami" for n in ast.walk(stmt)):
+        return False
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return not stmt.decorator_list
+    return (
+        isinstance(stmt, ast.Assign)
+        and all(isinstance(target, ast.Name) for target in stmt.targets)
+        and _is_constant_value(stmt.value)
+    )
+
+
+def _is_forever_loop(stmt: ast.stmt) -> bool:
+    """`while True:` at the top level, which code2blocks makes a forever block."""
+    return isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and stmt.test.value is True
+
+
+def _block_generation_order(stmts: list[ast.stmt], toolbox: str) -> list[ast.stmt]:
+    """The top-level statements in the order the blocks generate them.
+
+    code2blocks puts the statements in the start block, each function in its own
+    block and each top-level `while True:` in a forever block (inside the start
+    block with the Scratch toolbox). py2vitta lays them out so that the blocks
+    are generated in this order: the start block, the functions, the forever
+    blocks. Several forever blocks are laid out, and so generated, in source
+    order (#146).
+    """
+    functions = [s for s in stmts if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    loops = [s for s in stmts if toolbox != "scratch" and _is_forever_loop(s)]
+    start = [s for s in stmts if not any(s is t for t in functions + loops)]
+    return start + functions + loops
+
+
+def _hoist_steami_objects(
+    body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str], toolbox: str = "vittascience"
+) -> list[ast.stmt]:
+    """Move the top-level objects of the blocks (STeaMi objects, connector pins) right
+    after the imports, as the blocks write them: the screen first (with its begin()),
+    then in the order of their first use in the generated blocks (#145)."""
+    start = 0
+    while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
+        start += 1
+    assigned: dict[str, int] = {}
+    for stmt in body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                assigned[node.id] = assigned.get(node.id, 0) + 1
+    objects: list[ast.Assign] = []
+    screen_begin: dict[str, ast.stmt] = {}
+    rest: list[ast.stmt] = []
+    # The objects only move above functions and constants: a statement that may act
+    # (Steami.begin('V1b'), gc.collect()...) keeps the objects after it where they are.
+    blocked = False
+    for stmt in body[start:]:
+        if blocked:
+            rest.append(stmt)
+            continue
+        if _is_block_init(stmt) and assigned[stmt.targets[0].id] == 1:
+            objects.append(stmt)
+            continue
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and isinstance(stmt.value.func.value, ast.Name)
+            and stmt.value.func.attr == "begin"
+            and not stmt.value.args
+            and stmt.value.func.value.id in screen_vars
+            and stmt.value.func.value.id not in screen_begin
+            and any(o.targets[0].id == stmt.value.func.value.id for o in objects)
+        ):
+            screen_begin[stmt.value.func.value.id] = stmt
+            continue
+        # A quick call of an object's method (`led.off(Led.BLUE)`,
+        # `micro.set_window(10)`) stays where it is and the objects after it still
+        # go up, as the blocks write them. A call that waits (a press, a
+        # calibration) or starts a function (begin()) keeps them after it: the
+        # screen, which starts when it is created, must not light up earlier.
+        blocked = not (_is_definition_or_constant(stmt) or _is_quick_object_method_call(stmt, steami_vars))
+        rest.append(stmt)
+    if not objects:
+        return body
+    used = _first_use_order(_block_generation_order(rest, toolbox))
+
+    def rank(obj: ast.Assign) -> tuple[int, int]:
+        name = obj.targets[0].id
+        return (0 if name in screen_vars else 1, used.get(name, len(used)))
+
+    hoisted: list[ast.stmt] = []
+    for obj in sorted(objects, key=rank):
+        hoisted.append(obj)
+        if obj.targets[0].id in screen_begin:
+            hoisted.append(screen_begin[obj.targets[0].id])
+    return body[:start] + hoisted + rest
+
+
+# Methods of the STeaMi objects that start the hardware (begin()) or wait
+# (calibrate() of the compass and the magnetometer). A method named wait...
+# (wait_for_press() of the buttons) waits too.
+STEAMI_SLOW_METHODS = {"begin", "calibrate", "calibrate_minmax"}
+
+
+def _is_quick_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.method(...)` alone, for a name of `names`, that neither starts the
+    hardware nor waits. A read with an argument (the timeout of Gesture.read())
+    may wait."""
+    if not (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id in names
+    ):
+        return False
+    call = stmt.value
+    method = call.func.attr
+    if method in STEAMI_SLOW_METHODS or method.startswith("wait"):
+        return False
+    return not (method == "read" and (call.args or call.keywords))
+
+
+def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
+    """Move the functions right after the imports and the objects, where the blocks
+    write them. Defining a function does nothing else, so a function moves unless
+    its name is bound elsewhere, it has a decorator, or a default value is not a
+    constant (it would be computed before the names it reads). The screen's
+    begin() is part of its object; a sensor's begin() is a statement after them."""
+    start = 0
+    while start < len(body) and (
+        isinstance(body[start], (ast.Import, ast.ImportFrom))
+        or _is_block_init(body[start])
+        or (_is_begin_statement(body[start], screen_vars) and any(_is_steami_block_object(o) for o in body[:start]))
+    ):
+        start += 1
+    bound: dict[str, int] = {}
+    for stmt in body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                bound[node.id] = bound.get(node.id, 0) + 1
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                bound[node.name] = bound.get(node.name, 0) + 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    name = (alias.asname or alias.name).split(".")[0]
+                    bound[name] = bound.get(name, 0) + 1
+
+    def movable(stmt: ast.stmt) -> bool:
+        return (
+            isinstance(stmt, ast.FunctionDef)
+            and not stmt.decorator_list
+            and bound[stmt.name] == 1
+            and all(_is_constant_value(d) for d in stmt.args.defaults + [d for d in stmt.args.kw_defaults if d])
+        )
+
+    functions = [stmt for stmt in body[start:] if movable(stmt)]
+    if not functions:
+        return body
+    return body[:start] + functions + [stmt for stmt in body[start:] if not movable(stmt)]
+
+
 class _SubstituteNames(ast.NodeTransformer):
     def __init__(self, mapping: dict[str, ast.AST]) -> None:
         self.mapping = mapping
@@ -688,8 +1528,10 @@ class _SubstituteNames(ast.NodeTransformer):
 class SteamiNormalizer(ast.NodeTransformer):
     """Deterministic Python AST normalizer for STeaMi Vittascience blocks."""
 
-    def __init__(self, *, keep_diagnostics: bool = False) -> None:
+    def __init__(self, *, keep_diagnostics: bool = False, toolbox: str = "vittascience") -> None:
         self.keep_diagnostics = keep_diagnostics
+        # The toolbox of the project: with Scratch, the forever loop is in the start block.
+        self.toolbox = toolbox
         self.steami_vars: set[str] = set()
         self.screen_vars: set[str] = set()
         self.buttons_vars: set[str] = set()
@@ -700,12 +1542,18 @@ class SteamiNormalizer(ast.NodeTransformer):
         # Names of the HELPER_SOURCES functions the rewrites call.
         self.helpers: set[str] = set()
         self.list_vars: set[str] = set()
+        self.immutable_vars: set[str] = set()
         self.sequence_tuple_vars: set[str] = set()
         self.indexable_vars: set[str] = set()
         self._zip_shadowed = False
         self.description = ""
         self._module_names: set[str] = set()
         self._all_names: set[str] = set()
+        # Arguments removed with no block to write them (`color=`): reported with
+        # the generic blocks, so that --strict fails.
+        self.dropped: list[str] = []
+        # id() of the begin() statements put in place of a stripped guard.
+        self._guard_begins: set[int] = set()
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
@@ -721,6 +1569,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             elif isinstance(n, (ast.Global, ast.Nonlocal)):
                 self._all_names.update(n.names)
         self.list_vars = _collect_list_vars(tree)
+        self.immutable_vars = _collect_immutable_vars(tree)
         self.sequence_tuple_vars = _collect_sequence_tuple_vars(tree)
         self.indexable_vars = _collect_indexable_vars(tree)
         self._zip_shadowed = _is_name_bound(tree, "zip")
@@ -741,6 +1590,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         _strip_string_statements(tree)
 
         _qualify_tick_imports(tree)
+        _canonicalize_steami_names(tree, self._all_names)
+        _canonicalize_machine_pins(tree, self._all_names)
 
         # First pass: collect STeaMi instance variables and small constant tuple tables.
         for stmt in tree.body:
@@ -768,6 +1619,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         # Transform statements and expressions recursively.
         tree = self.visit(tree)
         assert isinstance(tree, ast.Module)
+        # `sensor.begin()` alone at the top of the program: the sensors start on
+        # their first use, so the blocks need no begin() (only the screen block
+        # writes its own). It stays when the program reads error(), chip(),
+        # is_available() or status() of the sensor: they depend on begin() having
+        # run, and the block « démarrer » writes it. It starts the sensor, it is
+        # not a diagnostic (--keep-diagnostics keeps the code that tests begin()).
+        # A begin() in a loop, a function or a branch restarts the sensor at that
+        # point: it stays. The begin() put in place of a stripped guard follows the
+        # same rule wherever it is.
+        status_read = _status_read_names(tree, self.steami_vars)
+        tree.body = [
+            stmt
+            for stmt in tree.body
+            if not (self._is_sensor_begin(stmt) and stmt.value.func.value.id not in status_read)
+        ]
+        self._drop_guard_begins(tree, status_read)
 
         # Drop module-level constant tables that were completely unrolled, plus unused
         # color variables (e.g. `GAUGE_COLOR = BLUE if Steami.is_v1c() else ...`) after `color=` removal.
@@ -858,6 +1725,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="math", asname=None)]))
         if self.uses_utime and not has_utime_import:
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="utime", asname=None)]))
+        cleaned_body = _hoist_imports(cleaned_body)
         helpers = [source for name, source in HELPER_SOURCES.items() if name in self.helpers]
         insert_at = 0
         while insert_at < len(cleaned_body) and isinstance(
@@ -866,11 +1734,57 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = cleaned_body
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars, self.toolbox)
+        tree.body = _hoist_definitions(tree.body, self.screen_vars)
+        self._report_statements_after_loop(tree.body)
 
         _deduplicate_case_insensitive_vars(tree)
+        _rename_reserved_discard(tree)
+        ast.fix_missing_locations(tree)
+        _name_repeat_loops(tree)
         ast.fix_missing_locations(tree)
         return ast.unparse(tree) + "\n"
+
+    def _report_statements_after_loop(self, body: list[ast.stmt]) -> None:
+        """code2blocks moves every top-level statement into the start block, so one
+        written after a forever loop would run before it (#148). Functions stay in
+        their own block and the imports and objects are already hoisted: only what
+        is left after the first loop changes the order of execution."""
+        if self.toolbox == "scratch":
+            return
+        first = next((i for i, s in enumerate(body) if _is_forever_loop(s)), None)
+        if first is None:
+            return
+        for stmt in body[first + 1 :]:
+            if (
+                _is_forever_loop(stmt)
+                or isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Import, ast.ImportFrom))
+                or (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant))
+            ):
+                continue
+            text = ast.unparse(stmt).splitlines()[0]
+            self.dropped.append(
+                f"statement_after_loop: {text} is written after a forever loop, "
+                "the blocks run it before the first forever loop; put it before the loop"
+            )
+
+    def _is_sensor_begin(self, stmt: ast.stmt) -> bool:
+        return _is_begin_statement(stmt, self.steami_vars - self.screen_vars)
+
+    def _drop_guard_begins(self, tree: ast.AST, status_read: set[str]) -> None:
+        """Remove the begin() put in place of a stripped guard when the program
+        reads no status of its sensor: the first use starts it."""
+        for node in ast.walk(tree):
+            for field in ("body", "orelse", "finalbody"):
+                stmts = getattr(node, field, None)
+                if isinstance(stmts, list):
+                    stmts[:] = [
+                        stmt
+                        for stmt in stmts
+                        if not (id(stmt) in self._guard_begins and stmt.value.func.value.id not in status_read)
+                    ]
+                    if not stmts and field == "body" and not isinstance(node, ast.Module):
+                        stmts.append(ast.Pass())
 
     def _call_class_name(self, func: ast.AST) -> str | None:
         if isinstance(func, ast.Name):
@@ -963,20 +1877,6 @@ class SteamiNormalizer(ast.NodeTransformer):
                 ast.Assign(targets=[t0], value=ast.Constant(value=64)),
                 ast.Assign(targets=[t1], value=ast.Constant(value=64)),
             ]
-        # `has_x = sensor.begin()` -> `has_x = True` (Blockly blocks auto-init STeaMi sensors)
-        if (
-            not self.keep_diagnostics
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Attribute)
-            and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id in self.steami_vars
-            and node.value.func.attr == "begin"
-            and not node.value.args
-            and not node.value.keywords
-        ):
-            return ast.Assign(targets=node.targets, value=ast.Constant(value=True))
         # `a, b = v1, v2` (tuple literal unpacking) -> separate assignments
         if (
             len(node.targets) == 1
@@ -1049,6 +1949,12 @@ class SteamiNormalizer(ast.NodeTransformer):
         """Same elements as a list literal (visited later with the parent)."""
         return ast.copy_location(ast.List(elts=node.elts, ctx=ast.Load()), node)
 
+    def visit_Global(self, node: ast.Global) -> ast.AST | list[ast.stmt]:
+        # The global block holds one name: `global a, b` -> `global a; global b`.
+        if len(node.names) > 1:
+            return [ast.Global(names=[name]) for name in node.names]
+        return node
+
     def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
         # Drop diagnostic `Steami.print_info()` call
         if (
@@ -1114,7 +2020,13 @@ class SteamiNormalizer(ast.NodeTransformer):
                 ok_branch = node.orelse if negated else node.body
                 fail_branch = node.body if negated else node.orelse
                 if _is_diagnostic_branch(fail_branch, self.steami_vars):
+                    # The guard started the sensor: its begin() stays in its place
+                    # while the program reads its status (_drop_guard_begins).
+                    test = node.test.operand if negated else node.test
                     kept: list[ast.stmt] = []
+                    if test.func.attr == "begin" and test.func.value.id not in self.screen_vars:
+                        kept.append(_begin_call(test.func.value.id))
+                        self._guard_begins.add(id(kept[0]))
                     for stmt in ok_branch:
                         if _is_diagnostic_print(stmt, self.steami_vars):
                             continue
@@ -1182,6 +2094,18 @@ class SteamiNormalizer(ast.NodeTransformer):
                         right=node.value,
                     )
                 ),
+            )
+        # `x += 1` -> `x = x + 1`, as the change and arithmetic blocks write it, only
+        # when x always holds a number or a text: `+=` changes a list, a bytearray or a
+        # set in place (other names bound to it see the change).
+        if (
+            isinstance(node.target, ast.Name)
+            and node.target.id in self.immutable_vars
+            and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Mod))
+        ):
+            return ast.Assign(
+                targets=[ast.Name(id=node.target.id, ctx=ast.Store())],
+                value=ast.BinOp(left=ast.Name(id=node.target.id, ctx=ast.Load()), op=node.op, right=node.value),
             )
         return node
 
@@ -1556,13 +2480,17 @@ class SteamiNormalizer(ast.NodeTransformer):
             and node.func.value.id in self.screen_vars
         ):
             method = node.func.attr
-            # `screen.u(expr)` -> `expr` (blocks emit screen.u() themselves)
-            if method == "u" and len(node.args) == 1 and not node.keywords:
-                return self.visit(node.args[0])
+            # `screen.u(expr)` is kept: the shape blocks write it around their
+            # coordinates, and a coordinate without it is a real pixel.
             if method in SCREEN_DRAW_METHODS:
                 new_kw = []
                 for kw in node.keywords:
-                    if kw.arg == "color":
+                    if kw.arg == "color" and method not in SCREEN_COLOUR_METHODS:
+                        # No block of this method writes a colour: the drawing would
+                        # be white without a word. Reported as an untranslated part.
+                        self.dropped.append(
+                            f"dropped_argument: color={ast.unparse(kw.value)} of {node.func.value.id}.{method}() has no block"
+                        )
                         continue
                     if method == "text" and kw.arg == "at" and isinstance(kw.value, ast.Tuple):
                         kw.value = ast.Tuple(
@@ -1582,7 +2510,7 @@ class SteamiNormalizer(ast.NodeTransformer):
                         new_args.append(self.visit(a))
                 node.args = new_args
                 node.keywords = new_kw
-                return node
+                return _screen_call_like_blocks(node)
             if method == "clear" and len(node.args) == 1 and isinstance(node.args[0], ast.Tuple):
                 node.args[0] = ast.Tuple(
                     elts=[self.visit(e) for e in node.args[0].elts], ctx=ast.Load()
@@ -1693,6 +2621,16 @@ class SteamiNormalizer(ast.NodeTransformer):
             self.uses_utime = True
             node.func.value = ast.Name(id="utime", ctx=ast.Load())
             return node
+        # `time.ticks_ms()` -> `utime.ticks_ms()`, as the timing blocks write it.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "time"
+            and node.func.attr in ("ticks_ms", "ticks_us", "ticks_diff", "ticks_add")
+        ):
+            self.uses_utime = True
+            node.func.value = ast.Name(id="utime", ctx=ast.Load())
+            return self.generic_visit(node)
 
         # `"...".format(...)` -> concatenation + round()
         if (
@@ -1705,6 +2643,17 @@ class SteamiNormalizer(ast.NodeTransformer):
             if rewritten is not None:
                 return rewritten
 
+        # `print(a if c else b)`: the print block writes str() around a value that
+        # is not a text block, as print() itself does.
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "print"
+            and len(node.args) == 1
+            and not node.keywords
+            and isinstance(node.args[0], ast.IfExp)
+        ):
+            node.args = [_call("str", node.args[0])]
+            return node
         # Multi-argument `print(a, b, c)` -> `print(str(a) + " " + str(b) + " " + str(c))`
         if (
             isinstance(node.func, ast.Name)
@@ -1846,10 +2795,91 @@ def find_chrome() -> str:
     )
 
 
-def find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def find_free_ports(count: int) -> list[int]:
+    """Distinct free local ports: all the sockets stay bound until every port is picked."""
+    with contextlib.ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) for _ in range(count)]
+        for s in sockets:
+            s.bind(("127.0.0.1", 0))
+        return [s.getsockname()[1] for s in sockets]
+
+
+_BLOCK_TAG_RE = re.compile(r"<(?:block|shadow)\b[^>]*>")
+_FIELD_TAG_RE = re.compile(r"<(?:field|arg)\b[^>]*>")
+_VARIABLE_RE = re.compile(r'(<variable\b[^>]*?\bid=")([^"]*)("[^>]*>)([^<]*)(</variable>)')
+_ID_ATTR_RE = re.compile(r'\s+id="[^"]*"')
+
+
+_IMPORT_LINE_RE = re.compile(r"(import\s+.+|from\s+\S+\s+import\s+.+)")
+
+
+def code_equal(normalized: str, regenerated: str) -> bool:
+    """True when both programs are identical once trailing spaces and blank
+    lines are ignored. The leading run of top-level import lines (up to the
+    first other line) is compared as a multiset, so its order does not count.
+    Nothing else is normalized: indentation, quotes and spelling of the code
+    all count."""
+
+    def split(code: str) -> tuple[list[str], list[str]]:
+        lines = [line.rstrip() for line in code.split("\n") if line.strip()]
+        n = 0
+        while n < len(lines) and _IMPORT_LINE_RE.fullmatch(lines[n]):
+            n += 1
+        return sorted(lines[:n]), lines[n:]
+
+    return split(normalized) == split(regenerated)
+
+
+def stable_xml(xml: str) -> str:
+    """Blockly XML without what changes from one run to the next.
+
+    Block ids are random, so they are dropped. Variable ids are random too but
+    fields refer to them, so they become ids derived from the variable name
+    (the XML still reloads). The first top block is moved to (20, 20)."""
+    var_ids: dict[str, str] = {}
+
+    def variable(m: re.Match) -> str:
+        name = m.group(4)
+        stable = "var_" + re.sub(r"\W", lambda c: f"_{ord(c.group()):x}_", name)
+        var_ids[m.group(2)] = stable
+        return f"{m.group(1)}{stable}{m.group(3)}{name}{m.group(5)}"
+
+    xml = _VARIABLE_RE.sub(variable, xml)
+
+    param_ids: dict[str, str] = {}
+
+    def field(m: re.Match) -> str:
+        tag = m.group(0)
+        arg = re.match(r'<arg\b[^>]*?\bname="([^"]*)"', tag)
+
+        def ref(a: re.Match) -> str:
+            known = var_ids.get(a.group(2))
+            if known is None and arg and a.group(1) == "varid":
+                # A procedure parameter whose variable is not declared above.
+                known = "var_" + re.sub(r"\W", lambda c: f"_{ord(c.group()):x}_", arg.group(1))
+            return a.group(1) + '="' + (known or a.group(2)) + '"'
+
+        tag = re.sub(r'\b(id|varid)="([^"]*)"', ref, tag)
+        if arg:
+            # paramId is random and names the <field> that carries the
+            # parameter's label in the procedure definition.
+            def param(a: re.Match) -> str:
+                param_ids[a.group(1)] = "param_" + arg.group(1)
+                return f'paramId="{param_ids[a.group(1)]}"'
+
+            tag = re.sub(r'paramId="([^"]*)"', param, tag)
+        elif tag.startswith("<field"):
+            tag = re.sub(r'(<field\b[^>]*?\bname=")([^"]*)(")', lambda a: a.group(1) + param_ids.get(a.group(2), a.group(2)) + a.group(3), tag, count=1)
+        return tag
+
+    xml = _FIELD_TAG_RE.sub(field, xml)
+    xml = _BLOCK_TAG_RE.sub(lambda m: _ID_ATTR_RE.sub("", m.group(0)), xml)
+
+    first = _BLOCK_TAG_RE.search(xml)
+    if first:
+        tag = re.sub(r'\b([xy])="[^"]*"', r'\1="20"', first.group(0))
+        xml = xml[: first.start()] + tag + xml[first.end() :]
+    return xml
 
 
 NODE_CDP_RUNNER = r'''
@@ -1925,10 +2955,54 @@ try {
   `));
   await evalJs('window.Python2Blocks.initParser()');
 
+  // Two phases, because the project header must carry the stable XML, which
+  // Python builds (see stable_xml): "convert" turns code into blocks, "verify"
+  // reloads the finished project file the way Vittascience opens it.
+  const phase = process.argv[3];
   const results = [];
   for (const job of jobs) {
    // One failing job must not abort the batch (results are printed at the end).
    try {
+    if (phase === 'verify') {
+      // Verify round-trip reload via Vittascience's own project header parser!
+      results.push(await evalJs(`(() => {
+        const content = ${JSON.stringify(job.projectFile)};
+        const headerRegExp = /"{3}([\\s\\S]*?)"{3}/;
+        const header = content.match(headerRegExp)[1].trim();
+        const blocksMatch = header.match(/Blocks:\\s*([\\s\\S]*?<\\/xml>)/);
+        const xml = blocksMatch ? blocksMatch[1].trim() : '';
+        const codeText = content.replace(headerRegExp, '').trim() + '\\n';
+        const ws = Blockly.getMainWorkspace();
+        ws.clear();
+        try {
+          CodeManager.getSharedInstance()._xmlToWorkspace(xml);
+          const codeBlock = Blockly.Python.workspaceToCode(ws);
+          // Line-based comparison: whitespace inside string literals matters (a
+          // fully whitespace-insensitive check hid indentation leaking into a
+          // triple-quoted subtitle). Trailing spaces and blank lines are ignored.
+          const norm = (s) => s.split('\\n').map((l) => l.replace(/\\s+$/, '')).filter((l) => l !== '').join('\\n');
+          const normA = norm(codeBlock);
+          const normB = norm(codeText);
+          const synced = normA === normB;
+          let diffHint = null;
+          if (!synced) {
+            let i = 0;
+            while (i < normA.length && i < normB.length && normA[i] === normB[i]) i++;
+            diffHint = 'at ' + i + ': reload=' + JSON.stringify(normA.slice(Math.max(0, i - 20), i + 40)) +
+              ' vs saved=' + JSON.stringify(normB.slice(Math.max(0, i - 20), i + 40));
+          }
+          return {
+            parsedXml: Boolean(xml),
+            reloadedBlocks: ws.getAllBlocks(false).length,
+            synced,
+            diffHint,
+          };
+        } catch (e) {
+          return { parsedXml: Boolean(xml), reloadedBlocks: 0, synced: false, error: String(e) };
+        }
+      })()`));
+      continue;
+    }
     const conv = await evalJs(`(() => {
       const p2b = window.Python2Blocks;
       const ws = Blockly.getMainWorkspace();
@@ -1959,7 +3033,13 @@ try {
             secondary.push(b);
           }
         }
-        primary.sort((a, b) => (a.type === 'on_start' ? -1 : b.type === 'on_start' ? 1 : 0));
+        // The start block, then the forever blocks in source order (#146). code2blocks
+        // creates the forever blocks in source order, and ws.getTopBlocks(false) keeps the
+        // creation order. ws.getTopBlocks(true) sorts by position: organizePrototypeBlocks
+        // only moves the first forever block, so the others would come before it.
+        const created = ws.getTopBlocks(false);
+        const rank = (b) => (b.type === 'on_start' ? -1 : created.indexOf(b));
+        primary.sort((a, b) => rank(a) - rank(b));
         let yLeft = 20;
         let maxLeftWidth = 0;
         for (const b of primary) {
@@ -1982,6 +3062,23 @@ try {
           b.moveBy(xRight - pos.x, yRight - pos.y);
           yRight += Math.ceil(height) + 60;
         }
+        // The code is generated in the order of ws.getTopBlocks(true): by y + x * sin(3°)
+        // of each block's bounding box. The forever blocks go down until they come after
+        // the last function, so the order is always: start block, functions, forever
+        // blocks, the order py2vitta's normalizer gives the objects (#145).
+        const scan = Math.sin(3 * Math.PI / 180);
+        const key = (b) => {
+          const rect = b.getBoundingRectangle();
+          return rect.top + scan * rect.left;
+        };
+        const forevers = primary.filter((b) => b.type === 'forever');
+        if (forevers.length && secondary.length) {
+          const last = Math.max(...secondary.map(key));
+          if (key(forevers[0]) <= last) {
+            const shift = Math.ceil(last - key(forevers[0])) + 20;
+            for (const b of forevers) b.moveBy(0, shift);
+          }
+        }
       }
       const allBlocks = ws.getAllBlocks(false);
       const generic = allBlocks
@@ -2001,7 +3098,6 @@ try {
       }
       return {
         blockCount: allBlocks.length,
-        blockTypes: [...new Set(allBlocks.map(b => b.type))],
         generic,
         xml,
         regenCode,
@@ -2009,83 +3105,12 @@ try {
       };
     })()`);
 
-    const projectFile = [
-      '"""',
-      'Interface: steami',
-      `Nom du projet: ${job.name}`,
-      `Description: ${job.description}`,
-      `Toolbox: ${job.toolbox}`,
-      `Mode: ${job.mode}`,
-      '',
-      `Blocks: ${conv.xml}`,
-      '',
-      'Projet généré par Vittascience.',
-      'Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau',
-      "sur l'interface http://vittascience.com/steami",
-      '',
-      '"""',
-      '',
-      conv.regenCode.trimEnd(),
-      '',
-    ].join('\n');
-
-    // Verify round-trip reload via Vittascience's own project header parser!
-    const verify = await evalJs(`(() => {
-      const content = ${JSON.stringify(projectFile)};
-      const headerRegExp = /"{3}([\\s\\S]*?)"{3}/;
-      const header = content.match(headerRegExp)[1].trim();
-      const blocksMatch = header.match(/Blocks:\\s*([\\s\\S]*?<\\/xml>)/);
-      const xml = blocksMatch ? blocksMatch[1].trim() : '';
-      const codeText = content.replace(headerRegExp, '').trim() + '\\n';
-      const ws = Blockly.getMainWorkspace();
-      ws.clear();
-      try {
-        CodeManager.getSharedInstance()._xmlToWorkspace(xml);
-        const codeBlock = Blockly.Python.workspaceToCode(ws);
-        // Line-based comparison: whitespace inside string literals matters (a
-        // fully whitespace-insensitive check hid indentation leaking into a
-        // triple-quoted subtitle). Trailing spaces and blank lines are ignored.
-        const norm = (s) => s.split('\\n').map((l) => l.replace(/\\s+$/, '')).filter((l) => l !== '').join('\\n');
-        const normA = norm(codeBlock);
-        const normB = norm(codeText);
-        const synced = normA === normB;
-        let diffHint = null;
-        if (!synced) {
-          let i = 0;
-          while (i < normA.length && i < normB.length && normA[i] === normB[i]) i++;
-          diffHint = 'at ' + i + ': reload=' + JSON.stringify(normA.slice(Math.max(0, i - 20), i + 40)) +
-            ' vs saved=' + JSON.stringify(normB.slice(Math.max(0, i - 20), i + 40));
-        }
-        return {
-          parsedXml: Boolean(xml),
-          reloadedBlocks: ws.getAllBlocks(false).length,
-          synced,
-          diffHint,
-        };
-      } catch (e) {
-        return { parsedXml: Boolean(xml), reloadedBlocks: 0, synced: false, error: String(e) };
-      }
-    })()`);
-
-    await writeFile(job.outputPath, projectFile, 'utf8');
-    results.push({
-      input: job.inputPath,
-      output: job.outputPath,
-      blockCount: conv.blockCount,
-      generic: conv.generic,
-      regenError: conv.regenError,
-      verify,
-    });
+    results.push(conv);
    } catch (e) {
-    results.push({
-      input: job.inputPath,
-      output: '',
-      blockCount: 0,
-      generic: [],
-      regenError: null,
-      verify: {synced: false},
-      error: 'conversion failed: ' + String(e && e.message || e),
-    });
+    const message = String(e && e.message || e);
+    results.push(phase === 'verify'
+      ? {parsedXml: false, reloadedBlocks: 0, synced: false, error: message}
+      : {error: 'conversion failed: ' + message});
    }
   }
   console.log(JSON.stringify(results, null, 2));
@@ -2094,6 +3119,50 @@ try {
   await fetch(new URL('/json/close/' + tab.id, devtoolsUrl), {signal: AbortSignal.timeout(5000)}).catch(() => {});
 }
 '''
+
+
+def run_runner_phase(command: list[str], env: dict, phase: str, attempts: int = 2) -> list[dict]:
+    """The results of one phase of the Node runner.
+
+    The runner records the failure of a job in its result and goes on: it only
+    exits with an error when it could not start (Chrome DevTools or the editor page
+    not ready in time, a lost tab), before any result. Such a failure is transient
+    (the same batch passes on a new run), so the phase is run once more. Its error
+    output is written to stderr either way.
+    """
+    for attempt in range(1, attempts + 1):
+        proc = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            return json.loads(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        if attempt < attempts:
+            sys.stderr.write(f"\npy2vitta: {phase} phase failed (exit {proc.returncode}), running it once more\n")
+    raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
+
+
+def _project_file(job: dict, xml: str, regen_code: str) -> str:
+    """Vittascience project file: docstring header with the blocks, then the code."""
+    return "\n".join(
+        [
+            '"""',
+            "Interface: steami",
+            f"Nom du projet: {job['name']}",
+            f"Description: {job['description']}",
+            f"Toolbox: {job['toolbox']}",
+            f"Mode: {job['mode']}",
+            "",
+            f"Blocks: {xml}",
+            "",
+            "Projet généré par Vittascience.",
+            "Ce fichier contient le code textuel ainsi que le code blocs. Il peut être importé de nouveau",
+            "sur l'interface http://vittascience.com/steami",
+            "",
+            '"""',
+            "",
+            regen_code.rstrip(),
+            "",
+        ]
+    )
 
 
 def convert_files(
@@ -2118,7 +3187,7 @@ def convert_files(
     for src in inputs:
         try:
             raw = src.read_text(encoding="utf-8")
-            normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics)
+            normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics, toolbox=toolbox)
             normalized = normalizer.normalize(raw)
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             failures.append(_error_result(src, None, f"normalization failed: {type(exc).__name__}: {exc}"))
@@ -2142,6 +3211,7 @@ def convert_files(
                 "mode": mode,
                 "toolbox": toolbox,
                 "normalizedCode": normalized,
+                "dropped": normalizer.dropped,
             }
         )
 
@@ -2149,8 +3219,7 @@ def convert_files(
         return failures
 
     chrome_bin = find_chrome()
-    http_port = find_free_port()
-    debug_port = find_free_port()
+    http_port, debug_port = find_free_ports(2)
 
     with tempfile.TemporaryDirectory(prefix="py2vitta-", ignore_cleanup_errors=True) as tmp_str:
         tmp = Path(tmp_str)
@@ -2196,21 +3265,47 @@ def convert_files(
             env = dict(os.environ)
             env["STEAMI_URL"] = f"http://127.0.0.1:{http_port}/steami/"
             env["CHROME_DEVTOOLS_URL"] = f"http://127.0.0.1:{debug_port}"
-            proc = subprocess.run(
-                ["node", str(runner_file), str(jobs_file)],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode != 0:
-                http_log.close()
-                chrome_log.close()
-                sys.stderr.write(proc.stderr)
-                sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
-                raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
+            def run_phase(phase: str, phase_jobs: list[dict]) -> list[dict]:
+                jobs_file.write_text(json.dumps(phase_jobs), encoding="utf-8")
+                try:
+                    return run_runner_phase(["node", str(runner_file), str(jobs_file), phase], env, phase)
+                except RuntimeError:
+                    http_log.close()
+                    chrome_log.close()
+                    sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
+                    raise
+
+            converted = run_phase("convert", jobs)
+            to_verify: list[tuple[dict, dict]] = []
+            results = list(failures)
+            for job, conv in zip(jobs, converted):
+                if conv.get("error"):
+                    results.append(_error_result(Path(job["inputPath"]), None, conv["error"]))
+                    continue
+                xml = stable_xml(conv["xml"])
+                project_file = _project_file(job, xml, conv["regenCode"])
+                Path(job["outputPath"]).write_text(project_file, encoding="utf-8")
+                job["projectFile"] = project_file
+                result = {
+                    "input": job["inputPath"],
+                    "output": job["outputPath"],
+                    "blockCount": conv["blockCount"],
+                    "generic": conv["generic"] + job["dropped"],
+                    "regenError": conv["regenError"],
+                    "normalizedCode": job["normalizedCode"],
+                    "regenCode": conv["regenCode"],
+                    "xml": xml,
+                    # A failed regeneration falls back to the normalized code in the
+                    # runner: it must not count as equal.
+                    "equal": not conv["regenError"] and code_equal(job["normalizedCode"], conv["regenCode"]),
+                }
+                to_verify.append((job, result))
+            if to_verify:
+                verified = run_phase("verify", [{"projectFile": j["projectFile"]} for j, _ in to_verify])
+                for (_, result), verify in zip(to_verify, verified):
+                    result["verify"] = verify
+                    results.append(result)
             order = {str(Path(p).resolve()): i for i, p in enumerate(inputs)}
-            results = failures + json.loads(proc.stdout)
             return sorted(results, key=lambda r: order.get(r["input"], len(order)))
         finally:
             chrome_proc.terminate()
@@ -2265,6 +3360,16 @@ def main() -> int:
         action="store_true",
         help="Exit non-zero if any generic/untranslatable block remains",
     )
+    parser.add_argument(
+        "--require-equal",
+        action="store_true",
+        help="Exit non-zero if the regenerated code differs from the normalized code",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        help="Write a JSON report (input, output, blockCount, generic, equal, error per file)",
+    )
     args = parser.parse_args()
 
     results = convert_files(
@@ -2279,8 +3384,24 @@ def main() -> int:
         dump_normalized=args.dump_normalized,
     )
 
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        report = [
+            {
+                "input": r["input"],
+                "output": r["output"],
+                "blockCount": r["blockCount"],
+                "generic": r["generic"],
+                "equal": r["equal"],
+                "error": r.get("error"),
+            }
+            for r in results
+        ]
+        args.report.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
     any_generic = False
     any_failure = False
+    any_unequal = False
     for r in results:
         if r.get("error"):
             any_failure = True
@@ -2292,8 +3413,21 @@ def main() -> int:
             any_generic = True
         print(
             f"[{status}] {Path(r['input']).name} -> {r['output']} "
-            f"({r['blockCount']} blocks, generic={len(r['generic'])}, synced={r['verify']['synced']})"
+            f"({r['blockCount']} blocks, generic={len(r['generic'])}, synced={r['verify']['synced']}, "
+            f"equal={r['equal']})"
         )
+        if not r["equal"]:
+            any_unequal = True
+            print("    ! regenerated code differs from the normalized code:")
+            diff = difflib.unified_diff(
+                r["normalizedCode"].splitlines(),
+                r["regenCode"].splitlines(),
+                "normalized",
+                "regenerated",
+                lineterm="",
+            )
+            for line in diff:
+                print(f"      {line}")
         for g in r["generic"]:
             print(f"    ! {g}")
         if r.get("regenError"):
@@ -2305,7 +3439,7 @@ def main() -> int:
 
     # A file that could not be converted at all always fails the run;
     # generic blocks or unsynced code only with --strict.
-    return 1 if any_failure or (args.strict and any_generic) else 0
+    return 1 if any_failure or (args.strict and any_generic) or (args.require_equal and any_unequal) else 0
 
 
 if __name__ == "__main__":

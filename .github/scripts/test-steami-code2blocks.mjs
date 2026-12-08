@@ -74,6 +74,66 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'indent-nested',
+    code: `while True:
+    for i in range(3):
+        print(i)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['\n        print(str(i))'],
+    regenMustExclude: ['\n  print'],
+  },
+  {
+    name: 'no-machine',
+    code: `from steami import Screen
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.show()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['import machine'],
+  },
+  {
+    name: 'title-literal',
+    code: `from steami import Screen
+s = Screen()
+s.title('Bonjour')
+`,
+    expectTypes: ['display_steami_title'],
+    regenMustInclude: ["steami_screen.title('Bonjour')"],
+    regenMustExclude: ["str('Bonjour')"],
+  },
+  {
+    name: 'subtitle-literal',
+    code: `from steami import Screen
+s = Screen()
+s.subtitle('distance : oui')
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ["subtitle('distance : oui')"],
+    regenMustExclude: ['split('],
+  },
+  {
+    name: 'print-release',
+    code: `from steami import Steami
+print(Steami.release_name())
+`,
+    expectTypes: ['io_steami_release'],
+    regenMustInclude: ['print(Steami.release_name())'],
+    regenMustExclude: ['str(Steami.release_name())'],
+  },
+  {
+    name: 'print-variable',
+    code: `compteur = 1
+print(compteur)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['print(str(compteur))'],
+  },
+  {
     name: 'handle-chip-error-and-usb-set-name-expr',
     code: `from steami import Screen, Humidity, UsbFile
 screen = Screen()
@@ -106,6 +166,48 @@ if n == 0:
     allowGeneric: true,
     forbiddenTypes: ['io_steami_handleInfo'],
     regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
+  },
+  {
+    // steamicc/interfaces#134: a begin() whose sensor the blocks take over is the
+    // block « démarrer », not dropped: error() would otherwise say "not started".
+    name: 'sensor-begin-becomes-the-start-block',
+    code: `from steami import Microphone
+micro = Microphone()
+micro.begin()
+if micro.error() != '':
+    print('pas de micro')
+print(micro.read())
+`,
+    expectTypes: ['io_steami_handleBegin', 'io_steami_handleInfo', 'sensors_steami_microphoneLevel'],
+    regenMustMatch: ["steami_microphone = Microphone\\(\\)\\n+steami_microphone\\.begin\\(\\)\\nif steami_microphone\\.error\\(\\) != '':"],
+    regenMustExclude: ['micro.begin()'],
+  },
+  {
+    // The block « démarrer » as a condition: begin() answers True when the sensor answered.
+    name: 'sensor-begin-as-a-condition-and-a-value',
+    code: `from steami import Battery, Gesture
+batterie = Battery()
+gestes = Gesture()
+if not batterie.begin():
+    print(batterie.error())
+a_des_gestes = gestes.begin()
+print(a_des_gestes)
+`,
+    expectTypes: ['io_steami_handleBeginStatus', 'logic_negate', 'variables_set'],
+    regenMustInclude: ['if not steami_battery.begin():\n', 'a_des_gestes = steami_gesture.begin()\n'],
+  },
+  {
+    // The screen block begins its screen in its init: no « démarrer » block for it.
+    name: 'screen-begin-makes-no-start-block',
+    code: `from steami import Screen
+ecran = Screen()
+ecran.begin()
+ecran.title('a')
+ecran.show()
+`,
+    expectTypes: ['display_steami_title'],
+    forbiddenTypes: ['io_steami_handleBegin'],
+    regenMustMatch: ['^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*\\.begin\\(\\))'],
   },
   {
     name: 'board-begin-is-v1c-claim-chip-and-status',
@@ -358,7 +460,7 @@ while True:
 `,
     expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
     forbiddenTypes: ['sensors_steami_color'],
-    regenMustInclude: ['(rouge,vert,bleu) = steami_color.read()'],
+    regenMustInclude: ['rouge, vert, bleu = steami_color.read()'],
   },
   {
     name: 'color-read-preserves-constructor-arguments',
@@ -400,9 +502,9 @@ while True:
     expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     forbiddenTypes: ['sensors_steami_acceleration', 'sensors_steami_magneticField', 'sensors_steami_rotation'],
     regenMustInclude: [
-      '(ax,ay,az) = steami_accelerometer.read()',
-      '(mx,my,mz) = steami_magnetometer.read()',
-      '(gx,gy,gz) = steami_gyroscope.read()',
+      'ax, ay, az = steami_accelerometer.read()',
+      'mx, my, mz = steami_magnetometer.read()',
+      'gx, gy, gz = steami_gyroscope.read()',
     ],
   },
   {
@@ -414,7 +516,7 @@ print(x, y, z)
 `,
     expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     forbiddenTypes: ['sensors_steami_acceleration'],
-    regenMustInclude: ['(x,y,z) = steami_accelerometer.read()'],
+    regenMustInclude: ['x, y, z = steami_accelerometer.read()'],
   },
   {
     name: 'three-axis-read-to-single-variable',
@@ -756,9 +858,9 @@ while True:
     s.compass(90)
     s.watch(10, 30, 0)
     s.face("happy", compact=True)
-    s.circle(64, 64, 20)
-    s.rect(10, 10, 30, 20)
-    s.triangle(10, 10, 20, 30, 40, 10, fill=True)
+    s.circle(s.u(64), s.u(64), s.u(20))
+    s.rect(s.u(10), s.u(10), s.u(30), s.u(20))
+    s.triangle(s.u(10), s.u(10), s.u(20), s.u(30), s.u(40), s.u(10), fill=True)
     s.arc(64, 64, 30, 0, 180, width=3)
     s.show()
 `,
@@ -879,7 +981,7 @@ s = Screen()
 s.subtitle("ligne1", "ligne2")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
+    regenMustInclude: ["str('ligne1\\nligne2').split('\\n')"],
   },
   {
     // Inside a loop Blockly indents every generated line: a triple-quoted
@@ -893,7 +995,7 @@ while True:
     s.subtitle("ligne1", "ligne2")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
+    regenMustInclude: ["str('ligne1\\nligne2').split('\\n')"],
   },
   {
     name: 'screen-geometry-centered-text-explicit-calls',
@@ -918,7 +1020,7 @@ while True:
     regenMustInclude: [
       'steami_screen.center',
       'h = steami_screen.text_height()',
-      "steami_screen.text(str('Température'), at=(cx - steami_screen.text_width('Température') // 2, cy - h))",
+      "steami_screen.text('Température', at=(cx - steami_screen.text_width('Température') // 2, cy - h))",
       '// 2, cy))',
       'steami_screen.show()',
     ],
@@ -1034,17 +1136,20 @@ Steami.last_error()
     regenMustInclude: ['from steami import *', 'Steami.last_error()'],
   },
   {
-    // triangle(x0, y0, x1, y1, x2, y2, color, fill): the 7th argument is the colour.
+    // triangle(x0, y0, x1, y1, x2, y2, color, fill): the 7th argument is the colour,
+    // given to the colour input (steamicc/interfaces#151); a fill that is not
+    // True or False has no choice of the block.
     name: 'screen-triangle-color-and-dynamic-fill-stay-raw',
     code: `from steami import Screen
+from steami_screen import RED
 s = Screen()
-s.triangle(0, 0, 10, 0, 5, 8, s.RED, True)
-s.triangle(0, 0, 10, 0, 5, 8, fill=flag)
-s.triangle(0, 0, 10, 0, 5, 8, fill=True)
+s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), RED, True)
+s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=flag)
+s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=True)
 `,
-    expectTypes: ['display_steami_triangle'],
+    expectTypes: ['display_steami_triangle', 'display_steami_screenColor'],
     allowGeneric: true,
-    regenMustInclude: ['s.triangle(0, 0, 10, 0, 5, 8, s.RED, True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
+    regenMustInclude: ['steami_screen.u(8), color=RED, fill=True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
     regenMustExclude: ['fill=False'],
   },
   {
@@ -1052,14 +1157,13 @@ s.triangle(0, 0, 10, 0, 5, 8, fill=True)
     name: 'screen-arguments-without-input-stay-raw',
     code: `from steami import Screen
 s = Screen()
-s.circle(10, 10, 5, s.RED, True)
-s.rect(1, 2, 3, 4, fill=True)
-s.line(1, 2, 3, 4, s.RED)
+s.circle(10, 10, 5, s.RED, flag)
+s.rect(1, 2, 3, 4, fill=flag)
 s.pixel(1, 2, (255, 0, 0))
 s.text('a', at='N', color=s.RED, scale=2)
 s.value(3, unit='C', label='T')
 s.bar(3, 10, y_offset=5)
-s.gauge(3, 0, 10, color=s.RED)
+s.gauge(3, 0, 10, s.RED, 4)
 s.graph([1, 2], 0, 10, color=s.RED)
 s.menu(['a', 'b'], 0, s.RED)
 s.compass(90, s.RED)
@@ -1071,12 +1175,12 @@ s.clear(s.RED)
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['display_steami_circle', 'display_steami_rectangle', 'display_steami_drawOledLine',
-      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_value', 'display_steami_bar',
-      'display_steami_gauge', 'display_steami_graph', 'display_steami_menu', 'display_steami_compass',
-      'display_steami_watch', 'display_steami_title', 'display_steami_subtitle', 'display_steami_clearOledScreen',
-      'display_steami_setOledBackground'],
-    regenMustInclude: ['s.RED, True)', 'fill=True)', '3, 4, s.RED)', '(255, 0, 0)', 'scale=2)', "label='T')",
-      'y_offset=5)', 'gauge(3, 0, 10, color=s.RED)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
+      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_textAt', 'display_steami_value',
+      'display_steami_bar', 'display_steami_gauge', 'display_steami_graph', 'display_steami_menu',
+      'display_steami_compass', 'display_steami_watch', 'display_steami_title', 'display_steami_subtitle',
+      'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
+    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T')",
+      'y_offset=5)', 'gauge(3, 0, 10, s.RED, 4)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
       'compass(90, s.RED)', 'watch(1, 2, 3, s.RED)', "title('x', color=s.RED)", "subtitle('a', color=s.RED)",
       's.clear(s.RED)'],
   },
@@ -1103,7 +1207,8 @@ s.pixel(1, 2, c)
       's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
   },
   {
-    // text() without `at` is centred by the library; a pixel tuple keeps its pixels.
+    // text() without `at` is centred by the library: the block of the named
+    // positions, at the centre (steamicc/interfaces#151); a pixel tuple keeps its pixels.
     name: 'screen-text-default-center-and-positional-pixels',
     code: `from steami import Screen
 s = Screen()
@@ -1111,9 +1216,175 @@ s.text('a')
 s.text('b', (10, 20))
 s.clear(WHITE)
 `,
-    expectTypes: ['display_steami_addOledText', 'display_steami_textPixels', 'display_steami_setOledBackground'],
-    regenMustInclude: ["text(str('a'), at=(steami_screen.u(40), steami_screen.u(60)))",
-      "text(str('b'), at=(10, 20))", 'clear((255, 255, 255))'],
+    expectTypes: ['display_steami_textAt', 'display_steami_textPixels', 'display_steami_setOledBackground'],
+    forbiddenTypes: ['display_steami_addOledText'],
+    regenMustInclude: ["text('a', at='CENTER')", "text('b', at=(10, 20))", 'clear((255, 255, 255))'],
+  },
+  {
+    // The colours of the screen: the library constants, imported as a program
+    // imports them, and RGB tuples (steamicc/interfaces#151).
+    name: 'screen-colours-of-the-drawings',
+    code: `from steami import Screen
+from steami_screen import RED, WHITE
+s = Screen()
+ORANGE = (255, 165, 0)
+s.clear()
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED, fill=True)
+s.circle(s.u(1), s.u(2), s.u(3), color=ORANGE)
+s.circle(s.u(1), s.u(2), s.u(3), fill=True)
+s.triangle(s.u(1), s.u(2), s.u(3), s.u(4), s.u(5), s.u(6), color=(0, 0, 255), fill=True)
+s.value('ON', unit='', color=RED)
+s.gauge(3, 0, 10, color=RED)
+s.text('a', at='N', color=WHITE)
+s.text('b', at=(10, 20), color=RED)
+s.line(s.u(1), s.u(2), s.u(3), s.u(4), color=WHITE)
+s.show()
+`,
+    expectTypes: ['display_steami_screenColor', 'display_steami_screenColorRgb', 'display_steami_rectangle',
+      'display_steami_circle', 'display_steami_triangle', 'display_steami_value', 'display_steami_gauge',
+      'display_steami_textAt', 'display_steami_textPixels', 'display_steami_drawOledLine'],
+    regenMustInclude: ['from steami_screen import RED', 'from steami_screen import WHITE', 'ORANGE = (255, 165, 0)',
+      'steami_screen.rect(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=RED, fill=True)',
+      'steami_screen.circle(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), color=ORANGE)\n',
+      'steami_screen.circle(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), fill=True)',
+      'steami_screen.u(6), color=(0, 0, 255), fill=True)', "steami_screen.value('ON', unit='', color=RED)",
+      'steami_screen.gauge(3, 0, 10, color=RED)', "steami_screen.text('a', at='N', color=WHITE)",
+      "steami_screen.text('b', at=(10, 20), color=RED)",
+      'steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=WHITE)'],
+    regenMustExclude: ['WHITE = ', 'RED = '],
+  },
+  {
+    // A colour given by a function of the program (activites/sound-meter).
+    name: 'screen-colour-returned-by-a-function',
+    code: `from steami import Screen
+from steami_screen import GREEN, RED
+s = Screen()
+def couleur(db):
+    if db >= 80:
+        return RED
+    return GREEN
+db = 70
+s.gauge(db, 30, 100, color=couleur(db))
+s.show()
+`,
+    expectTypes: ['display_steami_screenColor', 'display_steami_gauge', 'procedures_callreturn'],
+    regenMustInclude: ['from steami_screen import GREEN', 'from steami_screen import RED', 'return RED',
+      'steami_screen.gauge(db, 30, 100, color=couleur(db))'],
+  },
+  {
+    // A name the program does not import from steami_screen is its own variable,
+    // and an RGB tuple of something else than 0..255 numbers is no colour block.
+    name: 'screen-colour-names-of-the-program-stay-variables',
+    code: `from steami import Screen
+s = Screen()
+RED = (200, 0, 0)
+point = (1, 2, 300)
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle', 'display_steami_screenColorRgb'],
+    forbiddenTypes: ['display_steami_screenColor'],
+    allowGeneric: true,
+    regenMustInclude: ['RED = (200, 0, 0)', 'point = (1, 2, 300)', 'steami_screen.u(4), color=RED)'],
+    regenMustExclude: ['from steami_screen import RED'],
+  },
+  {
+    // An import by another name binds the colour name to another colour: the name
+    // stays a variable and the import stays, so the drawing keeps its colour.
+    name: 'screen-colour-name-bound-by-an-aliased-import',
+    code: `from steami import Screen
+from steami_screen import RED
+from steami_screen import GREEN as RED
+s = Screen()
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle'],
+    forbiddenTypes: ['display_steami_screenColor'],
+    allowGeneric: true,
+    regenMustMatch: ['from steami_screen import RED\\n(.*\\n)*from steami_screen import GREEN as RED\\n'],
+    regenMustInclude: ['steami_screen.u(4), color=RED)'],
+  },
+  {
+    // A colour imported from steami_screen and bound again by a parameter or an
+    // assignment is the program's variable there.
+    name: 'screen-colour-name-shadowed-by-a-parameter-or-an-assignment',
+    code: `from steami import Screen
+from steami_screen import BLUE, RED
+s = Screen()
+def dessiner(RED):
+    s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
+BLUE = 3
+dessiner(BLUE)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle'],
+    forbiddenTypes: ['display_steami_screenColor'],
+    allowGeneric: true,
+    regenMustInclude: ['def dessiner(RED):', 'BLUE = 3', 'steami_screen.u(4), color=RED)'],
+  },
+  {
+    // A tuple of three bytes is an RGB block only as a colour: given to a colour
+    // input, or held by a name the program draws with (directly, in a list of
+    // colours or a branch of a conditional value). Other tuples stay code.
+    name: 'rgb-literal-only-where-the-program-uses-a-colour',
+    code: `from steami import Screen
+from steami_screen import RED
+s = Screen()
+version = (1, 0, 2)
+for i in (1, 2, 3):
+    print(i)
+FOND = (10, 20, 30)
+JAUGE = RED if version[0] > 0 else (170, 170, 170)
+couleurs = [RED, (0, 0, 255)]
+for couleur in couleurs:
+    s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=couleur)
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=FOND)
+s.gauge(3, 0, 10, color=JAUGE)
+s.circle(s.u(1), s.u(2), s.u(3), color=(1, 2, 3))
+s.show()
+`,
+    expectTypes: ['display_steami_screenColorRgb'],
+    countTypes: { display_steami_screenColorRgb: 4 },
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_expression:(1, 0, 2)'],
+    regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [RED, (0, 0, 255)]',
+      'JAUGE = RED if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
+  },
+  {
+    // Any three numeric items given as a colour: the RGB block.
+    name: 'screen-colour-rgb-of-variables',
+    code: `from steami import Screen
+s = Screen()
+r = 255
+g = 165
+b = 0
+s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=(r, g, b), fill=True)
+s.show()
+`,
+    expectTypes: ['display_steami_rectangle', 'display_steami_screenColorRgb'],
+    regenMustInclude: ['steami_screen.u(4), color=(r, g, b), fill=True)'],
+  },
+  {
+    // Shapes in real pixels (coordinates not in screen.u()): the blocks draw in the
+    // 128 grid and would scale them on the V1c, so they stay code, as a text in
+    // pixels has its own block.
+    name: 'screen-shapes-in-pixels-stay-code',
+    code: `from steami import Screen
+from steami_screen import RED
+s = Screen()
+s.rect(0, 10, 128, 10, RED, fill=True)
+s.circle(64, 64, 8)
+s.triangle(0, 0, 10, 0, 5, 8)
+s.line(0, 0, s.u(10), s.u(10), RED)
+s.show()
+`,
+    expectTypes: [],
+    forbiddenTypes: ['display_steami_rectangle', 'display_steami_circle', 'display_steami_triangle',
+      'display_steami_drawOledLine'],
+    allowGeneric: true,
+    regenMustInclude: ['s.rect(0, 10, 128, 10, RED, fill=True)', 's.circle(64, 64, 8)', 's.triangle(0, 0, 10, 0, 5, 8)',
+      's.line(0, 0, s.u(10), s.u(10), RED)'],
   },
   {
     // The subtitle block generates a splat: converting its code back keeps every text.
@@ -1124,7 +1395,72 @@ s.subtitle(*str('A').split("\\n"))
 s.subtitle(*str('B').split("\\n"))
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ["str('A').split", "str('B').split"],
+    regenMustInclude: ["subtitle('A')", "subtitle('B')"],
+    regenMustExclude: ['split('],
+  },
+  {
+    // steamicc/interfaces#134: py2vitta writes `subtitle(a, b)` as one text split
+    // into lines; a line computed by a block is part of the text.
+    name: 'subtitle-of-a-text-and-a-value-split-into-lines',
+    code: `from steami import Battery, Screen
+s = Screen()
+b = Battery()
+s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
+`,
+    expectTypes: ['display_steami_subtitle', 'io_steami_handleInfo'],
+    regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
+  },
+  {
+    // steamicc/interfaces#134: the value block writes its unit, '' for none, and the
+    // blocks write the functions right after the objects (py2vitta's order).
+    name: 'value-without-unit-and-function-after-the-objects',
+    code: `from steami import Microphone, Screen
+s = Screen()
+s.begin()
+m = Microphone()
+N = 3
+
+def dessiner(niveau):
+    s.value(niveau, unit='')
+    s.show()
+dessiner(m.read())
+`,
+    expectTypes: ['display_steami_value', 'procedures_defnoreturn'],
+    regenMustInclude: ["steami_screen.value(niveau, unit='')"],
+    regenMustMatch: ['steami_microphone = Microphone\\(\\)\\n+def dessiner\\(niveau\\):[\\s\\S]*\\nN = 3\\n'],
+  },
+  {
+    // steamicc/interfaces#134: a colour held by a variable or passed as an argument.
+    name: 'led-of-a-variable-colour',
+    code: `from steami import Led
+leds = Led()
+
+def allumer(couleur):
+    leds.on(couleur)
+    leds.toggle(couleur)
+    leds.off(couleur)
+allumer(Led.BLUE)
+c = Led.RED
+leds.on(c)
+leds.on(Led.GREEN)
+`,
+    expectTypes: ['display_steami_ledOnDynamic', 'display_steami_ledToggleDynamic', 'display_steami_ledOffDynamic',
+      'display_steami_ledColor', 'display_steami_ledOn'],
+    regenMustInclude: ['steami_led.on(couleur)\n', 'steami_led.toggle(couleur)\n', 'steami_led.off(couleur)\n',
+      'allumer(Led.BLUE)\n', 'c = Led.RED\n', 'steami_led.on(c)\n', 'steami_led.on(Led.GREEN)\n', 'from steami import Led\n'],
+  },
+  {
+    // steamicc/interfaces#134: a connector pin read with its pull-up resistor.
+    name: 'digital-pin-read-with-pull-up',
+    code: `import machine
+p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)
+p2 = machine.Pin('P2', machine.Pin.IN)
+niveau = p1.value()
+autre = p2.value()
+`,
+    expectTypes: ['io_steami_readDigitalPinPullUp', 'io_readDigitalPin'],
+    regenMustInclude: ["p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\n", 'niveau = p1.value()\n',
+      "p2 = machine.Pin('P2', machine.Pin.IN)\n", 'autre = p2.value()\n'],
   },
   {
     name: 'subtitle-multiline-keeps-apostrophe',
@@ -1133,7 +1469,138 @@ s = Screen()
 s.subtitle("L'eau", "ok")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ["str('L\\'eau\\nok').split"],
+    regenMustInclude: ["str(\"L'eau\\nok\").split"],
+  },
+  {
+    // Generated literals are written like ast.unparse (Python repr): single quotes.
+    name: 'python-style-quotes-buttons-face-subtitle',
+    code: `from steami import Screen, Buttons
+s = Screen()
+b = Buttons()
+s.face("happy", compact=False)
+if b.is_pressed("A"):
+    s.title("x")
+if b.was_pressed("B"):
+    s.title("y")
+s.value(b.get_presses("UP"))
+s.subtitle(*str(1).split("\\n"))
+print("fin" + "\\n")
+`,
+    expectTypes: ['display_steami_face', 'io_steami_buttonPressed', 'io_steami_buttonWasPressed',
+      'display_steami_subtitle', 'io_steami_buttonPressCount'],
+    regenMustInclude: ["get_presses('UP')", "steami_screen.face('happy', compact=False)", "steami_buttons.is_pressed('A')",
+      "steami_buttons.was_pressed('B')", ".split('\\n'))", " + '\\n')"],
+    regenMustExclude: ['"'],
+  },
+  {
+    // Text with an apostrophe: written as repr() does, in double quotes.
+    name: 'python-style-quotes-text-with-apostrophe',
+    code: `from steami import Screen
+s = Screen()
+s.title("l'écran")
+s.subtitle("l'écran")
+`,
+    expectTypes: ['display_steami_title', 'display_steami_subtitle'],
+    regenMustInclude: ['steami_screen.title("l\'écran")', 'steami_screen.subtitle("l\'écran")'],
+  },
+  {
+    // steamicc/interfaces#123: round() is a builtin, the program does not import math.
+    name: 'round-without-math-import',
+    code: `from steami import Screen, Microphone
+s = Screen()
+m = Microphone()
+s.value(round(m.read()), unit="dB")
+print(round(m.read()))
+`,
+    expectTypes: ['math_round', 'display_steami_value'],
+    regenMustInclude: ['round(steami_microphone.read())'],
+    regenMustExclude: ['import math'],
+  },
+  {
+    // The math functions still import math next to a round().
+    name: 'round-with-math-function-keeps-math-import',
+    code: `import math
+print(round(2.5))
+print(math.sqrt(2))
+`,
+    expectTypes: ['math_round'],
+    regenMustInclude: ['import math', 'round(2.5)', 'math.sqrt(2)'],
+  },
+  {
+    // steamicc/interfaces#124: a printed literal keeps its first and last characters.
+    name: 'print-literal-keeps-its-text',
+    code: `print('Bonjour !')
+print("no result")
+print("l'eau")
+`,
+    expectTypes: ['communication_serialWrite', 'text'],
+    regenMustInclude: ["print('Bonjour !')", "print('no result')", 'print("l\'eau")'],
+  },
+  {
+    // steamicc/interfaces#124: the literals of a join are not wrapped in str().
+    name: 'print-join-of-literals-and-str',
+    code: `x = 3
+print('a' + str(x) + 'b')
+`,
+    expectTypes: ['communication_serialWrite'],
+    regenMustInclude: ["print('a' + str(x) + 'b')"],
+  },
+  {
+    // steamicc/interfaces#124: the graph block writes its own utime.sleep_ms(50).
+    name: 'graph-serial-write-absorbs-its-pause',
+    code: `from steami import Temperature
+import utime
+t = Temperature()
+while True:
+    print('@Graph:Temp:' + str(t.read()) + '|')
+    utime.sleep_ms(50)
+    utime.sleep(1)
+`,
+    expectTypes: ['communication_graphSerialWrite', 'io_pause'],
+    regenMustInclude: ["    utime.sleep_ms(50)\n    utime.sleep(1)"],
+    regenMustMatch: ['^(?![\\s\\S]*sleep_ms\\(50\\)[\\s\\S]*sleep_ms\\(50\\))'],
+  },
+  {
+    // A pause of another length after the graph stays a pause block.
+    name: 'graph-serial-write-keeps-another-pause',
+    code: `from steami import Temperature
+import utime
+t = Temperature()
+print('@Graph:Temp:' + str(t.read()) + '|')
+utime.sleep_ms(200)
+`,
+    expectTypes: ['communication_graphSerialWrite', 'io_pause'],
+    regenMustInclude: ['utime.sleep_ms(50)\nutime.sleep_ms(200)'],
+  },
+  {
+    // steamicc/interfaces#124: the line, text and pixel blocks show the screen
+    // themselves: the show() after them is theirs, not a second show block.
+    name: 'self-showing-screen-blocks-absorb-their-show',
+    code: `from steami import Screen
+s = Screen()
+s.clear()
+s.line(s.u(24), s.u(64), s.u(104), s.u(64))
+s.show()
+s.text('a', at=(s.u(40), s.u(60)))
+s.show()
+s.triangle(s.u(64), s.u(24), s.u(29), s.u(84), s.u(99), s.u(84), fill=False)
+s.show()
+`,
+    expectTypes: ['display_steami_drawOledLine', 'display_steami_addOledText', 'display_steami_triangle'],
+    regenMustInclude: ['steami_screen.line(steami_screen.u(24), steami_screen.u(64), steami_screen.u(104), steami_screen.u(64))\n'
+      + 'steami_screen.show()\nsteami_screen.text(',
+    "steami_screen.text('a', at=(steami_screen.u(40), steami_screen.u(60)))\nsteami_screen.show()\nsteami_screen.triangle("],
+    regenMustExclude: ['steami_screen.show()\nsteami_screen.show()'],
+  },
+  {
+    // steamicc/interfaces#124: the voltage is written like ast.unparse.
+    name: 'adc-voltage-spaced-like-ast-unparse',
+    code: `import pyb
+p0 = pyb.ADC('P0')
+print(p0.read() / 4096 * 3.3)
+`,
+    expectTypes: ['io_getVoltage'],
+    regenMustInclude: ['p0.read() / 4096 * 3.3'],
   },
   {
     // A name imported from time and still used by raw code must keep its import.
@@ -1239,18 +1706,20 @@ ecran.show()
       'steami_screen\\.clear\\(\\)\\nsteami_screen\\.title'],
   },
   {
-    // steamicc/interfaces#99: begin() makes no block, so it does not create the
-    // instance of the blocks: with every other call raw, no alias (NameError).
-    name: 'sensor-with-only-raw-calls-keeps-its-instance',
+    // steamicc/interfaces#99, #134: the block « démarrer » uses the instance of the
+    // blocks, the raw call the program's variable, made its alias: one object
+    // begun once, no NameError.
+    name: 'sensor-with-only-raw-calls-aliases-the-instance-of-the-start-block',
     code: `from steami import Pressure
 p = Pressure()
 p.begin()
 print(p.altitude(1013.25))
 `,
-    expectTypes: [],
+    expectTypes: ['io_steami_handleBegin'],
     allowGeneric: true,
-    regenMustInclude: ['from steami import Pressure', 'p = Pressure()', 'p.begin()', 'p.altitude(1013.25)'],
-    regenMustExclude: ['steami_pressure'],
+    regenMustInclude: ['from steami import Pressure', 'steami_pressure = Pressure()', 'p = steami_pressure',
+      'steami_pressure.begin()', 'p.altitude(1013.25)'],
+    regenMustExclude: ['p = Pressure()', 'p.begin()'],
   },
   {
     name: 'screen-with-only-raw-calls-keeps-its-instance',
@@ -1258,25 +1727,24 @@ print(p.altitude(1013.25))
 from steami_screen import RED
 ecran = Screen()
 ecran.begin()
-ecran.gauge(50, min_val=0, max_val=100, color=RED)
+ecran.graph([50], min_val=0, max_val=100, color=RED)
 `,
     expectTypes: [],
     allowGeneric: true,
     regenMustInclude: ['from steami import Screen', 'ecran = Screen()', 'ecran.begin()',
-      'ecran.gauge(50, min_val=0, max_val=100, color=RED)'],
+      'ecran.graph([50], min_val=0, max_val=100, color=RED)'],
     regenMustExclude: ['= steami_screen', 'steami_screen = ', 'steami_screen.'],
   },
   {
-    // begin() alone is not translated: the program keeps its sensor.
-    name: 'begin-only-instance-is-kept',
+    // begin() alone is the block « démarrer »: the program keeps its sensor, started.
+    name: 'begin-only-instance-is-the-start-block',
     code: `from steami import Temperature
 t = Temperature()
 t.begin()
 `,
-    expectTypes: [],
-    allowGeneric: true,
-    regenMustInclude: ['from steami import Temperature', 't = Temperature()', 't.begin()'],
-    regenMustExclude: ['steami_temperature'],
+    expectTypes: ['io_steami_handleBegin'],
+    regenMustInclude: ['from steami import Temperature', 'steami_temperature = Temperature()', 'steami_temperature.begin()'],
+    regenMustExclude: ['t = Temperature()', 't.begin()'],
   },
   {
     // steamicc/interfaces#73: an import over several lines, every name translated.
@@ -1394,7 +1862,10 @@ finally:
     expectTypes: ['display_steami_title', 'display_steami_value', 'sensors_steami_temperature', 'io_steami_buttonWasPressed'],
     allowGeneric: true,
     regenMustInclude: ['"{:.1f}".format(valeur)', 'ecran = steami_screen', 'temperature = steami_temperature',
-      'gestes = steami_gesture', 'ecran.gauge(h, min_val=0, max_val=100, color=COULEUR_JAUGE)', 'from steami_screen import BLUE, RED'],
+      'gestes = steami_gesture', 'steami_screen.gauge(h, 0, 100, color=COULEUR_JAUGE)',
+      // the colours have their blocks (steamicc/interfaces#151); RED stays imported for the raw graph
+      'COULEUR_JAUGE = BLUE if Steami.is_v1c() else (170, 170, 170)', 'from steami_screen import BLUE\n',
+      'from steami_screen import RED\n', "ecran.graph(historique, min_val=950, max_val=1050, color=RED)"],
     regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
       'from steami import Gesture, Steami\\n',
@@ -1433,6 +1904,148 @@ else:
 `,
     expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
     regenMustInclude: ['steami_screen.clear()\nsteami_screen.show()\nif page == 0:'],
+  },
+  {
+    // steamicc/interfaces#130: ast.unparse writes `a and (not b)`; the negation in
+    // parentheses is an operand of the and/or block, not an empty input (True).
+    name: 'parenthesized-not-in-a-boolean-operation',
+    code: `fort = False
+maintenant = True
+if maintenant and (not fort):
+    print('a')
+x = fort or (not maintenant)
+`,
+    expectTypes: ['logic_operation', 'logic_negate'],
+    regenMustInclude: ['if maintenant and (not fort):', 'x = fort or (not maintenant)'],
+  },
+  {
+    // steamicc/interfaces#130: a text method on a list item works on that item,
+    // not on a variable named after the code (`NOMS_5Bchoix_5D.lower()`).
+    name: 'text-method-on-a-list-item',
+    code: `NOMS = ['HAPPY', 'SAD']
+choix = 0
+print(NOMS[choix].lower())
+`,
+    expectTypes: ['text_changeCase', 'lists_getIndex'],
+    regenMustMatch: ['print\\(NOMS\\[(?:int\\()?choix\\)?\\]\\.lower\\(\\)\\)'],
+    regenMustExclude: ['_5B'],
+  },
+  {
+    // A list method on a list item has no block for that item: it stays code.
+    name: 'list-method-on-a-list-item-stays-code',
+    code: `L = [[1], [2]]
+L[0].append(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['L[0].append(3)'],
+    regenMustExclude: ['_5B'],
+  },
+  {
+    // steamicc/interfaces#130: the global block holds one name; a statement with
+    // several names stays code instead of keeping only the last one.
+    name: 'global-with-several-names-keeps-them-all',
+    code: `temp = 0
+hum = 0
+
+def lire():
+    global temp, hum
+    temp = 1
+    hum = 2
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenMustInclude: ['    global temp, hum\n'],
+  },
+  {
+    name: 'global-with-one-name-is-a-block',
+    code: `temp = 0
+
+def lire():
+    global temp
+    temp = 1
+`,
+    expectTypes: ['variables_global'],
+    regenMustInclude: ['    global temp\n'],
+  },
+  {
+    // steamicc/interfaces#130: the screen passed to a function of the program is
+    // the screen of the blocks, not a second variable `steami_screen2`.
+    name: 'screen-passed-to-a-raw-function-keeps-its-name',
+    code: `from steami import Screen
+from show_lines import show_lines
+steami_screen = Screen()
+steami_screen.clear()
+show_lines(steami_screen, ['a', 'b'])
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_clearOledScreen'],
+    allowGeneric: true,
+    regenMustInclude: ["show_lines(steami_screen, ['a', 'b'])"],
+    regenMustExclude: ['steami_screen2'],
+  },
+  {
+    // steamicc/interfaces#130: a text keeps its escape sequences as one character
+    // each, written back like ast.unparse (`'\nClap'`, not `'\\nClap'`).
+    name: 'escape-sequences-in-texts',
+    code: String.raw`n = 3
+x = 'Claps: ' + str(n) + '\nClap your hands'
+y = 'a\tb\\c'
+z = "l'eau\n"
+print('fin\x01')
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    regenMustInclude: [String.raw`x = 'Claps: ' + str(n) + '\nClap your hands'`, String.raw`y = 'a\tb\\c'`,
+      String.raw`z = "l'eau\n"`, String.raw`print('fin\x01')`],
+  },
+  {
+    // steamicc/interfaces#130: the shared print reads a text with an escape
+    // sequence in a join as newlines to add and dropped the rest of the join.
+    name: 'print-of-a-join-with-an-escape-sequence-keeps-the-join',
+    code: String.raw`n = 3
+print('a\tb' + str(n))
+print(str(n) + '\n')
+`,
+    expectTypes: ['communication_serialWrite'],
+    regenMustInclude: [String.raw`print('a\tb' + str(n))`, String.raw`print(str(n) + '\n')`],
+  },
+  {
+    // steamicc/interfaces#130: the menu block writes the selection as the library
+    // names it (`selected=choix`), not `int(choix + 1) - 1`.
+    name: 'menu-selection-written-as-a-keyword',
+    code: `from steami import Screen
+s = Screen()
+e = ['a', 'b']
+choix = 0
+s.menu(e, selected=choix)
+s.menu(e, 1)
+s.menu(e, selected=choix * 2)
+`,
+    expectTypes: ['display_steami_menu'],
+    regenMustInclude: ['steami_screen.menu(e, selected=choix)\n', 'steami_screen.menu(e, selected=1)\n',
+      'steami_screen.menu(e, selected=choix * 2)\n'],
+  },
+  {
+    // steamicc/interfaces#130: an unpacking is written like ast.unparse.
+    name: 'tuple-unpacking-written-like-ast-unparse',
+    code: `from steami import Color
+c = Color()
+rouge, vert, bleu = c.read()
+print(rouge + vert + bleu)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['rouge, vert, bleu = steami_color.read()\n'],
+  },
+  {
+    // steamicc/interfaces#130: the repeat block writes int() around a computed
+    // count: `range(int(n))` is that block with n, not with int(n).
+    name: 'repeat-count-in-int-is-the-count-of-the-block',
+    code: `n = 3
+for count in range(int(n)):
+    print('x')
+`,
+    expectTypes: ['controls_repeat'],
+    regenMustInclude: ['for count in range(int(n)):\n'],
   },
 ];
 
@@ -1480,9 +2093,14 @@ try {
     const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
     const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
     const regenUnexpected = (tc.regenMustExclude || []).filter(s => res.regen.includes(s));
+    const miscounted = Object.entries(tc.countTypes || {})
+      .filter(([t, n]) => res.blocks.filter(b => b === t).length !== n)
+      .map(([t, n]) => `${t}: ${res.blocks.filter(b => b === t).length} instead of ${n}`);
+    const genericMissing = (tc.genericMustInclude || []).filter(g => !res.generic.includes(g));
     const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
       && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0
-      && regenUnexpected.length === 0 && res.errors.length === 0;
+      && regenUnexpected.length === 0 && res.errors.length === 0 && miscounted.length === 0
+      && genericMissing.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
       failed += 1;
@@ -1492,6 +2110,8 @@ try {
       if (regenMissing.length) console.log('  regen missing:', regenMissing);
       if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
       if (regenUnexpected.length) console.log('  regen unexpected:', regenUnexpected);
+      if (miscounted.length) console.log('  miscounted:', miscounted);
+      if (genericMissing.length) console.log('  generic missing:', genericMissing);
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
@@ -1611,13 +2231,13 @@ try {
       xml: '<block type="display_steami_clearOledScreen"><next><block type="display_steami_title">' +
         '<value name="TEXT"><block type="text"><field name="TEXT">T</field></block></value>' +
         '<next><block type="display_steami_show"></block></next></block></next></block>',
-      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nsteami_screen.show()"],
+      include: ["steami_screen.clear()\nsteami_screen.title('T')\nsteami_screen.show()"],
     },
     // clear() needs no show() of its own: every path shows the screen next.
     {
       name: 'clear leaves the show to a show after an if without else',
       xml: seq(clear, ifBlock([title('A')(null)]), show),
-      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title(str('A'))\nsteami_screen.show()"],
+      include: ["steami_screen.clear()\nif c0:\n    steami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1625,25 +2245,56 @@ try {
       name: 'clear leaves the show to a show after an if/else that computes and draws',
       xml: seq(clear, title('T'), ifBlock([title('A')(null)], seq(setVar('temp', 21), title('B'),
         stmt('display_steami_bar', `<value name="VALUE">${cond('temp')}</value>`))), show),
-      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nif c0:", 'temp = 21', '\nsteami_screen.show()'],
+      include: ["steami_screen.clear()\nsteami_screen.title('T')\nif c0:", 'temp = 21', '\nsteami_screen.show()'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'clear leaves the show to every branch of an if/elif/else',
       xml: seq(clear, ifBlock([seq(title('A'), show), seq(title('B'), show)], seq(title('C'), show))),
-      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title(str('A'))\n  steami_screen.show()\nelif c1:"],
+      include: ["steami_screen.clear()\nif c0:\n    steami_screen.title('A')\n    steami_screen.show()\nelif c1:"],
       exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      // Without a colour and with the box unticked, the code of the drawings is
+      // the one written before the colours (steamicc/interfaces#151).
+      name: 'drawings without colour write no color= nor fill=',
+      xml: '<block type="display_steami_rectangle"><field name="FILL">FALSE</field><next>' +
+        '<block type="display_steami_circle"><next><block type="display_steami_value"><next>' +
+        '<block type="display_steami_gauge"><next><block type="display_steami_drawOledLine"><next>' +
+        '<block type="display_steami_addOledText"></block></next></block></next></block></next></block></next>' +
+        '</block></next></block>',
+      include: ['steami_screen.rect(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
+        'steami_screen.circle(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
+        "steami_screen.value(0, unit=str(''))\n", 'steami_screen.gauge(0, 0, 100)\n',
+        'steami_screen.line(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
+        "steami_screen.text(str(''), at=(steami_screen.u(0), steami_screen.u(0)))\n"],
+      exclude: ['color=', 'fill=', 'steami_screen import'],
+    },
+    {
+      name: 'colour blocks import their constant and write an RGB tuple',
+      xml: '<block type="display_steami_rectangle"><field name="FILL">TRUE</field>' +
+        '<value name="COLOR"><block type="display_steami_screenColorRgb">' +
+        '<value name="R"><block type="math_number"><field name="NUM">255</field></block></value>' +
+        '<value name="G"><block type="math_number"><field name="NUM">165</field></block></value>' +
+        '<value name="B"><block type="math_number"><field name="NUM">0</field></block></value></block></value><next>' +
+        '<block type="display_steami_textAt"><field name="AT">S</field>' +
+        '<value name="TEXT"><block type="text"><field name="TEXT">a</field></block></value>' +
+        '<value name="COLOR"><block type="display_steami_screenColor"><field name="COLOR">YELLOW</field></block>' +
+        '</value></block></next></block>',
+      include: ['from steami_screen import YELLOW', 'steami_screen.u(0), color=(255, 165, 0), fill=True)\n',
+        "steami_screen.text('a', at='S', color=YELLOW)\n"],
+      exclude: [/text\('a'[^\n]*\n\s*steami_screen\.show\(\)/],
     },
     {
       name: 'clear leaves the show to nested if/else branches',
       xml: seq(clear, ifBlock([seq(ifBlock([show(null)], show(null)))], seq(title('C'), show))),
-      include: ['steami_screen.clear()\nif c0:\n  if c0:\n    steami_screen.show()\n  else:\n    steami_screen.show()\nelse:'],
+      include: ['steami_screen.clear()\nif c0:\n    if c0:\n        steami_screen.show()\n    else:\n        steami_screen.show()\nelse:'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'clear leaves the show to a branch that leaves after showing',
       xml: loop('controls_repeat', seq(clear, ifBlock([seq(title('A'), show, flow('CONTINUE'))]), title('B'), show))(null),
-      include: ["  steami_screen.clear()\n  if c0:\n    steami_screen.title(str('A'))\n    steami_screen.show()\n    continue"],
+      include: ["    steami_screen.clear()\n    if c0:\n        steami_screen.title('A')\n        steami_screen.show()\n        continue"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1661,7 +2312,7 @@ try {
     {
       name: 'clear leaves the show to a show after a repeat loop that draws',
       xml: seq(clear, loop('controls_repeat', title('A')(null)), show),
-      include: ['steami_screen.clear()\nfor ', "  steami_screen.title(str('A'))\nsteami_screen.show()"],
+      include: ['steami_screen.clear()\nfor ', "  steami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1681,7 +2332,7 @@ try {
       name: 'clear leaves the show to a show after a print to the serial port',
       xml: seq(clear, stmt('communication_serialWrite', `<value name="TEXT">${textXml('V1c')}</value>`), title('A'),
         ifBlock([title('B')(null)], title('C')(null)), show),
-      include: ["steami_screen.clear()\nprint('V1c')\nsteami_screen.title(str('A'))"],
+      include: ["steami_screen.clear()\nprint('V1c')\nsteami_screen.title('A')"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1692,7 +2343,7 @@ try {
     {
       name: 'background leaves the show to the drawing that follows',
       xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A'), show),
-      include: ["steami_screen.clear((255, 255, 255))\nsteami_screen.title(str('A'))\nsteami_screen.show()"],
+      include: ["steami_screen.clear((255, 255, 255))\nsteami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     // clear() keeps its show(): some path waits or leaves before any show.
@@ -1704,7 +2355,7 @@ try {
     {
       name: 'clear shows when a branch leaves before the show',
       xml: loop('controls_repeat', seq(clear, ifBlock([flow('BREAK')(null)]), show))(null),
-      include: ['  steami_screen.clear()\n  steami_screen.show()\n  if c0:\n    break'],
+      include: ['    steami_screen.clear()\n    steami_screen.show()\n    if c0:\n        break'],
     },
     {
       name: 'clear shows before a pause',
@@ -1729,7 +2380,7 @@ try {
     {
       name: 'clear shows when a drawing waits for a button',
       xml: seq(clear, title('', '<block type="io_steami_waitForButton"></block>'), show),
-      include: ['steami_screen.clear()\nsteami_screen.show()\nsteami_screen.title(str(steami_buttons.wait_for_press()))'],
+      include: ['steami_screen.clear()\nsteami_screen.show()\nsteami_screen.title(steami_buttons.wait_for_press())'],
     },
     {
       name: 'clear shows before unknown raw code',
@@ -1744,7 +2395,7 @@ try {
     {
       name: 'clear shows when the show after the if is in an enclosing loop only',
       xml: seq(loop('controls_repeat', ifBlock([clear(null)])(null)), show),
-      include: ['    steami_screen.clear()\n    steami_screen.show()'],
+      include: ['        steami_screen.clear()\n        steami_screen.show()'],
     },
     {
       name: 'clear shows when a condition clears the USB file',
@@ -1776,19 +2427,19 @@ try {
       name: 'clear shows when the only show is under a button state',
       xml: seq(clear, stmt('io_steami_onSwitchButtonState', '<field name="SWITCH">A_BUTTON</field>' +
         `<field name="STATE">PRESSED</field><statement name="DO">${seq(title('A'), show)}</statement>`)),
-      include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_buttons.is_pressed("A"):'],
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_buttons.is_pressed(\'A\'):'],
     },
     {
       name: 'clear leaves the show to a show after a button state',
       xml: seq(clear, stmt('io_steami_onSwitchButtonState', '<field name="SWITCH">A_BUTTON</field>' +
         `<field name="STATE">PRESSED</field><statement name="DO">${title('A')(null)}</statement>`), show),
-      include: ['steami_screen.clear()\nif steami_buttons.is_pressed("A"):'],
+      include: ['steami_screen.clear()\nif steami_buttons.is_pressed(\'A\'):'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'nested clears leave the show to the show after the if',
       xml: seq(clear, ifBlock([seq(clear, title('A'))]), show),
-      include: ['steami_screen.clear()\nif c0:\n  steami_screen.clear()\n'],
+      include: ['steami_screen.clear()\nif c0:\n    steami_screen.clear()\n'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1798,13 +2449,29 @@ try {
       xml: seq(...Array.from({length: 40}, (_, i) =>
         stmt('controls_if', `<value name="IF0">${cond('c' + i)}</value><statement name="DO0">` +
           seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A')) + '</statement>')), show),
-      include: ['if c39:\n  steami_screen.clear((255, 255, 255))\n'],
+      include: ['if c39:\n    steami_screen.clear((255, 255, 255))\n'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'background shows when nothing shows after it',
       xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">0</field>'), title('A')),
       include: ['steami_screen.clear((0, 0, 0))\nsteami_screen.show()'],
+    },
+    {
+      name: 'a digital pin read imports machine for its machine.Pin',
+      xml: stmt('variables_set', '<field name="VAR">v</field><value name="VALUE"><block type="io_readDigitalPin"></block></value>')(null),
+      include: ['import machine', 'machine.Pin('],
+    },
+    {
+      name: 'a pulse read imports machine for machine.time_pulse_us',
+      xml: stmt('variables_set', '<field name="VAR">v</field><value name="VALUE"><block type="io_readPulseIn">' +
+        '<value name="STATE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value></block></value>')(null),
+      include: ['import machine', 'machine.time_pulse_us('],
+    },
+    {
+      name: 'the grove colored button indents its try/except with four spaces',
+      xml: stmt('io_setGroveColoredButton', '<value name="STATE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>')(null),
+      include: ['import machine', 'try:\n    ', 'except:\n    '],
     },
     {
       name: 'value converts a non-text unit',
