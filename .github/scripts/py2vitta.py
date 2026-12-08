@@ -693,28 +693,53 @@ class _RenameName(ast.NodeTransformer):
         return node
 
 
-def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
-    """Rename the object of a STeaMi class to `steami_<class>` (as the blocks do).
+STEAMI_PADS = {"PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29"}
 
-    Only when the program has exactly one instance of that class (a single
-    top-level `name = Class()`) and the target name is free; `taken` is updated.
+
+def _steami_constructor_class(call: ast.Call) -> str | None:
+    """`Class` of a `Class(...)`, `steami.Class(...)` or `steami_screen.Class(...)` call."""
+    f = call.func
+    if isinstance(f, ast.Name):
+        cls = f.id
+    elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("steami", "steami_screen"):
+        cls = f.attr
+    else:
+        return None
+    return cls if cls in STEAMI_CLASSES else None
+
+
+def _steami_block_name(call: ast.Call, cls: str) -> str | None:
+    """The name the blocks give the object: `steami_<class>`, `steami_pad_p24` for a pad
+    (the pad blocks name it after its pin). None when the pin is not a constant."""
+    if cls != "Pad":
+        return "steami_" + cls.lower()
+    if len(call.args) != 1 or call.keywords:
+        return None
+    pin = call.args[0]
+    if isinstance(pin, ast.Attribute) and isinstance(pin.value, ast.Name) and pin.value.id == "steami":
+        pin_name = pin.attr
+    elif isinstance(pin, ast.Name):
+        pin_name = pin.id
+    else:
+        return None
+    return "steami_" + pin_name.lower() if pin_name in STEAMI_PADS else None
+
+
+def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
+    """Rename the object of a STeaMi class to the name the blocks give it
+    (`steami_<class>`, `steami_pad_p24` for a pad).
+
+    Only when the program has exactly one object with that block name (a single
+    top-level `name = Class()`, one pad per pin, no pad on a computed pin) and the
+    target name is free; `taken` is updated.
     """
     ctor_count: dict[str, int] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            f = node.func
-            if isinstance(f, ast.Name):
-                cls = f.id
-            elif (
-                isinstance(f, ast.Attribute)
-                and isinstance(f.value, ast.Name)
-                and f.value.id in ("steami", "steami_screen")
-            ):
-                cls = f.attr
-            else:
-                continue
-            if cls in STEAMI_CLASSES:
-                ctor_count[cls] = ctor_count.get(cls, 0) + 1
+            cls = _steami_constructor_class(node)
+            if cls is not None:
+                key = _steami_block_name(node, cls) or cls
+                ctor_count[key] = ctor_count.get(key, 0) + 1
     # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
     shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
     for n in ast.walk(tree):
@@ -728,12 +753,12 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
             and isinstance(stmt.value, ast.Call)
         ):
             continue
-        f = stmt.value.func
-        cls = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
-        if cls not in STEAMI_CLASSES or ctor_count.get(cls) != 1:
+        cls = _steami_constructor_class(stmt.value)
+        new = _steami_block_name(stmt.value, cls) if cls is not None else None
+        # A pad on a computed pin may be any pin: no pad is renamed then.
+        if new is None or ctor_count.get(new) != 1 or (cls == "Pad" and "Pad" in ctor_count):
             continue
         old = stmt.targets[0].id
-        new = "steami_" + cls.lower()
         if old == new or new in taken or old in shadowing:
             continue
         _RenameName(old, new).visit(tree)

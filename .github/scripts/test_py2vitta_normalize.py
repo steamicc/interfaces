@@ -510,6 +510,33 @@ class CanonicalNamesTests(unittest.TestCase):
         self.assertEqual(out.count("import utime"), 1)
 
 
+class PadNameTests(unittest.TestCase):
+    """The pad blocks name their object after the pin: `steami_pad_p24` (steamicc/interfaces#130)."""
+
+    def test_pad_named_after_its_pin(self):
+        for name in ("pad_p24", "pad", "steami_pad"):
+            with self.subTest(name=name):
+                out = normalize(f"from steami import PAD_P24, Pad\n{name} = Pad(PAD_P24)\nprint({name}.read())\n")
+                self.assertIn("steami_pad_p24 = Pad(PAD_P24)", out)
+                self.assertIn("print(steami_pad_p24.read())", out)
+
+    def test_two_pads_on_two_pins_are_both_named(self):
+        out = normalize(
+            "import steami\na = steami.Pad(steami.PAD_P24)\nb = steami.Pad(steami.PAD_P25)\nprint(a.read(), b.read())\n"
+        )
+        self.assertIn("steami_pad_p24 = steami.Pad(steami.PAD_P24)", out)
+        self.assertIn("steami_pad_p25 = steami.Pad(steami.PAD_P25)", out)
+
+    def test_two_pads_on_one_pin_are_not_renamed(self):
+        out = normalize("from steami import PAD_P24, Pad\na = Pad(PAD_P24)\nb = Pad(PAD_P24)\nprint(a.read(), b.read())\n")
+        self.assertIn("a = Pad(PAD_P24)", out)
+        self.assertNotIn("steami_pad", out)
+
+    def test_pad_with_a_computed_pin_is_not_renamed(self):
+        out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
+        self.assertIn("pad = Pad(p)", out)
+
+
 class CanonicalNamesGuardTests(unittest.TestCase):
     def test_global_declaration_blocks_rename(self):
         out = normalize("from steami import Screen\necran = Screen()\ndef f():\n    global ecran\n    ecran = 3\nf()\necran.clear()\n")
