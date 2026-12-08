@@ -1857,8 +1857,8 @@ def find_free_port() -> int:
         return s.getsockname()[1]
 
 
-_BLOCK_TAG_RE = re.compile(r"<block\b[^>]*>")
-_FIELD_TAG_RE = re.compile(r"<field\b[^>]*>")
+_BLOCK_TAG_RE = re.compile(r"<(?:block|shadow)\b[^>]*>")
+_FIELD_TAG_RE = re.compile(r"<(?:field|arg)\b[^>]*>")
 _VARIABLE_RE = re.compile(r'(<variable\b[^>]*?\bid=")([^"]*)("[^>]*>)([^<]*)(</variable>)')
 _ID_ATTR_RE = re.compile(r'\s+id="[^"]*"')
 
@@ -1890,12 +1890,31 @@ def stable_xml(xml: str) -> str:
 
     xml = _VARIABLE_RE.sub(variable, xml)
 
+    param_ids: dict[str, str] = {}
+
     def field(m: re.Match) -> str:
-        return re.sub(
-            r'(\bid=")([^"]*)(")',
-            lambda a: a.group(1) + var_ids.get(a.group(2), a.group(2)) + a.group(3),
-            m.group(0),
-        )
+        tag = m.group(0)
+        arg = re.match(r'<arg\b[^>]*?\bname="([^"]*)"', tag)
+
+        def ref(a: re.Match) -> str:
+            known = var_ids.get(a.group(2))
+            if known is None and arg and a.group(1) == "varid":
+                # A procedure parameter whose variable is not declared above.
+                known = "var_" + re.sub(r"\W", lambda c: f"_{ord(c.group()):x}_", arg.group(1))
+            return a.group(1) + '="' + (known or a.group(2)) + '"'
+
+        tag = re.sub(r'\b(id|varid)="([^"]*)"', ref, tag)
+        if arg:
+            # paramId is random and names the <field> that carries the
+            # parameter's label in the procedure definition.
+            def param(a: re.Match) -> str:
+                param_ids[a.group(1)] = "param_" + arg.group(1)
+                return f'paramId="{param_ids[a.group(1)]}"'
+
+            tag = re.sub(r'paramId="([^"]*)"', param, tag)
+        elif tag.startswith("<field"):
+            tag = re.sub(r'(<field\b[^>]*?\bname=")([^"]*)(")', lambda a: a.group(1) + param_ids.get(a.group(2), a.group(2)) + a.group(3), tag, count=1)
+        return tag
 
     xml = _FIELD_TAG_RE.sub(field, xml)
     xml = _BLOCK_TAG_RE.sub(lambda m: _ID_ATTR_RE.sub("", m.group(0)), xml)
@@ -2285,7 +2304,9 @@ def convert_files(
                     "normalizedCode": job["normalizedCode"],
                     "regenCode": conv["regenCode"],
                     "xml": xml,
-                    "equal": code_equal(job["normalizedCode"], conv["regenCode"]),
+                    # A failed regeneration falls back to the normalized code in the
+                    # runner: it must not count as equal.
+                    "equal": not conv["regenError"] and code_equal(job["normalizedCode"], conv["regenCode"]),
                 }
                 to_verify.append((job, result))
             if to_verify:
