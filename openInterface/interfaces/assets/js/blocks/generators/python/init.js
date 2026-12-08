@@ -320,6 +320,10 @@ Blockly.Python.addClass = function (classTag, code) {
  * @param {!string} code Code to be included at the very top of the sketch.
  */
 Blockly.Python.addInit = function (initTag, code) {
+  if (INTERFACE_NAME === 'steami' && /\bmachine\./.test(code)) {
+    // The program only imports machine when an init really uses it.
+    Blockly.Python.addImport('machine', IMPORT_MACHINE);
+  }
   if (Blockly.Python.inits_[initTag] === undefined) {
     Blockly.Python.inits_[initTag] = code;
   }

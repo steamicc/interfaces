@@ -3,12 +3,12 @@
  */
 
 // The STeaMi generated code does not need machine: its blocks import what they use.
-function addMachineImport() {
+function addMachineImportUnlessSteami() {
     if (INTERFACE_NAME !== 'steami') Blockly.Python.addImport('machine', IMPORT_MACHINE);
 }
 
 Blockly.Python.on_start = function (block) {
-    addMachineImport();
+    addMachineImportUnlessSteami();
     var statementStack = Blockly.Python.statementToCode(block, "DO");
     statementStack = statementStack.substr(Blockly.Python.INDENT.length).replaceAll('\n' + Blockly.Python.INDENT, '\n');
     Blockly.Python.userOnStart_.setup = statementStack;
@@ -16,19 +16,19 @@ Blockly.Python.on_start = function (block) {
 };
 
 Blockly.Python.forever = function (block) {
-    addMachineImport();
+    addMachineImportUnlessSteami();
     var statements = Blockly.Python.statementToCode(block, "DO");
     statements = Blockly.Python.addLoopTrap(statements, block) || Blockly.Python.PASS;
     return 'while True:' + NEWLINE + statements;
 };
 
 Blockly.Python.scratch_on_start = function () {
-    addMachineImport();
+    addMachineImportUnlessSteami();
     return ""; // DO NOT CHANGE
 };
 
 Blockly.Python.scratch_forever = function (block) {
-    addMachineImport();
+    addMachineImportUnlessSteami();
     var statements = Blockly.Python.statementToCode(block, "DO");
     statements = Blockly.Python.addLoopTrap(statements, block) || Blockly.Python.PASS;
     let n = NEWLINE;

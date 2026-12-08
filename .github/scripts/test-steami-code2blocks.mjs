@@ -1868,6 +1868,22 @@ try {
       include: ['steami_screen.clear((0, 0, 0))\nsteami_screen.show()'],
     },
     {
+      name: 'a digital pin read imports machine for its machine.Pin',
+      xml: stmt('variables_set', '<field name="VAR">v</field><value name="VALUE"><block type="io_readDigitalPin"></block></value>')(null),
+      include: ['import machine', 'machine.Pin('],
+    },
+    {
+      name: 'a pulse read imports machine for machine.time_pulse_us',
+      xml: stmt('variables_set', '<field name="VAR">v</field><value name="VALUE"><block type="io_readPulseIn">' +
+        '<value name="STATE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value></block></value>')(null),
+      include: ['import machine', 'machine.time_pulse_us('],
+    },
+    {
+      name: 'the grove colored button indents its try/except with four spaces',
+      xml: stmt('io_setGroveColoredButton', '<value name="STATE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>')(null),
+      include: ['import machine', 'try:\n    ', 'except:\n    '],
+    },
+    {
       name: 'value converts a non-text unit',
       xml: '<block type="display_steami_value"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
         '<value name="UNIT"><block type="variables_get"><field name="VAR">u</field></block></value></block>',
