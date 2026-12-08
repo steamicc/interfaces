@@ -1689,6 +1689,22 @@ def lire():
     expectTypes: ['variables_global'],
     regenMustInclude: ['    global temp\n'],
   },
+  {
+    // steamicc/interfaces#130: the screen passed to a function of the program is
+    // the screen of the blocks, not a second variable `steami_screen2`.
+    name: 'screen-passed-to-a-raw-function-keeps-its-name',
+    code: `from steami import Screen
+from show_lines import show_lines
+steami_screen = Screen()
+steami_screen.clear()
+show_lines(steami_screen, ['a', 'b'])
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_clearOledScreen'],
+    allowGeneric: true,
+    regenMustInclude: ["show_lines(steami_screen, ['a', 'b'])"],
+    regenMustExclude: ['steami_screen2'],
+  },
 ];
 
 const tab = await openTab();
