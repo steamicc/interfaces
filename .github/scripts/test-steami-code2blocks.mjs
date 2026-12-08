@@ -418,7 +418,7 @@ while True:
 `,
     expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
     forbiddenTypes: ['sensors_steami_color'],
-    regenMustInclude: ['(rouge,vert,bleu) = steami_color.read()'],
+    regenMustInclude: ['rouge, vert, bleu = steami_color.read()'],
   },
   {
     name: 'color-read-preserves-constructor-arguments',
@@ -460,9 +460,9 @@ while True:
     expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     forbiddenTypes: ['sensors_steami_acceleration', 'sensors_steami_magneticField', 'sensors_steami_rotation'],
     regenMustInclude: [
-      '(ax,ay,az) = steami_accelerometer.read()',
-      '(mx,my,mz) = steami_magnetometer.read()',
-      '(gx,gy,gz) = steami_gyroscope.read()',
+      'ax, ay, az = steami_accelerometer.read()',
+      'mx, my, mz = steami_magnetometer.read()',
+      'gx, gy, gz = steami_gyroscope.read()',
     ],
   },
   {
@@ -474,7 +474,7 @@ print(x, y, z)
 `,
     expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     forbiddenTypes: ['sensors_steami_acceleration'],
-    regenMustInclude: ['(x,y,z) = steami_accelerometer.read()'],
+    regenMustInclude: ['x, y, z = steami_accelerometer.read()'],
   },
   {
     name: 'three-axis-read-to-single-variable',
@@ -1745,6 +1745,17 @@ s.menu(e, selected=choix * 2)
     expectTypes: ['display_steami_menu'],
     regenMustInclude: ['steami_screen.menu(e, selected=choix)\n', 'steami_screen.menu(e, selected=1)\n',
       'steami_screen.menu(e, selected=choix * 2)\n'],
+  },
+  {
+    // steamicc/interfaces#130: an unpacking is written like ast.unparse.
+    name: 'tuple-unpacking-written-like-ast-unparse',
+    code: `from steami import Color
+c = Color()
+rouge, vert, bleu = c.read()
+print(rouge + vert + bleu)
+`,
+    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    regenMustInclude: ['rouge, vert, bleu = steami_color.read()\n'],
   },
 ];
 
