@@ -38,6 +38,8 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "display_steami_bar": this.Set.number("VALUE", 0) + this.Set.number("MAX", 100),
             "sensors_steami_compassCalibrationOk": this.Set.number("SECONDS", 12),
             "sensors_steami_microphoneBuffer": this.Set.number("SIZE", 1600),
+            "sensors_steami_microphoneReadInto": this.Set.valueInput("BUFFER",
+                "<shadow type='sensors_steami_microphoneBuffer'>" + this.Set.number("SIZE", 1600) + "</shadow>"),
             "sensors_steami_magnetometerCalibrationOk": this.Set.number("SECONDS", 12),
             "sensors_steami_isNear": this.Set.number("THRESHOLD", 100),
             "io_steami_padWrite": this.Set.number("VALUE", 0),

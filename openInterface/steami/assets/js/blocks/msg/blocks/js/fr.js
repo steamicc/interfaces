@@ -394,13 +394,13 @@ Blockly.Msg["IO_STEAMI_READDIGITALPINPULLUP_TITLE"] = "état de la broche numér
 Blockly.Msg["IO_STEAMI_READDIGITALPINPULLUP_TOOLTIP"] = "Lit l’entrée numérique (0 ou 1) avec la résistance de tirage interne : 1 quand l’entrée est en l’air, 0 quand elle est reliée à GND.";
 // PWM blocks of the WB55 interface: on STeaMi the duty cycle is a percentage (#156).
 Blockly.Msg["IO_WRITEPWMPIN_TITLE"] = "écrire le rapport cyclique %1 % sur la broche PWM %2";
-Blockly.Msg["IO_WRITEPWMPIN_TOOLTIP"] = "Règle la part du temps où la broche est à 1, de 0 % (toujours à 0) à 100 % (toujours à 1). Le signal garde sa fréquence : 100 Hz au départ.";
-Blockly.Msg["IO_SETPWM_TOOLTIP"] = "Applique sur la broche un signal carré de la fréquence indiquée, à 1 la moitié du temps (rapport cyclique de 50 %).";
+Blockly.Msg["IO_WRITEPWMPIN_TOOLTIP"] = "Règle la part du temps où la broche est à 1, de 0 % (toujours à 0) à 100 % (toujours à 1) ; les valeurs hors plage sont ramenées à 0 ou 100. Le signal garde sa fréquence : 100 Hz au départ. Une broche ne peut pas piloter en même temps un servomoteur.";
+Blockly.Msg["IO_SETPWM_TOOLTIP"] = "Applique sur la broche un signal carré de la fréquence indiquée, à 1 la moitié du temps (rapport cyclique de 50 %). P7 et P11 partagent un timer avec le buzzer : changer la fréquence de l’une change celle de l’autre.";
 Blockly.Msg["IO_STOPPWM_TOOLTIP"] = "Arrête le signal PWM de la broche : elle reste à 0.";
 Blockly.Msg["IO_STEAMI_BOARDBEGIN_TITLE"] = "détecter la carte STeaMi";
 Blockly.Msg["IO_STEAMI_BOARDBEGIN_TOOLTIP"] = "Détecte la révision de la carte STeaMi.";
 Blockly.Msg["IO_STEAMI_PRINTINFO_TITLE"] = "afficher l’état de la carte STeaMi dans la console";
-Blockly.Msg["IO_STEAMI_PRINTINFO_TOOLTIP"] = "Écrit dans la console la version de la carte, puis une ligne par composant : OK, not responding ou not tried, avec calibrated quand sa calibration est appliquée.";
+Blockly.Msg["IO_STEAMI_PRINTINFO_TOOLTIP"] = "Écrit dans la console la version de la carte, une ligne par composant (OK, not responding ou not tried, avec calibrated quand sa calibration est appliquée), puis l’état de l’écran (not started tant qu’aucun bloc ne l’a démarré).";
 Blockly.Msg["IO_STEAMI_BOARDREVISION_TITLE"] = "code de révision de la carte STeaMi";
 Blockly.Msg["IO_STEAMI_BOARDREVISION_TOOLTIP"] = "Renvoie le code de révision écrit dans la zone de configuration de la carte, ou None sans zone de configuration.";
 Blockly.Msg["IO_STEAMI_BOARDORIGIN_TITLE"] = "origine de la version de la carte STeaMi";

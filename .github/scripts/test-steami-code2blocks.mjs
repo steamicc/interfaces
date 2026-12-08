@@ -2059,16 +2059,17 @@ import utime
 
 pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)
 
-pwm_p10.freq(1000)
+pwm_p10.freq(int(1000))
 pwm_p10.duty_u16(32768)
 for niveau in range(0, 101, 10):
-    pwm_p10.duty_u16(int(niveau * 65535 / 100))
+    pwm_p10.duty_u16(int(min(max(niveau, 0), 100) * 65535 / 100))
     utime.sleep_ms(30)
 pwm_p10.duty_u16(0)
 `,
     expectTypes: ['io_setPwm', 'io_writePwm', 'io_stopPwm'],
     regenMustInclude: ["pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)\n",
-      'pwm_p10.freq(1000)\npwm_p10.duty_u16(32768)\n', '    pwm_p10.duty_u16(int(niveau * 65535 / 100))\n',
+      'pwm_p10.freq(int(1000))\npwm_p10.duty_u16(32768)\n',
+      '    pwm_p10.duty_u16(int(min(max(niveau, 0), 100) * 65535 / 100))\n',
       'pwm_p10.duty_u16(0)\n'],
     regenMustExclude: ['pyb', 'pulse_width'],
   },
@@ -2621,14 +2622,14 @@ try {
         '<field name="OP">ADD</field><value name="A">' + cond('a') + '</value><value name="B">' + cond('b') +
         '</value></block></value>')(null),
       include: ['import machine', "pwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)",
-        'pwm_p10.duty_u16(int((a + b) * 65535 / 100))'],
+        'pwm_p10.duty_u16(int(min(max(a + b, 0), 100) * 65535 / 100))'],
       exclude: ['pyb', 'pulse_width'],
     },
     {
       name: 'pwm square signal sets the frequency and half the period',
       xml: stmt('io_setPwm', `<field name="PIN">'P7'</field><value name="FREQUENCY"><block type="math_number">` +
         '<field name="NUM">440</field></block></value>')(null),
-      include: ["pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)", 'pwm_p7.freq(440)\npwm_p7.duty_u16(32768)'],
+      include: ["pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)", 'pwm_p7.freq(int(440))\npwm_p7.duty_u16(32768)'],
       exclude: ['pyb', 'pulse_width'],
     },
     {
@@ -2652,10 +2653,10 @@ try {
       include: ['f = steami_microphone.frequency()\n'],
     },
     {
-      name: 'samples read into an empty input use an empty buffer',
+      name: 'samples read into an empty input use a buffer of 1600 samples',
       xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
         '<block type="sensors_steami_microphoneReadInto"></block></value>')(null),
-      include: ['from array import array', "n = steami_microphone.readinto(array('h'))"],
+      include: ['from array import array', "n = steami_microphone.readinto(array('h', bytes(2 * 1600)))"],
     },
   ];
   for (const gc of GENERATED) {
@@ -2678,6 +2679,37 @@ try {
       console.log(code);
     }
   }
+
+  // A PWM pin missing from the menu falls back to the first PWM pin: the
+  // variable is named after the pin it declares (steamicc/interfaces#156).
+  const pwmFallback = await tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    ws.clear();
+    try {
+      const block = ws.newBlock('io_writePwm');
+      block.getFieldValue = (name) => (name === 'PIN' ? "'P99'" : null);
+      Blockly.Python.init(ws);
+      const line = Blockly.Python.io_writePwm(block);
+      return line + Blockly.Python.finish('');
+    } catch (e) {
+      return 'ERR: ' + e.message;
+    }
+  })()`);
+  const fallbackOk = pwmFallback.includes("pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)")
+    && pwmFallback.includes('pwm_p7.duty_u16(') && !pwmFallback.includes('P99');
+  console.log(`${fallbackOk ? 'PASS' : 'FAIL'} generated: a PWM pin missing from the menu is named after the pin it declares`);
+  if (!fallbackOk) {
+    failed += 1;
+    console.log(pwmFallback);
+  }
+
+  // The toolbox gives « remplir … » a buffer of 1600 samples (steamicc/interfaces#157).
+  const readIntoDefault = await tab.evaluate(`(() => {
+    const xml = ToolboxManager.DB_.get()['sensors_steami_microphoneReadInto'] || '';
+    return /name=.BUFFER.[\\s\\S]*sensors_steami_microphoneBuffer[\\s\\S]*name=.SIZE.[\\s\\S]*1600/.test(xml);
+  })()`);
+  console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
+  if (!readIntoDefault) failed += 1;
 
   // The built-in block examples: their blocks still generate the Python saved
   // with them (steamicc/interfaces#101: an extra show() after clear() in 07).

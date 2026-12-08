@@ -282,6 +282,10 @@ def _is_diagnostic_print(stmt: ast.stmt, steami_vars: set[str]) -> bool:
 STEAMI_STATUS_METHODS = {"error", "chip", "is_available", "status"}
 
 
+# The threshold of these Microphone methods, written by position by the blocks.
+MICROPHONE_THRESHOLD_KEYWORDS = {("frequency", "min_db"), ("is_loud", "threshold_db")}
+
+
 # Methods of the board that report what the begin() of the functions found.
 STEAMI_BOARD_STATUS_METHODS = {"last_error", "print_info", "calibrated"}
 
@@ -1072,6 +1076,8 @@ def _write_whole_floats_as_blocks_do(tree: ast.Module) -> None:
     show 0 instead of 0.0. float(0) is the block « convertir … en flottant » around
     0, the same float. Only the value of an assignment to a name: the blocks
     write `/ 180.0` in their trigonometry and other literals elsewhere."""
+    if _is_name_bound(tree, "float"):
+        return  # float(n) would call the program's own float
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets):
             rewritten = _whole_float(node.value)
@@ -1561,6 +1567,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.steami_vars: set[str] = set()
         self.screen_vars: set[str] = set()
         self.buttons_vars: set[str] = set()
+        self.microphone_vars: set[str] = set()
         self.const_sequences: dict[str, list[ast.AST]] = {}
         self.consumed_consts: set[str] = set()
         self.uses_utime = False
@@ -1632,6 +1639,8 @@ class SteamiNormalizer(ast.NodeTransformer):
                                 self.screen_vars.add(target.id)
                             elif cls_name == "Buttons":
                                 self.buttons_vars.add(target.id)
+                            elif cls_name == "Microphone":
+                                self.microphone_vars.add(target.id)
                     elif (
                         isinstance(stmt.value, (ast.Tuple, ast.List))
                         and len(stmt.value.elts) <= 16
@@ -2491,6 +2500,17 @@ class SteamiNormalizer(ast.NodeTransformer):
                 args=[ast.Name(id=node.func.value.id, ctx=ast.Load()), self.visit(node.args[0])],
                 keywords=[],
             )
+        # `mic.frequency(min_db=x)`, `mic.is_loud(threshold_db=x)`: the blocks write the
+        # threshold by position, the first parameter of both methods (#157).
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.microphone_vars
+            and not node.args
+            and len(node.keywords) == 1
+            and (node.func.attr, node.keywords[0].arg) in MICROPHONE_THRESHOLD_KEYWORDS
+        ):
+            node.args, node.keywords = [node.keywords[0].value], []
         # Preserve tuple literals inside `screen.text(..., at=(x, y))` and `screen.clear((r, g, b))`
         # before generic_visit converts other tuples to lists, and drop color kwargs on Screen blocks.
         if (

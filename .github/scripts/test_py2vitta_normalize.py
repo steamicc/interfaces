@@ -433,6 +433,37 @@ class FloatLiteralTests(unittest.TestCase):
         self.assertIn("s > 0.0", out)
 
 
+class FloatRebindingTests(unittest.TestCase):
+    # The float(n) rewrite calls the builtin: not when the program rebinds it.
+    def test_whole_float_kept_when_the_program_rebinds_float(self):
+        for binding in ("def float(x):\n    return x\n", "float = int\n", "from math import floor as float\n",
+                        "def f(float):\n    return float\n", "import float\n"):
+            out = normalize(binding + "x = 0.0\nprint(x)\n")
+            self.assertIn("x = 0.0", out, binding)
+
+
+class MicrophoneKeywordTests(unittest.TestCase):
+    # steamicc/interfaces#157: the blocks write the threshold by position.
+    def test_threshold_keywords_are_written_by_position(self):
+        src = ("from steami import Microphone\nm = Microphone()\n"
+               "print(m.frequency(min_db=55))\nprint(m.is_loud(threshold_db=80))\n")
+        out = normalize(src)
+        self.assertIn("steami_microphone.frequency(55)", out)
+        self.assertIn("steami_microphone.is_loud(80)", out)
+
+    def test_other_receivers_keep_their_keywords(self):
+        src = "class C:\n    def frequency(self, min_db=0):\n        return min_db\nc = C()\nprint(c.frequency(min_db=55))\n"
+        self.assertIn("c.frequency(min_db=55)", normalize(src))
+
+
+class PwmClampTests(unittest.TestCase):
+    # steamicc/interfaces#156: the clamp the PWM block writes is kept as written.
+    def test_pwm_clamp_is_kept(self):
+        src = ("import machine\npwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)\n"
+               "p = 50\npwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))\n")
+        self.assertIn("pwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))", normalize(src))
+
+
 class ScreenUnitTests(unittest.TestCase):
     # steamicc/interfaces#124: the shape blocks write screen.u() around their
     # coordinates, and a coordinate without it is a real pixel: keep the call.

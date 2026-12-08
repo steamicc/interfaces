@@ -392,13 +392,13 @@ Blockly.Msg["IO_STEAMI_READDIGITALPINPULLUP_TITLE"] = "read digital pin %1 with 
 Blockly.Msg["IO_STEAMI_READDIGITALPINPULLUP_TOOLTIP"] = "Reads the digital input (0 or 1) with the internal pull-up resistor: 1 when the input is left open, 0 when it is tied to GND.";
 // PWM blocks of the WB55 interface: on STeaMi the duty cycle is a percentage (#156).
 Blockly.Msg["IO_WRITEPWMPIN_TITLE"] = "write duty cycle %1 % on PWM pin %2";
-Blockly.Msg["IO_WRITEPWMPIN_TOOLTIP"] = "Sets the share of time the pin is at 1, from 0 % (always 0) to 100 % (always 1). The signal keeps its frequency: 100 Hz at first.";
-Blockly.Msg["IO_SETPWM_TOOLTIP"] = "Applies a square signal of the given frequency on the pin, at 1 half of the time (50 % duty cycle).";
+Blockly.Msg["IO_WRITEPWMPIN_TOOLTIP"] = "Sets the share of time the pin is at 1, from 0 % (always 0) to 100 % (always 1); values out of range are brought back to 0 or 100. The signal keeps its frequency: 100 Hz at first. A pin cannot drive a servo at the same time.";
+Blockly.Msg["IO_SETPWM_TOOLTIP"] = "Applies a square signal of the given frequency on the pin, at 1 half of the time (50 % duty cycle). P7 and P11 share a timer with the buzzer: changing the frequency of one changes the other.";
 Blockly.Msg["IO_STOPPWM_TOOLTIP"] = "Stops the PWM signal of the pin: it stays at 0.";
 Blockly.Msg["IO_STEAMI_BOARDBEGIN_TITLE"] = "detect STeaMi board";
 Blockly.Msg["IO_STEAMI_BOARDBEGIN_TOOLTIP"] = "Detects the STeaMi board revision.";
 Blockly.Msg["IO_STEAMI_PRINTINFO_TITLE"] = "print the STeaMi board status to the console";
-Blockly.Msg["IO_STEAMI_PRINTINFO_TOOLTIP"] = "Writes the board version to the console, then one line per chip: OK, not responding or not tried, with calibrated when its calibration is applied.";
+Blockly.Msg["IO_STEAMI_PRINTINFO_TOOLTIP"] = "Writes the board version to the console, one line per chip (OK, not responding or not tried, with calibrated when its calibration is applied), then the state of the screen (not started until a block starts it).";
 Blockly.Msg["IO_STEAMI_BOARDREVISION_TITLE"] = "STeaMi board revision code";
 Blockly.Msg["IO_STEAMI_BOARDREVISION_TOOLTIP"] = "Returns the revision code written in the configuration zone of the board, or None without a configuration zone.";
 Blockly.Msg["IO_STEAMI_BOARDORIGIN_TITLE"] = "origin of the STeaMi board version";

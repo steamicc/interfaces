@@ -69,20 +69,19 @@ function steamiSampleArray() {
     Blockly.Python.addImport("array", "from array import array");
 }
 
-Blockly.Python.sensors_steami_microphoneBuffer = function (block) {
+function steamiSampleBuffer(size) {
     steamiSampleArray();
+    return `array('h', bytes(2 * ${size}))`;
+}
+
+Blockly.Python.sensors_steami_microphoneBuffer = function (block) {
     const size = Blockly.Python.valueToCode(block, "SIZE", Blockly.Python.ORDER_MULTIPLICATIVE) || "1600";
-    return [`array('h', bytes(2 * ${size}))`, Blockly.Python.ORDER_FUNCTION_CALL];
+    return [steamiSampleBuffer(size), Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
-Blockly.Python.sensors_steami_microphoneReadInto = function (block) {
-    let buffer = steamiValue(block, "BUFFER", "");
-    if (!buffer) {
-        steamiSampleArray();
-        buffer = "array('h')";
-    }
-    return steamiReading("Microphone", `readinto(${buffer})`);
-};
+// Empty buffer input: the 1600 samples (100 ms) the toolbox puts there.
+Blockly.Python.sensors_steami_microphoneReadInto = (block) =>
+    steamiReading("Microphone", `readinto(${steamiValue(block, "BUFFER", "") || steamiSampleBuffer("1600")})`);
 
 Blockly.Python.sensors_steami_distance = function (block) {
     switch (block.getFieldValue("UNIT")) {
