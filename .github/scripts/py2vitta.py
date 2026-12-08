@@ -1180,6 +1180,109 @@ def _collect_immutable_vars(tree: ast.Module) -> set[str]:
     return {name for name, ok in plain.items() if ok and name not in bound_other}
 
 
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef, ast.ListComp, ast.SetComp,
+           ast.DictComp, ast.GeneratorExp)
+
+
+def _scope_nodes(stmts: list[ast.AST]):
+    """The nodes of a scope: nested functions, lambdas, classes and comprehensions are
+    their own scopes and are not entered (the name of a def or a class is yielded)."""
+    todo = list(reversed(stmts))
+    while todo:
+        node = todo.pop()
+        yield node
+        if isinstance(node, _SCOPES):
+            continue
+        todo.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def _global_scope_parts(tree: ast.Module) -> list[tuple[list[ast.AST], set[str] | None]]:
+    """The parts of the program that bind names of the module: its own scope (every
+    name), and each function or class body for the names it declares global."""
+    parts: list[tuple[list[ast.AST], set[str] | None]] = [(list(tree.body), None)]
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            declared = {name for n in _scope_nodes(node.body) if isinstance(n, ast.Global) for name in n.names}
+            if declared:
+                parts.append((list(node.body), declared))
+    return parts
+
+
+def _collect_immutable_globals(tree: ast.Module) -> tuple[set[str], set[int]]:
+    """Variables of the module that only ever hold a number, a text, a boolean or None,
+    and the id() of the augmented assignments that change a variable of the module.
+
+    Unlike _collect_immutable_vars, a parameter or a local variable of a function with
+    the same name does not count: it is another variable (steamicc/interfaces#164)."""
+    bound_other: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.NamedExpr):
+            bound_other.add(node.target.id)  # may bind the enclosing scope from a comprehension
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound_other.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound_other.add(node.rest)
+    builtins_bound = {
+        n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))
+    } | {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            builtins_bound.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            builtins_bound.update((a.asname or a.name).split(".")[0] for a in node.names)
+    unbound_builtins = IMMUTABLE_RESULT_BUILTINS - builtins_bound
+    plain: dict[str, bool] = {}
+    augs: set[int] = set()
+
+    def bind(name: str, names: set[str] | None, ok: bool) -> None:
+        if names is None or name in names:
+            plain[name] = plain.get(name, True) and ok
+
+    def other(name: str, names: set[str] | None) -> None:
+        if names is None or name in names:
+            bound_other.add(name)
+
+    for stmts, names in _global_scope_parts(tree):
+        for node in _scope_nodes(stmts):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        bind(target.id, names, _is_immutable_value(node.value, unbound_builtins))
+                    else:
+                        for n in ast.walk(target):
+                            if isinstance(n, ast.Name):
+                                other(n.id, names)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                if node.value is not None:
+                    bind(node.target.id, names, _is_immutable_value(node.value, unbound_builtins))
+            elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+                # A number or a text stays one under an augmented assignment (or it fails).
+                if names is None or node.target.id in names:
+                    augs.add(id(node))
+            elif isinstance(node, (ast.For, ast.AsyncFor)):
+                for n in ast.walk(node.target):
+                    if isinstance(n, ast.Name):
+                        other(n.id, names)
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                for item in node.items:
+                    if item.optional_vars is not None:
+                        for n in ast.walk(item.optional_vars):
+                            if isinstance(n, ast.Name):
+                                other(n.id, names)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                other(node.name, names)
+            elif isinstance(node, ast.Delete):
+                for n in ast.walk(node):
+                    if isinstance(n, ast.Name):
+                        other(n.id, names)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    other((alias.asname or alias.name).split(".")[0], names)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                other(node.name, names)
+    return {name for name, ok in plain.items() if ok and name not in bound_other}, augs
+
+
 def _distinct_name(base: str, taken: set[str]) -> str:
     """The name Blockly's getDistinctName gives: base, base2, base3... (taken is updated)."""
     name, suffix = base, 2
@@ -1470,15 +1573,18 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
     elif (
         method == "value"
         and 1 <= len(node.args) <= 2
-        and set(keywords) <= {"unit", "color"}
+        and set(keywords) <= {"unit", "label", "color"}
         and not (len(node.args) == 2 and "unit" in keywords)
     ):
         # The value block always writes its unit, '' for none: the screen draws
-        # no unit for '' as for None, the default. Its colour comes after.
+        # no unit for '' as for None, the default. Its label (#164) and its colour
+        # come after.
         written = [("unit", node.args[1])] if len(node.args) == 2 else []
         written += [(k.arg, k.value) for k in node.keywords]
         values = {"unit": ast.Constant(value=""), **dict(written)}
-        kept = _keywords_in_order(node, written, [(n, values[n]) for n in ("unit", "color") if n in values])
+        kept = _keywords_in_order(
+            node, written, [(n, values[n]) for n in ("unit", "label", "color") if n in values]
+        )
         if kept is None:
             return node
         node.args = node.args[:1]
@@ -1657,6 +1763,40 @@ def _is_quick_object_method_call(stmt: ast.stmt, names: set[str]) -> bool:
     return not (method == "read" and (call.args or call.keywords))
 
 
+def _sort_imports_like_blocks(body: list[ast.stmt], screen_vars: set[str], toolbox: str) -> list[ast.stmt]:
+    """The imports at the top in the order the blocks write them: each block adds its
+    import when it is generated, in the order of _block_generation_order. The object a
+    block creates (with the screen's begin()) is not a use: the block that first uses
+    the object imports its class then (steamicc/interfaces#164)."""
+    start = 0
+    while start < len(body) and isinstance(body[start], (ast.Import, ast.ImportFrom)):
+        start += 1
+    if start < 2:
+        return body
+    created: dict[str, str] = {}
+    code: list[ast.stmt] = []
+    for stmt in body[start:]:
+        if _is_block_init(stmt):
+            func = stmt.value.func
+            while isinstance(func, ast.Attribute):
+                func = func.value
+            if isinstance(func, ast.Name):
+                created[stmt.targets[0].id] = func.id
+            continue
+        if _is_begin_statement(stmt, screen_vars) and stmt.value.func.value.id in created and not code:
+            continue
+        code.append(stmt)
+    order: dict[str, int] = {}
+    for name in _first_use_order(_block_generation_order(code, toolbox)):
+        order.setdefault(created.get(name, name), len(order))
+
+    def rank(stmt: ast.stmt) -> int:
+        alias = stmt.names[0]
+        return order.get(alias.asname or alias.name.split(".")[0], len(order))
+
+    return sorted(body[:start], key=rank) + body[start:]
+
+
 def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
     """Move the functions right after the imports and the objects, where the blocks
     write them. Defining a function does nothing else, so a function moves unless
@@ -1717,6 +1857,12 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.screen_vars: set[str] = set()
         self.buttons_vars: set[str] = set()
         self.microphone_vars: set[str] = set()
+        # Compass and Magnetometer objects, whose calibrate() has blocks.
+        self.calibration_vars: set[str] = set()
+        # id() of the calls that are a whole statement (not a value).
+        self._statement_calls: set[int] = set()
+        # Screens the program starts with a begin() statement of its own.
+        self._screens_begun: set[str] = set()
         self.const_sequences: dict[str, list[ast.AST]] = {}
         self.consumed_consts: set[str] = set()
         self.uses_utime = False
@@ -1725,6 +1871,9 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.helpers: set[str] = set()
         self.list_vars: set[str] = set()
         self.immutable_vars: set[str] = set()
+        self.immutable_globals: set[str] = set()
+        # id() of the augmented assignments of a variable of the module.
+        self._global_augs: set[int] = set()
         self.sequence_tuple_vars: set[str] = set()
         self.indexable_vars: set[str] = set()
         self._zip_shadowed = False
@@ -1755,6 +1904,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.list_vars = _collect_list_vars(tree)
         self.scalar_item_lists = _collect_scalar_item_lists(tree)
         self.immutable_vars = _collect_immutable_vars(tree)
+        self.immutable_globals, self._global_augs = _collect_immutable_globals(tree)
         self.sequence_tuple_vars = _collect_sequence_tuple_vars(tree)
         self.indexable_vars = _collect_indexable_vars(tree)
         self._zip_shadowed = _is_name_bound(tree, "zip")
@@ -1794,6 +1944,8 @@ class SteamiNormalizer(ast.NodeTransformer):
                                 self.buttons_vars.add(target.id)
                             elif cls_name == "Microphone":
                                 self.microphone_vars.add(target.id)
+                            elif cls_name in ("Compass", "Magnetometer"):
+                                self.calibration_vars.add(target.id)
                     elif (
                         isinstance(stmt.value, (ast.Tuple, ast.List))
                         and len(stmt.value.elts) <= 16
@@ -1803,6 +1955,10 @@ class SteamiNormalizer(ast.NodeTransformer):
 
         # Unwrap top-level `if __name__ == "__main__":` and `try: ... except KeyboardInterrupt:`
         tree.body = self._unwrap_top_level_wrappers(tree.body)
+
+        self._screens_begun = {
+            n.value.func.value.id for n in ast.walk(tree) if _is_begin_statement(n, self.screen_vars)
+        }
 
         # Transform statements and expressions recursively.
         tree = self.visit(tree)
@@ -1924,6 +2080,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
         tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars, self.toolbox)
         tree.body = _hoist_definitions(tree.body, self.screen_vars)
+        tree.body = _sort_imports_like_blocks(tree.body, self.screen_vars, self.toolbox)
         self._report_statements_after_loop(tree.body)
 
         _deduplicate_case_insensitive_vars(tree)
@@ -2145,6 +2302,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         return node
 
     def visit_Expr(self, node: ast.Expr) -> ast.AST | None:
+        if isinstance(node.value, ast.Call):
+            self._statement_calls.add(id(node.value))
         # `Steami.print_info()` stays: the block « afficher l'état de la carte »
         # writes it, and dropping it removed what the program prints (#157).
         # Standalone `buttons.get_presses('A')` used to clear presses has no statement block:
@@ -2208,6 +2367,11 @@ class SteamiNormalizer(ast.NodeTransformer):
                     if test.func.attr == "begin" and test.func.value.id not in self.screen_vars:
                         kept.append(_begin_call(test.func.value.id))
                         self._guard_begins.add(id(kept[0]))
+                    elif test.func.attr == "begin" and test.func.value.id not in self._screens_begun:
+                        # The screen block writes the begin() right after the screen
+                        # (#164): the frame is reserved where the guard reserved it.
+                        kept.append(_begin_call(test.func.value.id))
+                        self._screens_begun.add(test.func.value.id)
                     for stmt in ok_branch:
                         if _is_diagnostic_print(stmt, self.steami_vars):
                             continue
@@ -2291,9 +2455,14 @@ class SteamiNormalizer(ast.NodeTransformer):
         # `x += 1` -> `x = x + 1`, as the change and arithmetic blocks write it, only
         # when x always holds a number or a text: `+=` changes a list, a bytearray or a
         # set in place (other names bound to it see the change).
+        # A variable of the module counts alone: a parameter or a local variable of
+        # the same name in a function is another variable (#164).
         if (
             isinstance(node.target, ast.Name)
-            and node.target.id in self.immutable_vars
+            and (
+                node.target.id in self.immutable_vars
+                or (id(node) in self._global_augs and node.target.id in self.immutable_globals)
+            )
             and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Mod))
         ):
             return ast.Assign(
@@ -2648,6 +2817,24 @@ class SteamiNormalizer(ast.NodeTransformer):
                 parts.append(part)
         return _concat_parts(parts)
 
+    @staticmethod
+    def _calibration_like_block(node: ast.Call) -> None:
+        """`calibrate(seconds, save=<bool>)` in place of the forms of the same call
+        that the calibration result block reads (a save given as a constant)."""
+        if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+            return
+        keywords = {k.arg: k.value for k in node.keywords}
+        if len(node.args) > 2 or set(keywords) - {"seconds", "save"} or len(keywords) != len(node.keywords):
+            return
+        if (node.args and "seconds" in keywords) or (len(node.args) == 2 and "save" in keywords):
+            return
+        seconds = node.args[0] if node.args else keywords.get("seconds", ast.Constant(value=12))
+        save = node.args[1] if len(node.args) == 2 else keywords.get("save", ast.Constant(value=False))
+        if not (isinstance(save, ast.Constant) and type(save.value) is bool):
+            return
+        node.args = [seconds]
+        node.keywords = [ast.keyword(arg="save", value=save)]
+
     def visit_Call(self, node: ast.Call) -> ast.AST:
         # `items.count(v)` on a known list -> `count_in_list(items, v)`: code2Blocks
         # maps every `.count()` to text_count (count in a text), which fails on lists.
@@ -2676,6 +2863,29 @@ class SteamiNormalizer(ast.NodeTransformer):
             and (node.func.attr, node.keywords[0].arg) in MICROPHONE_THRESHOLD_KEYWORDS
         ):
             node.args, node.keywords = [node.keywords[0].value], []
+        # `buttons.wait_for_press(timeout_ms=x)`: the block writes the timeout by
+        # position (#164).
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.buttons_vars
+            and node.func.attr == "wait_for_press"
+            and not node.args
+            and len(node.keywords) == 1
+            and node.keywords[0].arg == "timeout_ms"
+        ):
+            node.args, node.keywords = [node.keywords[0].value], []
+        # The result of `compass.calibrate(...)`: the block « étalonner ... et vérifier
+        # le résultat » writes the duration and save=, whose defaults are 12 and False
+        # (#164). A calibration statement is another block, which writes them as given.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.calibration_vars
+            and node.func.attr == "calibrate"
+            and id(node) not in self._statement_calls
+        ):
+            self._calibration_like_block(node)
         # Preserve tuple literals inside `screen.text(..., at=(x, y))` and `screen.clear((r, g, b))`
         # before generic_visit converts other tuples to lists, and drop color kwargs on Screen blocks.
         if (

@@ -232,10 +232,13 @@ Blockly.Python.display_steami_title = function (block) {
     return `${screen}.title(${steamiTextArg(block, "TEXT")})` + NEWLINE;
 };
 
+// The label is optional (steamicc/interfaces#164): empty, nothing is written,
+// and the value keeps the code written before the input existed.
 Blockly.Python.display_steami_value = function (block) {
     const screen = steamiInstance("Screen");
     const value = steamiValue(block, "VALUE", "0");
-    return `${screen}.value(${value}, unit=${steamiTextArg(block, "UNIT")}${steamiColorKeyword(block)})` + NEWLINE;
+    const label = block.getInputTargetBlock("LABEL") ? `, label=${steamiTextArg(block, "LABEL")}` : "";
+    return `${screen}.value(${value}, unit=${steamiTextArg(block, "UNIT")}${label}${steamiColorKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_gauge = function (block) {

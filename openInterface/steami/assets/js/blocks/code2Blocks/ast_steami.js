@@ -52,6 +52,7 @@ const STEAMI_SENSOR_ZERO_ARG = {
 	},
 	Compass: {
 		heading: { type: 'sensors_steami_compassHeading', fields: {} },
+		heading_tilt_compensated: { type: 'sensors_steami_compassHeadingTilt', fields: {} },
 		direction: { type: 'sensors_steami_compassDirection', fields: {} },
 	},
 	Light: {
@@ -1472,11 +1473,14 @@ for (const [method, blockType] of [
 wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'Buttons') return null;
-	// The block has no timeout input: keep an explicit timeout raw.
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	// The timeout is the optional input of the block (steamicc/interfaces#164).
 	const { positional, kwargs } = splitArgs(statementsNode);
-	if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length + kwKeys.length > 1 || kwKeys.some((k) => k !== 'timeout_ms')) return null;
+	const timeout = positional[0] || kwargs.timeout_ms;
 	markInstanceUsed(identifier);
-	return makeBlock('io_steami_waitForButton');
+	return timeout ? makeBlock('io_steami_waitForButton', {}, { TIMEOUT: timeout }) : makeBlock('io_steami_waitForButton');
 });
 
 // Buzzer: tone(freq, duration) & no_tone()
@@ -1772,9 +1776,10 @@ utils.callInterceptors.push((node) => {
 });
 
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1, keywords: ['color'] },
-		({ val, unit, color }) => makeBlock('display_steami_value', {},
-			withColor({ VALUE: keepTextOfCall(val), UNIT: unit || strNode('') }, color)));
+	// The label drawn above the value is an optional input (steamicc/interfaces#164).
+	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1, keywords: ['label', 'color'] },
+		({ val, unit, label, color }) => makeBlock('display_steami_value', {},
+			withColor({ VALUE: keepTextOfCall(val), UNIT: unit || strNode(''), ...(label ? { LABEL: label } : {}) }, color)));
 });
 
 wrapPrototype('gauge', function (type, identifier, values, mutations, statementsNode) {
@@ -2493,7 +2498,12 @@ function decodePythonEscapes(text) {
 	if (typeof generic === 'function' && !generic.steamiKeepsQuotes) {
 		const keepsQuotes = function (node, ...rest) {
 			const result = generic.call(this, node, ...rest);
-			if (result?.type !== 'text' || node.is_exec) return result;
+			// Line breaks alone between texts joined with + (steamicc/interfaces#164): the
+			// « saut de ligne » block is written "\n" and the join adds str() around it;
+			// the text block is written '\n', as the program wrote it.
+			const joined = result?.type === 'text_newline' && rest[0]?.type === 'binary_operator'
+				&& rest[0].children?.[1]?.type === '+';
+			if ((result?.type !== 'text' && !joined) || node.is_exec) return result;
 			const parts = node.children || [];
 			const start = parts.find((c) => c.type === 'string_start')?.text || '';
 			const end = parts.find((c) => c.type === 'string_end')?.text || '';
@@ -2504,6 +2514,10 @@ function decodePythonEscapes(text) {
 			// would lose the first and last characters ('no result' -> 'o resul').
 			const inner = parts.filter((c) => c.type === 'string_content' || c.type === 'escape_sequence')
 				.map((c) => c.text).join('');
+			if (joined) {
+				return { type: 'text', fields: { TEXT: decodePythonEscapes(inner) }, values: {}, mutations: null,
+					statementsNode: null, statement: null };
+			}
 			result.fields = { ...result.fields, TEXT: decodePythonEscapes(inner) };
 			return result;
 		};

@@ -1087,7 +1087,9 @@ class ScreenCallTests(unittest.TestCase):
         self.assertEqual(self.screen("s.value('ON')"), "steami_screen.value('ON', unit='')")
         self.assertEqual(self.screen("s.value(h, 'C')"), "steami_screen.value(h, unit='C')")
         self.assertEqual(self.screen("s.value(h, unit='C')"), "steami_screen.value(h, unit='C')")
-        self.assertEqual(self.screen("s.value(h, label='T')"), "steami_screen.value(h, label='T')")
+        # The label has an input of the block since steamicc/interfaces#164.
+        self.assertEqual(self.screen("s.value(h, label='T')"), "steami_screen.value(h, unit='', label='T')")
+        self.assertEqual(self.screen("s.value(h, scale=3)"), "steami_screen.value(h, scale=3)")
 
     def test_menu_selection_is_a_keyword(self):
         self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")
@@ -1326,6 +1328,101 @@ class RunnerRetryTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError) as raised:
             py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert")
         self.assertIn("Conversion failed (exit 1)", str(raised.exception))
+
+
+class LastSamplesTests(unittest.TestCase):
+    """The last gaps of the samples (steamicc/interfaces#164)."""
+
+    def test_module_augmented_assignment_is_written_out_beside_a_parameter_of_the_same_name(self):
+        # The parameter is a local name of its function: the variable of the module
+        # only ever holds a number (activites/clap-led).
+        src = ("def dessiner(n):\n    print('n = ' + str(n))\n"
+               "n = 0\nfor i in range(3):\n    n += 1\n    dessiner(n)\nprint(n)\n")
+        out = normalize(src)
+        self.assertIn("    n = n + 1\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_augmented_assignment_of_a_parameter_is_still_kept(self):
+        src = ("def ajoute(n, autre):\n    n += autre\n    return n\n"
+               "n = 0\nn += 1\nprint(ajoute([1], [2]), n)\n")
+        out = normalize(src)
+        self.assertIn("    n += autre\n", out)
+        self.assertIn("\nn = n + 1\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_module_augmented_assignment_is_kept_when_a_function_binds_the_global(self):
+        src = ("def f():\n    global n\n    n = [1]\n"
+               "def g(n):\n    return n\n"
+               "n = 0\nf()\nm = n\nn += m\nprint(m, g(1))\n")
+        out = normalize(src)
+        self.assertIn("\nn += m\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_imports_follow_the_order_the_blocks_generate(self):
+        # The start block, then the functions, then the forever loops; creating an
+        # object is not a use: its block imports the class where it is first used.
+        src = (
+            "from steami import Led, Microphone, Screen\n"
+            "ecran = Screen()\necran.begin()\nleds = Led()\nmicro = Microphone()\n"
+            "def dessiner():\n    ecran.clear()\n    ecran.show()\n"
+            "leds.off(Led.BLUE)\n"
+            "while True:\n    if micro.is_loud():\n        dessiner()\n"
+        )
+        out = normalize(src)
+        self.assertEqual(out.splitlines()[:3],
+                         ["from steami import Led", "from steami import Screen", "from steami import Microphone"])
+
+    def test_imports_of_objects_used_in_the_loop_follow_the_loop(self):
+        src = (
+            "from steami import Buttons, Compass\n"
+            "boussole = Compass()\nboutons = Buttons()\n"
+            "while True:\n    if boutons.was_pressed('MENU'):\n        print('x')\n"
+            "    print(boussole.heading())\n"
+        )
+        out = normalize(src)
+        self.assertEqual(out.splitlines()[:2], ["from steami import Buttons", "from steami import Compass"])
+
+    def test_screen_guard_leaves_the_begin_the_blocks_write(self):
+        src = (
+            "from steami import Screen\nscreen = Screen()\n"
+            "if screen.begin():\n    screen.clear()\n    screen.show()\n"
+            "else:\n    print('Pas d ecran :', screen.error())\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_screen = Screen()\nsteami_screen.begin()\nsteami_screen.clear()\n", out)
+        self.assertNotIn("error()", out)
+
+    def test_screen_value_keeps_its_label(self):
+        src = (
+            "from steami import Screen\ns = Screen()\ns.begin()\n"
+            "s.value(21.5, unit='°C', label='TEMP')\n"
+            "s.value(3, 'V', label='U')\n"
+            "s.value(4, label='N', color=(1, 2, 3))\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_screen.value(21.5, unit='°C', label='TEMP')", out)
+        self.assertIn("steami_screen.value(3, unit='V', label='U')", out)
+        self.assertIn("steami_screen.value(4, unit='', label='N', color=(1, 2, 3))", out)
+
+    def test_wait_for_press_timeout_is_written_by_position(self):
+        src = "from steami import Buttons\nb = Buttons()\nprint(b.wait_for_press(timeout_ms=500))\n"
+        self.assertIn("steami_buttons.wait_for_press(500)", normalize(src))
+
+    def test_calibration_result_writes_the_default_save(self):
+        # Compass.calibrate(seconds=12, save=False): the block writes both.
+        src = (
+            "from steami import Compass, Magnetometer\nc = Compass()\nm = Magnetometer()\n"
+            "if c.calibrate(12):\n    print('a')\n"
+            "ok = m.calibrate()\nok2 = c.calibrate(seconds=8)\nok3 = c.calibrate(5, True)\n"
+            "c.calibrate(10)\n"
+        )
+        out = normalize(src)
+        self.assertIn("if steami_compass.calibrate(12, save=False):", out)
+        self.assertIn("ok = steami_magnetometer.calibrate(12, save=False)", out)
+        self.assertIn("ok2 = steami_compass.calibrate(8, save=False)", out)
+        self.assertIn("ok3 = steami_compass.calibrate(5, save=True)", out)
+        # A calibration statement is another block, which writes no save=False.
+        self.assertIn("\nsteami_compass.calibrate(10)\n", out)
 
 
 class ReportTests(unittest.TestCase):
