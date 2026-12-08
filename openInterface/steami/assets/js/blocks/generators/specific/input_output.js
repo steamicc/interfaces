@@ -14,7 +14,9 @@ Blockly.Python.io_steami_buttonPressed = (block) =>
 Blockly.Python.io_steami_buttonWasPressed = (block) =>
     steamiReading("Buttons", `was_pressed('${block.getFieldValue("BUTTON")}')`);
 
-Blockly.Python.io_steami_waitForButton = () => steamiReading("Buttons", "wait_for_press()");
+// Empty timeout: wait_for_press() waits without end (steamicc/interfaces#164).
+Blockly.Python.io_steami_waitForButton = (block) =>
+    steamiReading("Buttons", `wait_for_press(${steamiValue(block, "TIMEOUT", "")})`);
 
 Blockly.Python.io_steami_tone = function (block) {
     steamiImport("tone");
