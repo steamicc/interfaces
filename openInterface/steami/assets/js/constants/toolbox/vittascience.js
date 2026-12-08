@@ -413,6 +413,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'display_steami_addOledText',
                         'display_steami_textPixels',
+                        'display_steami_textAt',
                         'display_steami_setOledPixel',
                         'display_steami_drawOledLine',
                         'display_steami_setOledBackground',
@@ -437,6 +438,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'display_steami_toPixels',
                         'display_steami_triangle',
                         'display_steami_arc',
+                        'display_steami_screenColor',
+                        'display_steami_screenColorRgb',
                         'display_steami_ledOn',
                         'display_steami_ledOff',
                         'display_steami_ledToggle',

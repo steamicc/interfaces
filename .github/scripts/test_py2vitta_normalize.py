@@ -916,7 +916,7 @@ class ScreenCallTests(unittest.TestCase):
     def test_gauge_and_graph_bounds_are_positional(self):
         self.assertEqual(self.screen("s.gauge(h, min_val=0, max_val=100)"), "steami_screen.gauge(h, 0, 100)")
         self.assertEqual(self.screen("s.gauge(h)"), "steami_screen.gauge(h, 0, 100)")
-        self.assertEqual(self.screen("s.gauge(h, max_val=50, color=1)"), "steami_screen.gauge(h, 0, 50)")
+        self.assertEqual(self.screen("s.gauge(h, max_val=50, color=1)"), "steami_screen.gauge(h, 0, 50, color=1)")
         self.assertEqual(self.screen("s.graph([h], min_val=950, max_val=1050)"), "steami_screen.graph([h], 950, 1050)")
         self.assertEqual(self.screen("s.graph([h], 5)"), "steami_screen.graph([h], 5, 100)")
 
@@ -985,6 +985,93 @@ class ScreenCallTests(unittest.TestCase):
         self.assertEqual(self.screen("s.menu(['a', 'b'], h)"), "steami_screen.menu(['a', 'b'], selected=h)")
         self.assertEqual(self.screen("s.menu(['a', 'b'], selected=h)"), "steami_screen.menu(['a', 'b'], selected=h)")
         self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
+
+
+class ScreenColorTests(unittest.TestCase):
+    """The colour input and the « plein » box of the drawing blocks: color= and fill=
+    written as the blocks write them, by keyword, colour first (steamicc/interfaces#151)."""
+
+    HEAD = "from steami import Screen\nfrom steami_screen import RED, WHITE\ns = Screen()\nh = 3\n"
+
+    def screen(self, line: str) -> str:
+        normalizer = SteamiNormalizer()
+        out = normalizer.normalize(self.HEAD + line + "\n").splitlines()[-1]
+        self.assertEqual(normalizer.dropped, [], line)
+        return out
+
+    def test_shape_colour_and_fill_are_keywords(self):
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, RED, fill=True)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, RED, True)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, fill=True, color=RED)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.circle(1, 2, 3, RED)"), "steami_screen.circle(1, 2, 3, color=RED)")
+        self.assertEqual(self.screen("s.circle(1, 2, 3, fill=True)"), "steami_screen.circle(1, 2, 3, fill=True)")
+        self.assertEqual(self.screen("s.line(1, 2, 3, 4, RED)"), "steami_screen.line(1, 2, 3, 4, color=RED)")
+
+    def test_fill_false_is_the_default_of_rect_and_circle(self):
+        # The box unticked writes nothing: fill=False is the library default.
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, fill=False)"), "steami_screen.rect(1, 2, 3, 4)")
+        self.assertEqual(self.screen("s.circle(1, 2, 3, WHITE, False)"), "steami_screen.circle(1, 2, 3, color=WHITE)")
+
+    def test_triangle_always_writes_fill(self):
+        # The triangle block writes fill= whatever its choice (vide or plein).
+        self.assertEqual(self.screen("s.triangle(1, 2, 3, 4, 5, 6)"),
+                         "steami_screen.triangle(1, 2, 3, 4, 5, 6, fill=False)")
+        self.assertEqual(self.screen("s.triangle(1, 2, 3, 4, 5, 6, RED, True)"),
+                         "steami_screen.triangle(1, 2, 3, 4, 5, 6, color=RED, fill=True)")
+        self.assertEqual(self.screen("s.triangle(1, 2, 3, 4, 5, 6, fill=h > 2, color=RED)"),
+                         "steami_screen.triangle(1, 2, 3, 4, 5, 6, color=RED, fill=h > 2)")
+
+    def test_rgb_colour_stays_a_tuple(self):
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, (255, 165, 0), fill=True)"),
+                         "steami_screen.rect(1, 2, 3, 4, color=(255, 165, 0), fill=True)")
+        out = normalize(self.HEAD + "ORANGE = (255, 165, 0)\ns.circle(1, 2, 3, ORANGE)\n")
+        self.assertIn("ORANGE = (255, 165, 0)", out)
+
+    def test_text_position_and_colour_are_keywords(self):
+        self.assertEqual(self.screen("s.text('a')"), "steami_screen.text('a', at='CENTER')")
+        self.assertEqual(self.screen("s.text('a', 'N')"), "steami_screen.text('a', at='N')")
+        self.assertEqual(self.screen("s.text('a', 'N', WHITE)"), "steami_screen.text('a', at='N', color=WHITE)")
+        self.assertEqual(self.screen("s.text('a', color=RED)"), "steami_screen.text('a', at='CENTER', color=RED)")
+        self.assertEqual(self.screen("s.text('a', (1, 2), RED)"), "steami_screen.text('a', at=(1, 2), color=RED)")
+        # A scale has no block: the call is left as written.
+        self.assertEqual(self.screen("s.text('a', 'N', RED, 2)"), "steami_screen.text('a', 'N', RED, 2)")
+
+    def test_value_and_gauge_colour_is_a_keyword(self):
+        self.assertEqual(self.screen("s.value('ON', color=RED)"), "steami_screen.value('ON', unit='', color=RED)")
+        self.assertEqual(self.screen("s.value(h, 'C', color=RED)"), "steami_screen.value(h, unit='C', color=RED)")
+        self.assertEqual(self.screen("s.gauge(h, 0, 10, RED)"), "steami_screen.gauge(h, 0, 10, color=RED)")
+        self.assertEqual(self.screen("s.gauge(h, color=RED)"), "steami_screen.gauge(h, 0, 100, color=RED)")
+
+    def test_keywords_with_side_effects_keep_their_order(self):
+        # Reordering would change which call runs first.
+        self.assertEqual(self.screen("s.rect(1, 2, 3, 4, fill=f(), color=g())"),
+                         "steami_screen.rect(1, 2, 3, 4, fill=f(), color=g())")
+        self.assertEqual(self.screen("s.gauge(h, color=g(), max_val=f())"),
+                         "steami_screen.gauge(h, color=g(), max_val=f())")
+        self.assertEqual(self.screen("s.value(h, color=g(), unit=f())"), "steami_screen.value(h, color=g(), unit=f())")
+
+    def test_calls_without_colour_are_unchanged(self):
+        for line, out in (
+            ("s.rect(1, 2, 3, 4)", "steami_screen.rect(1, 2, 3, 4)"),
+            ("s.circle(1, 2, 3)", "steami_screen.circle(1, 2, 3)"),
+            ("s.line(1, 2, 3, 4)", "steami_screen.line(1, 2, 3, 4)"),
+            ("s.value(h, 'C')", "steami_screen.value(h, unit='C')"),
+            ("s.gauge(h, 0, 10)", "steami_screen.gauge(h, 0, 10)"),
+            ("s.text('a', at=(s.u(1), s.u(2)))", "steami_screen.text('a', at=(steami_screen.u(1), steami_screen.u(2)))"),
+        ):
+            self.assertEqual(self.screen(line), out)
+
+    def test_named_colour_draws_the_same(self):
+        # Keyword or position: the library receives the same colour and fill.
+        src = ("calls = []\ndef rect(x, y, w, h, color=(255, 255, 255), fill=False):\n"
+               "    calls.append((x, y, w, h, color, fill))\nRED = (255, 85, 85)\n")
+        for call in ("rect(1, 2, 3, 4, RED, True)", "rect(1, 2, 3, 4, fill=False)", "rect(1, 2, 3, 4, RED)"):
+            out = SteamiNormalizer().normalize(self.HEAD + "s." + call + "\n").splitlines()[-1]
+            out = out.replace("steami_screen.", "")
+            self.assertEqual(run(src + out + "\nprint(calls)\n"), run(src + call + "\nprint(calls)\n"), call)
 
 
 class MachinePinTests(unittest.TestCase):
@@ -1064,20 +1151,20 @@ class StatementAfterLoopTests(unittest.TestCase):
 
 
 class DroppedArgumentTests(unittest.TestCase):
-    """No block writes a screen colour: py2vitta says so instead of drawing in white
-    without a word (steamicc/interfaces#134)."""
+    """A screen colour that no block writes: py2vitta says so instead of drawing in
+    white without a word (steamicc/interfaces#134)."""
 
-    def test_color_of_a_screen_call_is_reported(self):
+    def test_color_of_a_screen_call_without_colour_input_is_reported(self):
         normalizer = SteamiNormalizer()
         normalizer.normalize(
             "from steami import Screen\nfrom steami_screen import BLUE\ns = Screen()\n"
-            "s.value('ON', color=BLUE)\ns.gauge(3, max_val=10, color=BLUE)\ns.title('a')\n"
+            "s.title('a', color=BLUE)\ns.bar(3, 10, color=BLUE)\ns.value('ON', color=BLUE)\n"
         )
         self.assertEqual(
             normalizer.dropped,
             [
-                "dropped_argument: color=BLUE of steami_screen.value() has no block",
-                "dropped_argument: color=BLUE of steami_screen.gauge() has no block",
+                "dropped_argument: color=BLUE of steami_screen.title() has no block",
+                "dropped_argument: color=BLUE of steami_screen.bar() has no block",
             ],
         )
 

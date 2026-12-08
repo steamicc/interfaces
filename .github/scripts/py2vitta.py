@@ -1160,23 +1160,97 @@ SCREEN_POSITIONAL_PARAMETERS = {
 }
 
 
+# Parameters of the drawing methods whose blocks have a colour input (and a
+# « plein » box or choice), in the order of the steami_screen signature. The first
+# `coordinates` of them stay positional; the others are written by keyword, in
+# this order, as the blocks write them (steamicc/interfaces#151).
+SCREEN_COLOUR_SIGNATURES = {
+    "rect": (("x", "y", "w", "h"), ("color", "fill")),
+    "circle": (("x", "y", "r"), ("color", "fill")),
+    "triangle": (("x0", "y0", "x1", "y1", "x2", "y2"), ("color", "fill")),
+    "line": (("x1", "y1", "x2", "y2"), ("color",)),
+    "text": (("text",), ("at", "color")),
+}
+
+# The drawing methods whose blocks write a colour: color= stays.
+SCREEN_COLOUR_METHODS = set(SCREEN_COLOUR_SIGNATURES) | {"value", "gauge"}
+
+
+def _keywords_in_order(
+    node: ast.Call, written: list[tuple[str, ast.expr]], keywords: list[tuple[str, ast.expr]]
+) -> list[ast.keyword] | None:
+    """`keywords` as ast keywords, or None when their order differs from the order
+    the call evaluated them in (`written`) and one of them has side effects."""
+    order = [name for name, _ in written]
+    if [name for name, _ in keywords if name in order] != [name for name in order if name in dict(keywords)]:
+        if any(_has_side_effects(value) for _, value in written):
+            return None
+    return [ast.keyword(arg=name, value=value) for name, value in keywords]
+
+
+def _screen_colour_call_like_blocks(node: ast.Call) -> ast.Call:
+    """A drawing with a colour input written as its block writes it: coordinates by
+    position, then at=, color= and fill= by keyword. fill=False is the default of
+    rect and circle (the box unticked writes nothing); the triangle always writes
+    its fill. text() always writes its position, CENTER by default. A call with an
+    argument the block cannot write (a scale, an argument by name in place of a
+    coordinate) is left as it is."""
+    method = node.func.attr
+    coordinates, options = SCREEN_COLOUR_SIGNATURES[method]
+    if len(node.args) < len(coordinates) or len(node.args) > len(coordinates) + len(options):
+        return node
+    written = list(zip(options, node.args[len(coordinates):])) + [(k.arg, k.value) for k in node.keywords]
+    names = [name for name, _ in written]
+    if len(set(names)) != len(names) or not set(names) <= set(options):
+        return node
+    values = dict(written)
+    if method == "text":
+        values.setdefault("at", ast.Constant(value="CENTER"))
+    if "fill" in options:
+        fill = values.get("fill")
+        if method == "triangle" and fill is None:
+            values["fill"] = ast.Constant(value=False)
+        elif method != "triangle" and isinstance(fill, ast.Constant) and fill.value is False:
+            del values["fill"]
+    keywords = _keywords_in_order(node, written, [(name, values[name]) for name in options if name in values])
+    if keywords is None:
+        return node
+    node.args = node.args[: len(coordinates)]
+    node.keywords = keywords
+    return node
+
+
 def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
-    """A screen call (without its color) written as its block writes it: gauge, graph
-    and bar with every bound by position, a dynamic subtitle split into lines, the
-    menu selection as a keyword. A call the block cannot write is left as it is."""
+    """A screen call written as its block writes it: gauge, graph and bar with every
+    bound by position, a dynamic subtitle split into lines, the menu selection as a
+    keyword, the colour of a drawing by keyword. A call the block cannot write is
+    left as it is."""
     method = node.func.attr
     if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
         return node
+    if method in SCREEN_COLOUR_SIGNATURES:
+        return _screen_colour_call_like_blocks(node)
     keywords = {k.arg: k.value for k in node.keywords}
     if method in SCREEN_POSITIONAL_PARAMETERS:
         params = SCREEN_POSITIONAL_PARAMETERS[method]
         names = [name for name, _ in params]
-        if len(node.args) > len(params) or set(keywords) - set(names[len(node.args):]) or not (node.args or names[0] in keywords):
+        # The gauge's colour (4th by position) is written by keyword after the bounds.
+        color = None
+        if method == "gauge":
+            if len(node.args) == len(params) + 1 and "color" not in keywords:
+                color = node.args[-1]
+            elif "color" in keywords and len(node.args) <= len(params):
+                color = keywords.pop("color")
+            # A colour named before a bound would be evaluated after it.
+            if node.keywords and node.keywords[-1].arg != "color" and "color" in {k.arg for k in node.keywords} \
+                    and any(_has_side_effects(k.value) for k in node.keywords):
+                return node
+        args = list(node.args[: len(params)]) if color is not None else list(node.args)
+        if len(args) > len(params) or set(keywords) - set(names[len(args):]) or not (args or names[0] in keywords):
             return node
-        args = list(node.args)
         for name, default in params[len(args):]:
             args.append(keywords[name] if name in keywords else ast.Constant(value=default))
-        node.args, node.keywords = args, []
+        node.args, node.keywords = args, [ast.keyword(arg="color", value=color)] if color is not None else []
     elif (
         method == "subtitle"
         and len(node.args) > 1
@@ -1212,12 +1286,22 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
                 keywords=[],
             )
             node.args = [ast.Starred(value=split, ctx=ast.Load())]
-    elif method == "value" and node.args and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"unit"}:
+    elif (
+        method == "value"
+        and 1 <= len(node.args) <= 2
+        and set(keywords) <= {"unit", "color"}
+        and not (len(node.args) == 2 and "unit" in keywords)
+    ):
         # The value block always writes its unit, '' for none: the screen draws
-        # no unit for '' as for None, the default.
-        unit = node.args[1] if len(node.args) == 2 else keywords.get("unit", ast.Constant(value=""))
+        # no unit for '' as for None, the default. Its colour comes after.
+        written = [("unit", node.args[1])] if len(node.args) == 2 else []
+        written += [(k.arg, k.value) for k in node.keywords]
+        values = {"unit": ast.Constant(value=""), **dict(written)}
+        kept = _keywords_in_order(node, written, [(n, values[n]) for n in ("unit", "color") if n in values])
+        if kept is None:
+            return node
         node.args = node.args[:1]
-        node.keywords = [ast.keyword(arg="unit", value=unit)]
+        node.keywords = kept
     elif method == "menu" and len(node.args) + len(keywords) <= 2 and set(keywords) <= {"items", "selected"}:
         if len(node.args) == 2:
             keywords["selected"] = node.args.pop()
@@ -2401,9 +2485,9 @@ class SteamiNormalizer(ast.NodeTransformer):
             if method in SCREEN_DRAW_METHODS:
                 new_kw = []
                 for kw in node.keywords:
-                    if kw.arg == "color":
-                        # No block writes a colour: the drawing would be white
-                        # without a word. Reported as an untranslated part.
+                    if kw.arg == "color" and method not in SCREEN_COLOUR_METHODS:
+                        # No block of this method writes a colour: the drawing would
+                        # be white without a word. Reported as an untranslated part.
                         self.dropped.append(
                             f"dropped_argument: color={ast.unparse(kw.value)} of {node.func.value.id}.{method}() has no block"
                         )
