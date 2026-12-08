@@ -257,18 +257,20 @@ Blockly.Python.display_steami_subtitle = function (block) {
     // literal with escaped newlines instead.
     const target = block.getInputTargetBlock("TEXT");
     if (target && target.type === "text") {
-        const literal = "'" + target.getFieldValue("TEXT")
+        const raw = target.getFieldValue("TEXT")
             .replace(/\\/g, "\\\\")
-            .replace(/'/g, "\\'")
             .replace(/\r/g, "\\r")
-            .replace(/\n/g, "\\n") + "'";
+            .replace(/\n/g, "\\n");
+        // Same quoting as Python's repr(), like the normalizer's ast.unparse.
+        const literal = !raw.includes("'") ? `'${raw}'`
+            : !raw.includes('"') ? `"${raw}"` : `'${raw.replace(/'/g, "\\'")}'`;
         // The split is only needed when the literal holds several lines.
         return target.getFieldValue("TEXT").includes("\n")
-            ? `${screen}.subtitle(*str(${literal}).split("\\n"))` + NEWLINE
+            ? `${screen}.subtitle(*str(${literal}).split('\\n'))` + NEWLINE
             : `${screen}.subtitle(${literal})` + NEWLINE;
     }
     const text = steamiValue(block, "TEXT", "''");
-    return `${screen}.subtitle(*str(${text}).split("\\n"))` + NEWLINE;
+    return `${screen}.subtitle(*str(${text}).split('\\n'))` + NEWLINE;
 };
 
 Blockly.Python.display_steami_graph = function (block) {
@@ -303,12 +305,12 @@ Blockly.Python.display_steami_face = function (block) {
     const screen = steamiInstance("Screen");
     const expression = block.getFieldValue("EXPRESSION");
     const compact = block.getFieldValue("SIZE");
-    return `${screen}.face("${expression}", compact=${compact})` + NEWLINE;
+    return `${screen}.face('${expression}', compact=${compact})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_faceCustom = function (block) {
     const screen = steamiInstance("Screen");
-    const expression = steamiValue(block, "EXPRESSION", '"happy"');
+    const expression = steamiValue(block, "EXPRESSION", "'happy'");
     const compact = steamiValue(block, "COMPACT", "False");
     return `${screen}.face(${expression}, compact=${compact})` + NEWLINE;
 };

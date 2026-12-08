@@ -939,7 +939,7 @@ s = Screen()
 s.subtitle("ligne1", "ligne2")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
+    regenMustInclude: ["str('ligne1\\nligne2').split('\\n')"],
   },
   {
     // Inside a loop Blockly indents every generated line: a triple-quoted
@@ -953,7 +953,7 @@ while True:
     s.subtitle("ligne1", "ligne2")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ['str(\'ligne1\\nligne2\').split("\\n")'],
+    regenMustInclude: ["str('ligne1\\nligne2').split('\\n')"],
   },
   {
     name: 'screen-geometry-centered-text-explicit-calls',
@@ -1194,7 +1194,39 @@ s = Screen()
 s.subtitle("L'eau", "ok")
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ["str('L\\'eau\\nok').split"],
+    regenMustInclude: ["str(\"L'eau\\nok\").split"],
+  },
+  {
+    // Generated literals are written like ast.unparse (Python repr): single quotes.
+    name: 'python-style-quotes-buttons-face-subtitle',
+    code: `from steami import Screen, Buttons
+s = Screen()
+b = Buttons()
+s.face("happy", compact=False)
+if b.is_pressed("A"):
+    s.title("x")
+if b.was_pressed("B"):
+    s.title("y")
+s.value(b.get_presses("UP"))
+s.subtitle(*str(1).split("\\n"))
+print("fin" + "\\n")
+`,
+    expectTypes: ['display_steami_face', 'io_steami_buttonPressed', 'io_steami_buttonWasPressed',
+      'display_steami_subtitle', 'io_steami_buttonPressCount'],
+    regenMustInclude: ["get_presses('UP')", "steami_screen.face('happy', compact=False)", "steami_buttons.is_pressed('A')",
+      "steami_buttons.was_pressed('B')", ".split('\\n'))", " + '\\n')"],
+    regenMustExclude: ['"'],
+  },
+  {
+    // Text with an apostrophe: written as repr() does, in double quotes.
+    name: 'python-style-quotes-text-with-apostrophe',
+    code: `from steami import Screen
+s = Screen()
+s.title("l'écran")
+s.subtitle("l'écran")
+`,
+    expectTypes: ['display_steami_title', 'display_steami_subtitle'],
+    regenMustInclude: ['steami_screen.title("l\'écran")', 'steami_screen.subtitle("l\'écran")'],
   },
   {
     // A name imported from time and still used by raw code must keep its import.
@@ -1837,13 +1869,13 @@ try {
       name: 'clear shows when the only show is under a button state',
       xml: seq(clear, stmt('io_steami_onSwitchButtonState', '<field name="SWITCH">A_BUTTON</field>' +
         `<field name="STATE">PRESSED</field><statement name="DO">${seq(title('A'), show)}</statement>`)),
-      include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_buttons.is_pressed("A"):'],
+      include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_buttons.is_pressed(\'A\'):'],
     },
     {
       name: 'clear leaves the show to a show after a button state',
       xml: seq(clear, stmt('io_steami_onSwitchButtonState', '<field name="SWITCH">A_BUTTON</field>' +
         `<field name="STATE">PRESSED</field><statement name="DO">${title('A')(null)}</statement>`), show),
-      include: ['steami_screen.clear()\nif steami_buttons.is_pressed("A"):'],
+      include: ['steami_screen.clear()\nif steami_buttons.is_pressed(\'A\'):'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
