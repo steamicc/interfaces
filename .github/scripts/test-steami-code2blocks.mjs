@@ -1626,6 +1626,19 @@ else:
     expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
     regenMustInclude: ['steami_screen.clear()\nsteami_screen.show()\nif page == 0:'],
   },
+  {
+    // steamicc/interfaces#130: ast.unparse writes `a and (not b)`; the negation in
+    // parentheses is an operand of the and/or block, not an empty input (True).
+    name: 'parenthesized-not-in-a-boolean-operation',
+    code: `fort = False
+maintenant = True
+if maintenant and (not fort):
+    print('a')
+x = fort or (not maintenant)
+`,
+    expectTypes: ['logic_operation', 'logic_negate'],
+    regenMustInclude: ['if maintenant and (not fort):', 'x = fort or (not maintenant)'],
+  },
 ];
 
 const tab = await openTab();

@@ -2118,9 +2118,9 @@ utils.binaryExpressionInterceptors.push((node, p2b) => {
 	return null;
 });
 
-// Parenthesized comparisons and boolean operations are operands of the
-// arithmetic and logic blocks.
-utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator');
+// Parenthesized comparisons, boolean operations and negations are operands of
+// the arithmetic and logic blocks (ast.unparse writes `a and (not b)`).
+utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_operator');
 
 // `try: ... finally:` (e.g. turning the LED off) uses the finally option of the try block.
 utils.translateFinallyClause = true;
