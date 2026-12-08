@@ -825,6 +825,44 @@ class ScreenCallTests(unittest.TestCase):
         self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
 
 
+class DroppedArgumentTests(unittest.TestCase):
+    """No block writes a screen colour: py2vitta says so instead of drawing in white
+    without a word (steamicc/interfaces#134)."""
+
+    def test_color_of_a_screen_call_is_reported(self):
+        normalizer = SteamiNormalizer()
+        normalizer.normalize(
+            "from steami import Screen\nfrom steami_screen import BLUE\ns = Screen()\n"
+            "s.value('ON', color=BLUE)\ns.gauge(3, max_val=10, color=BLUE)\ns.title('a')\n"
+        )
+        self.assertEqual(
+            normalizer.dropped,
+            [
+                "dropped_argument: color=BLUE of steami_screen.value() has no block",
+                "dropped_argument: color=BLUE of steami_screen.gauge() has no block",
+            ],
+        )
+
+    def test_call_without_color_reports_nothing(self):
+        normalizer = SteamiNormalizer()
+        normalizer.normalize("from steami import Screen\ns = Screen()\ns.value(3, unit='C')\n")
+        self.assertEqual(normalizer.dropped, [])
+
+    def test_dropped_argument_fails_strict(self):
+        result = {
+            "input": "a.py", "output": "o.py", "blockCount": 1,
+            "generic": ["dropped_argument: color=BLUE of steami_screen.value() has no block"],
+            "regenError": None, "verify": {"synced": True}, "normalizedCode": "a", "regenCode": "a",
+            "xml": "", "equal": True,
+        }
+        out = io.StringIO()
+        with mock.patch.object(py2vitta, "convert_files", return_value=[result]), \
+                mock.patch.object(sys, "argv", ["py2vitta", "a.py", "--strict"]), contextlib.redirect_stdout(out):
+            self.assertEqual(py2vitta.main(), 1)
+        self.assertIn("[WARN] a.py", out.getvalue())
+        self.assertIn("! dropped_argument: color=BLUE", out.getvalue())
+
+
 class RunnerRetryTests(unittest.TestCase):
     """A Node runner that fails before any result (Chrome not ready) is run once more:
     the CI of the samples once lost a whole batch to it (steamicc/interfaces#130)."""

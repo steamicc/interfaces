@@ -1164,6 +1164,9 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.description = ""
         self._module_names: set[str] = set()
         self._all_names: set[str] = set()
+        # Arguments removed with no block to write them (`color=`): reported with
+        # the generic blocks, so that --strict fails.
+        self.dropped: list[str] = []
         # id() of the begin() statements put in place of a stripped guard.
         self._guard_begins: set[int] = set()
 
@@ -2072,6 +2075,11 @@ class SteamiNormalizer(ast.NodeTransformer):
                 new_kw = []
                 for kw in node.keywords:
                     if kw.arg == "color":
+                        # No block writes a colour: the drawing would be white
+                        # without a word. Reported as an untranslated part.
+                        self.dropped.append(
+                            f"dropped_argument: color={ast.unparse(kw.value)} of {node.func.value.id}.{method}() has no block"
+                        )
                         continue
                     if method == "text" and kw.arg == "at" and isinstance(kw.value, ast.Tuple):
                         kw.value = ast.Tuple(
@@ -2758,6 +2766,7 @@ def convert_files(
                 "mode": mode,
                 "toolbox": toolbox,
                 "normalizedCode": normalized,
+                "dropped": normalizer.dropped,
             }
         )
 
@@ -2836,7 +2845,7 @@ def convert_files(
                     "input": job["inputPath"],
                     "output": job["outputPath"],
                     "blockCount": conv["blockCount"],
-                    "generic": conv["generic"],
+                    "generic": conv["generic"] + job["dropped"],
                     "regenError": conv["regenError"],
                     "normalizedCode": job["normalizedCode"],
                     "regenCode": conv["regenCode"],
