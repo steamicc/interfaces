@@ -1177,9 +1177,16 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
         for name, default in params[len(args):]:
             args.append(keywords[name] if name in keywords else ast.Constant(value=default))
         node.args, node.keywords = args, []
-    elif method == "subtitle" and len(node.args) > 1 and not node.keywords:
+    elif (
+        method == "subtitle"
+        and len(node.args) > 1
+        and not node.keywords
+        and not any(_is_str_const(a) and "\n" in a.value for a in node.args)
+    ):
         # Several lines: the block draws one text split into lines. The lines are
         # joined with line breaks (adjacent texts merged, as the text block holds them).
+        # A text that holds a line break is one line of the call but would become
+        # two: such a call stays as it is.
         parts: list[ast.expr] = []
         for line in node.args:
             parts += [ast.Constant(value="\n"), _ensure_str_operand(line)] if parts else [_ensure_str_operand(line)]

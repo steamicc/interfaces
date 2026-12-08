@@ -897,6 +897,11 @@ class ScreenCallTests(unittest.TestCase):
             "steami_screen.subtitle(*str(str(h) + '\\nb\\n' + str(h)).split('\\n'))",
         )
 
+    def test_subtitle_with_a_line_break_in_a_text_is_left_as_written(self):
+        # Each argument is one line: 'a\\nb' is drawn on one line, not split.
+        self.assertEqual(self.screen("s.subtitle('a\\nb', 'c')"), "steami_screen.subtitle('a\\nb', 'c')")
+        self.assertEqual(self.screen("s.subtitle(h, 'a\\nb')"), "steami_screen.subtitle(h, 'a\\nb')")
+
     def test_subtitle_of_several_lines_draws_the_same_lines(self):
         # The screen draws each line as a text.
         src = "lines = []\nh = 3\ndef subtitle(*a):\n    lines.extend(str(x) for x in a)\n"
