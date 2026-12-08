@@ -2063,6 +2063,25 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	return null;
 });
 
+// The shared translation of a builtin method names its receiver by its code:
+// on a list item, `NOMS[choix].lower()` read a variable called `NOMS[choix]`,
+// written `NOMS_5Bchoix_5D`. The text methods take the item itself as their
+// text; the other builtin methods (append, pop...) stay as code.
+const TEXT_METHODS_ON_ANY_VALUE = new Set(['find', 'rfind', 'count', 'replace', 'split', 'upper', 'lower', 'title', 'strip', 'lstrip', 'rstrip']);
+const LIST_ITEM_RAW_METHODS = new Set(['append', 'copy', 'extend', 'index', 'insert', 'pop', 'remove', 'reverse', 'sort', 'join']);
+
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node.children[0];
+	const receiver = callee?.type === 'attribute' ? callee.children?.[0] : null;
+	if (receiver?.type !== 'subscript') return null;
+	const method = callee.children[2]?.text;
+	if (TEXT_METHODS_ON_ANY_VALUE.has(method)) {
+		const args = utils.getArgumentList(node.children.find((child) => child.type === 'argument_list')?.children || [], true);
+		return utils.prototypeBlocks['list_built_in'](method, receiver, args, parent) || p2b.untranslatableExpression(node);
+	}
+	return LIST_ITEM_RAW_METHODS.has(method) ? p2b.untranslatableExpression(node) : null;
+});
+
 // The shared translation of `.format()` (ast_list.js) only round-trips the text
 // join block, `('{}' * N).format(a, b, ...)` with string and name arguments: any
 // other call loses its format string (`"{:.1f}".format(v)` became `str(v)`) or its

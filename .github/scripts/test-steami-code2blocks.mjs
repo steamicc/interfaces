@@ -1639,6 +1639,29 @@ x = fort or (not maintenant)
     expectTypes: ['logic_operation', 'logic_negate'],
     regenMustInclude: ['if maintenant and (not fort):', 'x = fort or (not maintenant)'],
   },
+  {
+    // steamicc/interfaces#130: a text method on a list item works on that item,
+    // not on a variable named after the code (`NOMS_5Bchoix_5D.lower()`).
+    name: 'text-method-on-a-list-item',
+    code: `NOMS = ['HAPPY', 'SAD']
+choix = 0
+print(NOMS[choix].lower())
+`,
+    expectTypes: ['text_changeCase', 'lists_getIndex'],
+    regenMustMatch: ['print\\(NOMS\\[(?:int\\()?choix\\)?\\]\\.lower\\(\\)\\)'],
+    regenMustExclude: ['_5B'],
+  },
+  {
+    // A list method on a list item has no block for that item: it stays code.
+    name: 'list-method-on-a-list-item-stays-code',
+    code: `L = [[1], [2]]
+L[0].append(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['L[0].append(3)'],
+    regenMustExclude: ['_5B'],
+  },
 ];
 
 const tab = await openTab();
