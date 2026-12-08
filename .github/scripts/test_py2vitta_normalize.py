@@ -440,6 +440,52 @@ class EqualityTests(unittest.TestCase):
         self.assertNotIn("p?", out)
 
 
+class CanonicalNamesTests(unittest.TestCase):
+    def test_single_instance_renamed(self):
+        out = normalize("from steami import Screen\necran = Screen()\necran.begin()\necran.title('a')\necran.show()\n")
+        self.assertIn("steami_screen = Screen()", out)
+        self.assertIn("steami_screen.title('a')", out)
+        self.assertNotIn("ecran", out)
+
+    def test_two_screens_not_renamed(self):
+        out = normalize("from steami import Screen\na = Screen()\nb = Screen()\na.clear()\nb.clear()\n")
+        self.assertIn("a = Screen()", out)
+        self.assertIn("b = Screen()", out)
+        self.assertNotIn("steami_screen", out)
+
+    def test_taken_target_not_renamed(self):
+        out = normalize("from steami import Screen\nsteami_screen = 1\necran = Screen()\necran.clear()\n")
+        self.assertIn("ecran = Screen()", out)
+
+    def test_attribute_and_string_untouched(self):
+        out = normalize("from steami import Screen\necran = Screen()\nx = 'ecran'\nprint(x, other.ecran)\n")
+        self.assertIn("steami_screen = Screen()", out)
+        self.assertIn("'ecran'", out)
+        self.assertIn("other.ecran", out)
+
+    def test_non_steami_object_untouched(self):
+        out = normalize("from machine import Pin\nled = Pin(2)\nled.on()\n")
+        self.assertIn("led = Pin(2)", out)
+
+    def test_grouped_import_split(self):
+        out = normalize("from steami import Screen, Buttons\nfrom steami import Led\n")
+        self.assertEqual(
+            out.splitlines()[:3],
+            ["from steami import Screen", "from steami import Buttons", "from steami import Led"],
+        )
+
+    def test_import_in_middle_hoisted(self):
+        out = normalize("x = 1\nfrom steami import Screen\nimport utime\nprint(x)\nimport utime\n")
+        self.assertEqual(out.splitlines()[:3], ["from steami import Screen", "import utime", "x = 1"])
+        self.assertEqual(out.count("import utime"), 1)
+
+
+class ImportOrderTests(unittest.TestCase):
+    def test_imports_follow_first_use(self):
+        out = normalize("import time\nfrom steami import Temperature\nt = Temperature()\nwhile True:\n    print(t.read())\n    time.sleep(1)\n")
+        self.assertEqual(out.splitlines()[:2], ["from steami import Temperature", "import utime"])
+
+
 class ReportTests(unittest.TestCase):
     def run_main(self, results, *args):
         report = Path(tempfile.mkdtemp()) / "r.json"

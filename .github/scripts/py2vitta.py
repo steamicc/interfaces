@@ -680,6 +680,105 @@ def _deduplicate_case_insensitive_vars(tree: ast.Module) -> None:
             node.names = [rename_map.get(n, n) for n in node.names]
 
 
+class _RenameName(ast.NodeTransformer):
+    """Rename every Name node `old` to `new` (attributes and strings untouched)."""
+
+    def __init__(self, old: str, new: str) -> None:
+        self.old = old
+        self.new = new
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id == self.old:
+            node.id = self.new
+        return node
+
+
+def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
+    """Rename the object of a STeaMi class to `steami_<class>` (as the blocks do).
+
+    Only when the program has exactly one instance of that class (a single
+    top-level `name = Class()`) and the target name is free; `taken` is updated.
+    """
+    ctor_count: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Name):
+                cls = f.id
+            elif (
+                isinstance(f, ast.Attribute)
+                and isinstance(f.value, ast.Name)
+                and f.value.id in ("steami", "steami_screen")
+            ):
+                cls = f.attr
+            else:
+                continue
+            if cls in STEAMI_CLASSES:
+                ctor_count[cls] = ctor_count.get(cls, 0) + 1
+    shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    for stmt in tree.body:
+        if not (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Call)
+        ):
+            continue
+        f = stmt.value.func
+        cls = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+        if cls not in STEAMI_CLASSES or ctor_count.get(cls) != 1:
+            continue
+        old = stmt.targets[0].id
+        new = "steami_" + cls.lower()
+        if old == new or new in taken or old in shadowing:
+            continue
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
+def _first_use_order(stmts: list[ast.stmt]) -> dict[str, int]:
+    """Rank of each Name's first appearance, walking the code in source order."""
+    order: dict[str, int] = {}
+
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, ast.Name) and node.id not in order:
+            order[node.id] = len(order)
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    for stmt in stmts:
+        walk(stmt)
+    return order
+
+
+def _hoist_imports(body: list[ast.stmt]) -> list[ast.stmt]:
+    """Move top-level imports to the top, without duplicates.
+
+    The blocks emit imports in the order their first use is generated, so the
+    imports are ordered by first use in the code (unused ones keep their order, last).
+    """
+    imports: list[ast.stmt] = []
+    seen: set[str] = set()
+    rest: list[ast.stmt] = []
+    for stmt in body:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            key = ast.dump(stmt)
+            if key not in seen:
+                seen.add(key)
+                imports.append(stmt)
+        else:
+            rest.append(stmt)
+    used = _first_use_order(rest)
+
+    def rank(stmt: ast.stmt) -> int:
+        alias = stmt.names[0]
+        name = alias.asname or alias.name.split(".")[0]
+        return used.get(name, len(used))
+
+    return sorted(imports, key=rank) + rest
+
+
 class _SubstituteNames(ast.NodeTransformer):
     def __init__(self, mapping: dict[str, ast.AST]) -> None:
         self.mapping = mapping
@@ -746,6 +845,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         _strip_string_statements(tree)
 
         _qualify_tick_imports(tree)
+        _canonicalize_steami_names(tree, self._all_names)
 
         # First pass: collect STeaMi instance variables and small constant tuple tables.
         for stmt in tree.body:
@@ -863,6 +963,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="math", asname=None)]))
         if self.uses_utime and not has_utime_import:
             cleaned_body.insert(0, ast.Import(names=[ast.alias(name="utime", asname=None)]))
+        cleaned_body = _hoist_imports(cleaned_body)
         helpers = [source for name, source in HELPER_SOURCES.items() if name in self.helpers]
         insert_at = 0
         while insert_at < len(cleaned_body) and isinstance(
