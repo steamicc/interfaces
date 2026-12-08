@@ -99,6 +99,8 @@ const AUTHORIZED_BLOCKS_IO = [
     "io_steami_padRead",
     "io_steami_padWrite",
     "io_steami_hasFunction",
+    "io_steami_handleBegin",
+    "io_steami_handleBeginStatus",
 ];
 
 const AUTHORIZED_BLOCKS_ACTUATORS = [

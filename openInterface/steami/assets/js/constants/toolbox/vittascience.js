@@ -467,6 +467,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_steami_buttonWasReleased',
                         'io_steami_buttonPressCount',
                         'io_steami_hasFunction',
+                        'io_steami_handleBegin',
+                        'io_steami_handleBeginStatus',
                         'io_steami_waitForButton',
                         'io_steami_tone',
                         'io_steami_noTone',

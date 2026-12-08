@@ -168,6 +168,48 @@ if n == 0:
     regenMustInclude: ['micro = Microphone()', 'micro.readinto(buf)', 'micro.error()'],
   },
   {
+    // steamicc/interfaces#134: a begin() whose sensor the blocks take over is the
+    // block « démarrer », not dropped: error() would otherwise say "not started".
+    name: 'sensor-begin-becomes-the-start-block',
+    code: `from steami import Microphone
+micro = Microphone()
+micro.begin()
+if micro.error() != '':
+    print('pas de micro')
+print(micro.read())
+`,
+    expectTypes: ['io_steami_handleBegin', 'io_steami_handleInfo', 'sensors_steami_microphoneLevel'],
+    regenMustMatch: ["steami_microphone = Microphone\\(\\)\\n+steami_microphone\\.begin\\(\\)\\nif steami_microphone\\.error\\(\\) != '':"],
+    regenMustExclude: ['micro.begin()'],
+  },
+  {
+    // The block « démarrer » as a condition: begin() answers True when the sensor answered.
+    name: 'sensor-begin-as-a-condition-and-a-value',
+    code: `from steami import Battery, Gesture
+batterie = Battery()
+gestes = Gesture()
+if not batterie.begin():
+    print(batterie.error())
+a_des_gestes = gestes.begin()
+print(a_des_gestes)
+`,
+    expectTypes: ['io_steami_handleBeginStatus', 'logic_negate', 'variables_set'],
+    regenMustInclude: ['if not steami_battery.begin():\n', 'a_des_gestes = steami_gesture.begin()\n'],
+  },
+  {
+    // The screen block begins its screen in its init: no « démarrer » block for it.
+    name: 'screen-begin-makes-no-start-block',
+    code: `from steami import Screen
+ecran = Screen()
+ecran.begin()
+ecran.title('a')
+ecran.show()
+`,
+    expectTypes: ['display_steami_title'],
+    forbiddenTypes: ['io_steami_handleBegin'],
+    regenMustMatch: ['^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*\\.begin\\(\\))'],
+  },
+  {
     name: 'board-begin-is-v1c-claim-chip-and-status',
     code: `from steami import Steami, Chip, Status
 Steami.begin()
@@ -1431,18 +1473,20 @@ ecran.show()
       'steami_screen\\.clear\\(\\)\\nsteami_screen\\.title'],
   },
   {
-    // steamicc/interfaces#99: begin() makes no block, so it does not create the
-    // instance of the blocks: with every other call raw, no alias (NameError).
-    name: 'sensor-with-only-raw-calls-keeps-its-instance',
+    // steamicc/interfaces#99, #134: the block « démarrer » uses the instance of the
+    // blocks, the raw call the program's variable, made its alias: one object
+    // begun once, no NameError.
+    name: 'sensor-with-only-raw-calls-aliases-the-instance-of-the-start-block',
     code: `from steami import Pressure
 p = Pressure()
 p.begin()
 print(p.altitude(1013.25))
 `,
-    expectTypes: [],
+    expectTypes: ['io_steami_handleBegin'],
     allowGeneric: true,
-    regenMustInclude: ['from steami import Pressure', 'p = Pressure()', 'p.begin()', 'p.altitude(1013.25)'],
-    regenMustExclude: ['steami_pressure'],
+    regenMustInclude: ['from steami import Pressure', 'steami_pressure = Pressure()', 'p = steami_pressure',
+      'steami_pressure.begin()', 'p.altitude(1013.25)'],
+    regenMustExclude: ['p = Pressure()', 'p.begin()'],
   },
   {
     name: 'screen-with-only-raw-calls-keeps-its-instance',
@@ -1459,16 +1503,15 @@ ecran.gauge(50, min_val=0, max_val=100, color=RED)
     regenMustExclude: ['= steami_screen', 'steami_screen = ', 'steami_screen.'],
   },
   {
-    // begin() alone is not translated: the program keeps its sensor.
-    name: 'begin-only-instance-is-kept',
+    // begin() alone is the block « démarrer »: the program keeps its sensor, started.
+    name: 'begin-only-instance-is-the-start-block',
     code: `from steami import Temperature
 t = Temperature()
 t.begin()
 `,
-    expectTypes: [],
-    allowGeneric: true,
-    regenMustInclude: ['from steami import Temperature', 't = Temperature()', 't.begin()'],
-    regenMustExclude: ['steami_temperature'],
+    expectTypes: ['io_steami_handleBegin'],
+    regenMustInclude: ['from steami import Temperature', 'steami_temperature = Temperature()', 'steami_temperature.begin()'],
+    regenMustExclude: ['t = Temperature()', 't.begin()'],
   },
   {
     // steamicc/interfaces#73: an import over several lines, every name translated.

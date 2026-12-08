@@ -277,6 +277,41 @@ def _is_diagnostic_print(stmt: ast.stmt, steami_vars: set[str]) -> bool:
     return False
 
 
+# Methods of a STeaMi function whose answer depends on begin() having run: before
+# it, error() says "not started", chip() is empty and is_available() is False.
+STEAMI_STATUS_METHODS = {"error", "chip", "is_available", "status"}
+
+
+def _status_read_names(tree: ast.AST) -> set[str]:
+    """The objects whose error(), chip(), is_available() or status() the program reads."""
+    return {
+        node.func.value.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.attr in STEAMI_STATUS_METHODS
+    }
+
+
+def _begin_call(name: str) -> ast.Expr:
+    return ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=name, ctx=ast.Load()), attr="begin", ctx=ast.Load()), args=[], keywords=[]))
+
+
+def _is_begin_statement(stmt: ast.stmt, names: set[str]) -> bool:
+    """`name.begin()` alone, for a name of `names`."""
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id in names
+        and stmt.value.func.attr == "begin"
+        and not stmt.value.args
+        and not stmt.value.keywords
+    )
+
+
 def _is_str_call(node: ast.AST) -> bool:
     return (
         isinstance(node, ast.Call)
@@ -1040,7 +1075,7 @@ def _is_definition_or_constant(stmt: ast.stmt) -> bool:
     )
 
 
-def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
+def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str]) -> list[ast.stmt]:
     """Move the top-level objects of the blocks right after the imports, as the blocks
     write them: the screen first (with its begin()), then in the order of first use."""
     start = 0
@@ -1077,7 +1112,9 @@ def _hoist_steami_objects(body: list[ast.stmt], screen_vars: set[str]) -> list[a
         ):
             screen_begin[stmt.value.func.value.id] = stmt
             continue
-        blocked = not _is_definition_or_constant(stmt)
+        # A sensor's begin() stays where it is, but creating an object touches no
+        # hardware: the objects after it still go up, as the blocks write them.
+        blocked = not (_is_definition_or_constant(stmt) or _is_begin_statement(stmt, steami_vars))
         rest.append(stmt)
     if not objects:
         return body
@@ -1127,6 +1164,8 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.description = ""
         self._module_names: set[str] = set()
         self._all_names: set[str] = set()
+        # id() of the begin() statements put in place of a stripped guard.
+        self._guard_begins: set[int] = set()
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
@@ -1191,12 +1230,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         # Transform statements and expressions recursively.
         tree = self.visit(tree)
         assert isinstance(tree, ast.Module)
-        # `sensor.begin()` alone at the top of the program: the blocks start the
-        # sensors themselves (only the screen block writes its begin()). It starts
-        # the sensor, it is not a diagnostic (--keep-diagnostics keeps the code that
-        # tests begin()). A begin() in a loop, a function or a branch restarts the
-        # sensor at that point: it stays.
-        tree.body = [stmt for stmt in tree.body if not self._is_sensor_begin(stmt)]
+        # `sensor.begin()` alone at the top of the program: the sensors start on
+        # their first use, so the blocks need no begin() (only the screen block
+        # writes its own). It stays when the program reads error(), chip(),
+        # is_available() or status() of the sensor: they depend on begin() having
+        # run, and the block « démarrer » writes it. It starts the sensor, it is
+        # not a diagnostic (--keep-diagnostics keeps the code that tests begin()).
+        # A begin() in a loop, a function or a branch restarts the sensor at that
+        # point: it stays. The begin() put in place of a stripped guard follows the
+        # same rule wherever it is.
+        status_read = _status_read_names(tree)
+        tree.body = [
+            stmt
+            for stmt in tree.body
+            if not (self._is_sensor_begin(stmt) and stmt.value.func.value.id not in status_read)
+        ]
+        self._drop_guard_begins(tree, status_read)
 
         # Drop module-level constant tables that were completely unrolled, plus unused
         # color variables (e.g. `GAUGE_COLOR = BLUE if Steami.is_v1c() else ...`) after `color=` removal.
@@ -1296,7 +1345,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars)
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars - self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
         _rename_reserved_discard(tree)
@@ -1306,17 +1355,22 @@ class SteamiNormalizer(ast.NodeTransformer):
         return ast.unparse(tree) + "\n"
 
     def _is_sensor_begin(self, stmt: ast.stmt) -> bool:
-        return (
-            isinstance(stmt, ast.Expr)
-            and isinstance(stmt.value, ast.Call)
-            and isinstance(stmt.value.func, ast.Attribute)
-            and isinstance(stmt.value.func.value, ast.Name)
-            and stmt.value.func.value.id in self.steami_vars
-            and stmt.value.func.value.id not in self.screen_vars
-            and stmt.value.func.attr == "begin"
-            and not stmt.value.args
-            and not stmt.value.keywords
-        )
+        return _is_begin_statement(stmt, self.steami_vars - self.screen_vars)
+
+    def _drop_guard_begins(self, tree: ast.AST, status_read: set[str]) -> None:
+        """Remove the begin() put in place of a stripped guard when the program
+        reads no status of its sensor: the first use starts it."""
+        for node in ast.walk(tree):
+            for field in ("body", "orelse", "finalbody"):
+                stmts = getattr(node, field, None)
+                if isinstance(stmts, list):
+                    stmts[:] = [
+                        stmt
+                        for stmt in stmts
+                        if not (id(stmt) in self._guard_begins and stmt.value.func.value.id not in status_read)
+                    ]
+                    if not stmts and field == "body" and not isinstance(node, ast.Module):
+                        stmts.append(ast.Pass())
 
     def _call_class_name(self, func: ast.AST) -> str | None:
         if isinstance(func, ast.Name):
@@ -1409,20 +1463,6 @@ class SteamiNormalizer(ast.NodeTransformer):
                 ast.Assign(targets=[t0], value=ast.Constant(value=64)),
                 ast.Assign(targets=[t1], value=ast.Constant(value=64)),
             ]
-        # `has_x = sensor.begin()` -> `has_x = True` (Blockly blocks auto-init STeaMi sensors)
-        if (
-            not self.keep_diagnostics
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Attribute)
-            and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id in self.steami_vars
-            and node.value.func.attr == "begin"
-            and not node.value.args
-            and not node.value.keywords
-        ):
-            return ast.Assign(targets=node.targets, value=ast.Constant(value=True))
         # `a, b = v1, v2` (tuple literal unpacking) -> separate assignments
         if (
             len(node.targets) == 1
@@ -1566,7 +1606,13 @@ class SteamiNormalizer(ast.NodeTransformer):
                 ok_branch = node.orelse if negated else node.body
                 fail_branch = node.body if negated else node.orelse
                 if _is_diagnostic_branch(fail_branch, self.steami_vars):
+                    # The guard started the sensor: its begin() stays in its place
+                    # while the program reads its status (_drop_guard_begins).
+                    test = node.test.operand if negated else node.test
                     kept: list[ast.stmt] = []
+                    if test.func.attr == "begin" and test.func.value.id not in self.screen_vars:
+                        kept.append(_begin_call(test.func.value.id))
+                        self._guard_begins.add(id(kept[0]))
                     for stmt in ok_branch:
                         if _is_diagnostic_print(stmt, self.steami_vars):
                             continue

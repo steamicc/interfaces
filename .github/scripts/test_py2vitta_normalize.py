@@ -741,6 +741,49 @@ class SteamiInitTests(unittest.TestCase):
         out = SteamiNormalizer(keep_diagnostics=True).normalize("from steami import Distance\nd = Distance()\nd.begin()\nprint(d.read())\n")
         self.assertNotIn("begin()", out)
 
+    def test_begin_statement_is_kept_when_the_program_reads_the_error(self):
+        # steamicc/interfaces#134: without begin(), error() says "not started".
+        src = (
+            "from steami import Microphone\nm = Microphone()\nm.begin()\n"
+            "if m.error() != '':\n    print('pas de micro')\nprint(m.read())\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_microphone = Microphone()\nsteami_microphone.begin()\nif steami_microphone.error() != '':", out)
+
+    def test_begin_statement_is_kept_for_chip_and_is_available(self):
+        for read in ("print(h.chip())", "print(h.is_available())", "print(h.status())"):
+            out = normalize(f"from steami import Humidity\nh = Humidity()\nh.begin()\n{read}\n")
+            self.assertIn("steami_humidity.begin()", out, read)
+
+    def test_begin_statement_does_not_block_the_objects_after_it(self):
+        src = (
+            "from steami import Microphone, Screen\nm = Microphone()\nm.begin()\n"
+            "s = Screen()\ns.begin()\ns.title(m.error())\n"
+        )
+        self.assertEqual(
+            normalize(src).splitlines()[2:6],
+            ["steami_screen = Screen()", "steami_screen.begin()", "steami_microphone = Microphone()", "steami_microphone.begin()"],
+        )
+
+    def test_stripped_begin_guard_keeps_the_start_when_the_error_is_read(self):
+        src = (
+            "from steami import Microphone\nm = Microphone()\n"
+            "if not m.begin():\n    print('pas de micro')\n"
+            "while True:\n    print(m.error())\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_microphone.begin()\nwhile True:", out)
+        self.assertNotIn("pas de micro", out)
+
+    def test_stripped_begin_guard_without_status_read_leaves_no_begin(self):
+        src = "from steami import Microphone\nm = Microphone()\nif not m.begin():\n    print('pas de micro')\nprint(m.read())\n"
+        self.assertNotIn("begin()", normalize(src))
+
+    def test_begin_result_is_kept_in_an_assignment(self):
+        # `ok = g.begin()` is False on a board without the sensor: not True.
+        out = normalize("from steami import Gesture\ng = Gesture()\nok = g.begin()\nprint(ok)\n")
+        self.assertIn("ok = steami_gesture.begin()", out)
+
     def test_object_on_a_computed_argument_stays_in_place(self):
         out = normalize("from steami import Pad\np = 24\npad = Pad(p)\nprint(pad.read())\n")
         self.assertEqual(out.splitlines()[1:3], ["p = 24", "pad = Pad(p)"])

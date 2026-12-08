@@ -101,6 +101,18 @@ Blockly.Python.io_steami_handleInfo = function (block) {
     return steamiReading(safeCls, `${safeInfo}()`);
 };
 
+// The screen begins in its init: the statement block starts the other functions.
+Blockly.Python.io_steami_handleBegin = function (block) {
+    const cls = block.getFieldValue("HANDLE");
+    const safeCls = STEAMI_HANDLE_CLASSES.has(cls) && cls !== "Screen" ? cls : "Temperature";
+    return steamiInstance(safeCls) + ".begin()" + NEWLINE;
+};
+
+Blockly.Python.io_steami_handleBeginStatus = function (block) {
+    const cls = block.getFieldValue("HANDLE");
+    return steamiReading(STEAMI_HANDLE_CLASSES.has(cls) ? cls : "Temperature", "begin()");
+};
+
 Blockly.Python.io_steami_boardBegin = function () {
     steamiImport("Steami");
     return "Steami.begin()" + NEWLINE;
