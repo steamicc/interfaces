@@ -839,6 +839,24 @@ def _is_block_pin_call(call: ast.Call, pin: str) -> bool:
     )
 
 
+def _declared_block_pin(stmt: ast.stmt) -> str | None:
+    """The name a pin block gives to `name = machine.Pin('P0', ...)` ('p0'), when the
+    statement is such a declaration."""
+    if (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and stmt.value.func.attr == "Pin"
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id == "machine"
+        and _is_block_pin_call(stmt.value, "machine.Pin")
+    ):
+        return stmt.value.args[0].value.lower()
+    return None
+
+
 def _binds_otherwise(tree: ast.Module, name: str) -> bool:
     """True when `name` is bound otherwise than by `import name` / `from machine import name`."""
     for n in ast.walk(tree):
@@ -923,19 +941,9 @@ def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
             stores[n.id] = stores.get(n.id, 0) + 1
     declarations: dict[str, list[str]] = {}
     for stmt in tree.body:
-        if not (
-            isinstance(stmt, ast.Assign)
-            and len(stmt.targets) == 1
-            and isinstance(stmt.targets[0], ast.Name)
-            and isinstance(stmt.value, ast.Call)
-            and isinstance(stmt.value.func, ast.Attribute)
-            and stmt.value.func.attr == "Pin"
-            and isinstance(stmt.value.func.value, ast.Name)
-            and stmt.value.func.value.id == "machine"
-            and _is_block_pin_call(stmt.value, "machine.Pin")
-        ):
-            continue
-        declarations.setdefault(stmt.value.args[0].value.lower(), []).append(stmt.targets[0].id)
+        pin = _declared_block_pin(stmt)
+        if pin is not None:
+            declarations.setdefault(pin, []).append(stmt.targets[0].id)
     for new, olds in declarations.items():
         old = olds[0]
         if len(olds) != 1 or old == new or new in taken or old in shadowing or stores.get(old) != 1:
@@ -1216,18 +1224,8 @@ def _is_steami_block_object(stmt: ast.stmt) -> bool:
 
 def _is_block_pin_declaration(stmt: ast.stmt) -> bool:
     """`p0 = machine.Pin('P0', machine.Pin.OUT)`, the declaration a pin block writes."""
-    return (
-        isinstance(stmt, ast.Assign)
-        and len(stmt.targets) == 1
-        and isinstance(stmt.targets[0], ast.Name)
-        and isinstance(stmt.value, ast.Call)
-        and isinstance(stmt.value.func, ast.Attribute)
-        and stmt.value.func.attr == "Pin"
-        and isinstance(stmt.value.func.value, ast.Name)
-        and stmt.value.func.value.id == "machine"
-        and _is_block_pin_call(stmt.value, "machine.Pin")
-        and stmt.targets[0].id == stmt.value.args[0].value.lower()
-    )
+    pin = _declared_block_pin(stmt)
+    return pin is not None and stmt.targets[0].id == pin
 
 
 def _is_block_init(stmt: ast.stmt) -> bool:
