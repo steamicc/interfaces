@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import copy
 import difflib
 import glob
@@ -2209,10 +2210,13 @@ def find_chrome() -> str:
     )
 
 
-def find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def find_free_ports(count: int) -> list[int]:
+    """Distinct free local ports: all the sockets stay bound until every port is picked."""
+    with contextlib.ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) for _ in range(count)]
+        for s in sockets:
+            s.bind(("127.0.0.1", 0))
+        return [s.getsockname()[1] for s in sockets]
 
 
 _BLOCK_TAG_RE = re.compile(r"<(?:block|shadow)\b[^>]*>")
@@ -2509,6 +2513,25 @@ try {
 '''
 
 
+def run_runner_phase(command: list[str], env: dict, phase: str, attempts: int = 2) -> list[dict]:
+    """The results of one phase of the Node runner.
+
+    The runner records the failure of a job in its result and goes on: it only
+    exits with an error when it could not start (Chrome DevTools or the editor page
+    not ready in time, a lost tab), before any result. Such a failure is transient
+    (the same batch passes on a new run), so the phase is run once more. Its error
+    output is written to stderr either way.
+    """
+    for attempt in range(1, attempts + 1):
+        proc = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            return json.loads(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        if attempt < attempts:
+            sys.stderr.write(f"\npy2vitta: {phase} phase failed (exit {proc.returncode}), running it once more\n")
+    raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
+
+
 def _project_file(job: dict, xml: str, regen_code: str) -> str:
     """Vittascience project file: docstring header with the blocks, then the code."""
     return "\n".join(
@@ -2587,8 +2610,7 @@ def convert_files(
         return failures
 
     chrome_bin = find_chrome()
-    http_port = find_free_port()
-    debug_port = find_free_port()
+    http_port, debug_port = find_free_ports(2)
 
     with tempfile.TemporaryDirectory(prefix="py2vitta-", ignore_cleanup_errors=True) as tmp_str:
         tmp = Path(tmp_str)
@@ -2636,20 +2658,13 @@ def convert_files(
             env["CHROME_DEVTOOLS_URL"] = f"http://127.0.0.1:{debug_port}"
             def run_phase(phase: str, phase_jobs: list[dict]) -> list[dict]:
                 jobs_file.write_text(json.dumps(phase_jobs), encoding="utf-8")
-                proc = subprocess.run(
-                    ["node", str(runner_file), str(jobs_file), phase],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if proc.returncode != 0:
+                try:
+                    return run_runner_phase(["node", str(runner_file), str(jobs_file), phase], env, phase)
+                except RuntimeError:
                     http_log.close()
                     chrome_log.close()
-                    sys.stderr.write(proc.stderr)
                     sys.stderr.write("\n--- chrome.log ---\n" + (tmp / "chrome.log").read_text())
-                    raise RuntimeError(f"Conversion failed (exit {proc.returncode})")
-                return json.loads(proc.stdout)
+                    raise
 
             converted = run_phase("convert", jobs)
             to_verify: list[tuple[dict, dict]] = []

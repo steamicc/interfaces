@@ -703,6 +703,38 @@ class ScreenCallTests(unittest.TestCase):
         self.assertEqual(self.screen("s.menu(['a', 'b'])"), "steami_screen.menu(['a', 'b'], selected=0)")
 
 
+class RunnerRetryTests(unittest.TestCase):
+    """A Node runner that fails before any result (Chrome not ready) is run once more:
+    the CI of the samples once lost a whole batch to it (steamicc/interfaces#130)."""
+
+    @staticmethod
+    def completed(code, stdout="", stderr=""):
+        return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+    def test_failed_phase_is_run_once_more(self):
+        runs = [self.completed(1, stderr="Vittascience STeaMi ready timed out"), self.completed(0, stdout="[1]")]
+        err = io.StringIO()
+        with mock.patch.object(py2vitta.subprocess, "run", side_effect=runs) as run, contextlib.redirect_stderr(err):
+            self.assertEqual(py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert"), [1])
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("ready timed out", err.getvalue())
+        self.assertIn("convert phase failed (exit 1), running it once more", err.getvalue())
+
+    def test_server_and_devtools_ports_differ(self):
+        # Two ports picked one after the other may be the same one: the editor's
+        # server would then answer the DevTools requests (404) until the timeout.
+        for _ in range(50):
+            http_port, debug_port = py2vitta.find_free_ports(2)
+            self.assertNotEqual(http_port, debug_port)
+
+    def test_phase_failing_twice_stops_the_conversion(self):
+        runs = [self.completed(1, stderr="a"), self.completed(1, stderr="b")]
+        with mock.patch.object(py2vitta.subprocess, "run", side_effect=runs), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError) as raised:
+            py2vitta.run_runner_phase(["node", "r.mjs"], {}, "convert")
+        self.assertIn("Conversion failed (exit 1)", str(raised.exception))
+
+
 class ReportTests(unittest.TestCase):
     def run_main(self, results, *args):
         report = Path(tempfile.mkdtemp()) / "r.json"
