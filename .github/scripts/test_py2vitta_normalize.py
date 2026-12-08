@@ -630,6 +630,30 @@ class SampleGapTests(unittest.TestCase):
         out = normalize("count = 1\nfor i in range(2):\n    print(count)\n")
         self.assertIn("for count2 in range(2):", out)
 
+    def test_repeat_loop_already_named_count_keeps_its_name(self):
+        # The loop's own name is not a variable of the blocks: `count` stays `count`.
+        out = normalize("for count in range(3):\n    print('x')\n")
+        self.assertIn("for count in range(3):", out)
+        self.assertNotIn("count2", out)
+
+    def test_successive_repeat_loops_named_count_are_numbered_in_order(self):
+        src = "for count in range(2):\n    print('a')\nfor i in range(3):\n    print('b')\n"
+        out = normalize(src)
+        self.assertIn("for count in range(2):", out)
+        self.assertIn("for count2 in range(3):", out)
+
+    def test_nested_repeat_loops_named_count_number_the_inner_one_first(self):
+        # The generator writes the body before the name: the inner loop is `count`.
+        src = "for count2 in range(2):\n    for count in range(3):\n        print('x')\n"
+        out = normalize(src)
+        self.assertIn("for count2 in range(2):\n    for count in range(3):\n", out)
+        src = "for count in range(2):\n    for count2 in range(3):\n        print('x')\n"
+        self.assertIn("for count2 in range(2):\n    for count in range(3):\n", normalize(src))
+
+    def test_user_variable_named_count_pushes_the_loop_to_count2(self):
+        out = normalize("count = 1\nfor count2 in range(2):\n    print(count)\n")
+        self.assertIn("for count2 in range(2):", out)
+
     def test_loop_variable_used_after_the_loop_is_kept(self):
         out = normalize("for i in range(2):\n    print('x')\nprint(i)\n")
         self.assertIn("for i in range(2):", out)

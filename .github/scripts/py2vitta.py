@@ -854,20 +854,12 @@ def _rename_reserved_discard(tree: ast.Module) -> None:
 def _name_repeat_loops(tree: ast.Module) -> None:
     """`for i in range(n):` without i in the loop is a repeat block, which writes
     `for count in range(int(n)):` (the next ones count2, count3..., inner loops first)."""
-    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-    taken |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
-    taken |= {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
     counts: dict[str, int] = {}
     for n in ast.walk(tree):
         if isinstance(n, ast.Name):
             counts[n.id] = counts.get(n.id, 0) + 1
 
-    def visit(node: ast.AST) -> None:
-        # The helpers are written as the blocks write them.
-        if isinstance(node, ast.FunctionDef) and node.name in HELPER_SOURCES:
-            return
-        for child in ast.iter_child_nodes(node):
-            visit(child)
+    def is_repeat(node: ast.AST) -> bool:
         if not (
             isinstance(node, ast.For)
             and not node.orelse
@@ -879,10 +871,25 @@ def _name_repeat_loops(tree: ast.Module) -> None:
             and not node.iter.keywords
             and not isinstance(node.iter.args[0], ast.Starred)
         ):
-            return
+            return False
         # The test of code2Blocks: the name as a word in the code of the loop.
         body = "\n".join(ast.unparse(s) for s in node.body)
-        if re.search(rf"\b{re.escape(node.target.id)}\b", body) or counts[node.target.id] != 1:
+        return not (re.search(rf"\b{re.escape(node.target.id)}\b", body) or counts[node.target.id] != 1)
+
+    # The name of a repeat loop is not a variable of the blocks: it is not taken.
+    loops = {id(n) for n in ast.walk(tree) if is_repeat(n)}
+    loop_names = {n.target.id for n in ast.walk(tree) if id(n) in loops}
+    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - loop_names
+    taken |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    taken |= {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+
+    def visit(node: ast.AST) -> None:
+        # The helpers are written as the blocks write them.
+        if isinstance(node, ast.FunctionDef) and node.name in HELPER_SOURCES:
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+        if id(node) not in loops:
             return
         node.target.id = _distinct_name("count", taken)
         times = node.iter.args[0]
