@@ -274,6 +274,17 @@ class ForLoopRewriteTests(unittest.TestCase):
         out = normalize(src)
         self.assertIn("totals[next_idx()] += 1", out)
 
+    def test_list_subscript_augassign_at_int_index_rewrites_to_assign(self):
+        # steamicc/interfaces#159: int(name) is the index the list blocks write.
+        src = "totals = [0] * 3\nk = 1.0\ntotals[int(k)] += 2\nprint(totals)\n"
+        out = normalize(src)
+        self.assertIn("totals[int(k)] = totals[int(k)] + 2", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_subscript_augassign_at_int_index_untouched_when_int_is_bound(self):
+        src = "def int(v):\n    return 0\ntotals = [0] * 3\nk = 1\ntotals[int(k)] += 2\n"
+        self.assertIn("totals[int(k)] += 2", normalize(src))
+
 
 class TupleAssignTests(unittest.TestCase):
     # `a, b = x, y` is split into one assignment per target; Python evaluates

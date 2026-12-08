@@ -1579,6 +1579,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.sequence_tuple_vars: set[str] = set()
         self.indexable_vars: set[str] = set()
         self._zip_shadowed = False
+        self._int_shadowed = False
         self.description = ""
         self._module_names: set[str] = set()
         self._all_names: set[str] = set()
@@ -1606,6 +1607,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.sequence_tuple_vars = _collect_sequence_tuple_vars(tree)
         self.indexable_vars = _collect_indexable_vars(tree)
         self._zip_shadowed = _is_name_bound(tree, "zip")
+        self._int_shadowed = _is_name_bound(tree, "int")
 
         # Extract module docstring as project description.
         if (
@@ -2088,6 +2090,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             )
         # `arr[i] += delta` -> `arr[i] = arr[i] + delta` when both `arr` and `i`
         # are side-effect-free (list_subscript only supports plain assignment).
+        # `int(i)` is the index the list blocks write (steamicc/interfaces#159).
         if (
             isinstance(node.target, ast.Subscript)
             and isinstance(node.target.value, ast.Name)
@@ -2095,6 +2098,15 @@ class SteamiNormalizer(ast.NodeTransformer):
             and (
                 isinstance(node.target.slice, ast.Name)
                 or (isinstance(node.target.slice, ast.Constant) and isinstance(node.target.slice.value, int))
+                or (
+                    isinstance(node.target.slice, ast.Call)
+                    and isinstance(node.target.slice.func, ast.Name)
+                    and node.target.slice.func.id == "int"
+                    and not self._int_shadowed
+                    and len(node.target.slice.args) == 1
+                    and not node.target.slice.keywords
+                    and isinstance(node.target.slice.args[0], ast.Name)
+                )
             )
             and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div))
         ):

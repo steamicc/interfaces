@@ -1010,6 +1010,14 @@ function plainStringValue(node) {
 	return text.includes('\\') ? null : text;
 }
 
+// The text of the subtitle block, without its str(). The str() of a call is
+// kept (« convertir en texte »): the call may give a number, which the text
+// input of the block refuses (steamicc/interfaces#158).
+function subtitleLines(node) {
+	const text = unwrapStr(node);
+	return text !== node && unwrapParens(text)?.type === 'call' ? keepTextOfCall(node) : text;
+}
+
 // TEXT input of the subtitle block, or null when the lines cannot be
 // represented (a colour, dynamic lines, a splat other than the block's own).
 function unwrapSubtitleText(args) {
@@ -1023,11 +1031,13 @@ function unwrapSubtitleText(args) {
 		const splitCall = callArgs(call);
 		if (args.length !== 1 || attr?.type !== 'attribute' || attr.children?.[2]?.text !== 'split'
 			|| splitCall.length !== 1 || !['"\\n"', "'\\n'"].includes(splitCall[0].text)) return null;
-		return unwrapStr(attr.children[0]);
+		// the block's own str(), then the text it converts
+		const own = unwrapStr(attr.children[0]);
+		return own === attr.children[0] ? own : subtitleLines(own);
 	}
 	if (args.some((a) => a.type === 'list_splat')) return null;
 	if (args.length === 1) {
-		return unwrapStr(first);
+		return subtitleLines(first);
 	}
 	const literals = args.map(plainStringValue);
 	if (literals.some((v) => v === null)) return null;
@@ -2215,6 +2225,137 @@ utils.callInterceptors.push((node, parent, p2b) => {
 		return utils.prototypeBlocks['list_built_in'](method, receiver, args, parent) || p2b.untranslatableExpression(node);
 	}
 	return LIST_ITEM_RAW_METHODS.has(method) ? p2b.untranslatableExpression(node) : null;
+});
+
+// steamicc/interfaces#159: the list blocks write an index in one of these ways
+// (getAdjustedInt of the shared generators): « premier » l[0], « dernier » l[-1],
+// « n° » k l[k] or l[int(expression)], « n° depuis la fin » k l[-(k + 1)]. The
+// shared translation read any other index as one of them and changed the
+// program without a warning: `l[i] = v` became `l[0] = v`, `l[i]` became
+// `l[int(i)]`, `l[-i]` became `l[-int(i + 1)]`, `f()[0]` became `f(0)` and
+// `x = l.pop()` became `x = l[0]`. An index that the blocks write back the same
+// is a block; any other index stays code.
+
+/** The list and the index of `list[index]`, or null (slice, tuple of indexes...). */
+function subscriptParts(node) {
+	if (node?.type !== 'subscript') return null;
+	const parts = (node.children || []).filter((child) => !['[', ']', 'comment'].includes(child.type));
+	return parts.length === 2 ? { list: parts[0], index: parts[1] } : null;
+}
+
+/** Position of a literal index: `0`, `k`, `-1` or `-k` (decimal integers), or null. */
+function literalIndex(node) {
+	if (node?.type === 'integer' && /^(0|[1-9]\d*)$/.test(node.text)) {
+		return node.text === '0' ? { where: 'FIRST' } : { where: 'FROM_START', at: node };
+	}
+	const [sign, value] = node?.type === 'unary_operator' ? node.children || [] : [];
+	if (sign?.text === '-' && node.children.length === 2 && value?.type === 'integer' && /^[1-9]\d*$/.test(value.text)) {
+		return value.text === '1' ? { where: 'LAST' } : { where: 'FROM_END', at: numNode(Number(value.text) - 1) };
+	}
+	return null;
+}
+
+/** Position of `int(expression)`, which the « n° » input writes for a computed index, or null. */
+function intIndex(node) {
+	if (node?.type !== 'call' || node.children?.[0]?.type !== 'identifier' || node.children[0].text !== 'int') return null;
+	const args = callArgs(node);
+	if (args.length !== 1 || ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(args[0].type)) return null;
+	return { where: 'FROM_START', at: args[0] };
+}
+
+/** The block of an item of `list` at `position`: read (lists_getIndex, text_charAt) or written (lists_setIndex). */
+function itemBlock(type, list, position, extra = {}) {
+	const listInput = type === 'lists_setIndex' ? 'LIST' : 'VALUE';
+	const statementsNode = { [listInput]: list, ...(extra.statementsNode || {}) };
+	if (position.at) statementsNode.AT = position.at;
+	const values = {};
+	for (const key of Object.keys(statementsNode)) values[key] = null;
+	return {
+		type,
+		fields: { ...(extra.fields || {}), WHERE: position.where },
+		values,
+		mutations: { ...(extra.mutations || {}), at: position.at ? 'true' : 'false' },
+		statementsNode,
+		statement: null,
+	};
+}
+
+// Reading an item: `l[int(i)]` is « obtenir l'élément n° i » (on a text,
+// « obtenir la lettre n° i »), also on an item of a list of lists. Literal
+// indexes of a variable keep the shared translation, which writes them back.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineSubscriptExpressionBlockType;
+	if (typeof generic === 'function' && !generic.steamiListIndex) {
+		const listIndex = function (node, ...rest) {
+			const parts = subscriptParts(node);
+			if (!parts || parts.index.type === 'slice') return generic.call(this, node, ...rest);
+			if (this.toolboxBlocks?.has('dictionaries_get_item') && this.dictionarySubscript(node)) return generic.call(this, node, ...rest);
+			const { list, index } = parts;
+			// a key of a dictionary (string): code, also of a call (the shared
+			// translation passed the key to the call)
+			if (index.type === 'string') return list.type === 'call' ? this.untranslatableExpression(node) : generic.call(this, node, ...rest);
+			const literal = literalIndex(index);
+			if (literal && (list.type === 'identifier' || list.type === 'string')) return generic.call(this, node, ...rest);
+			const position = literal || intIndex(index);
+			if (!position || !['identifier', 'subscript'].includes(list.type)) return this.untranslatableExpression(node);
+			if (list.type === 'identifier' && this._variables[list.text]?.type === 'string') {
+				return itemBlock('text_charAt', list, position);
+			}
+			return itemBlock('lists_getIndex', list, position, { fields: { MODE: 'GET' } });
+		};
+		listIndex.steamiListIndex = true;
+		p2b.determineSubscriptExpressionBlockType = listIndex;
+	}
+}
+
+// Writing an item: `l[int(i)] = v` is « mettre l'élément n° i à v ».
+utils.assignmentInterceptors.push((node, p2b) => {
+	const [target, operator, value] = node.children || [];
+	if (node.children?.length !== 3 || operator?.type !== '=' || target?.type !== 'subscript') return null;
+	const parts = subscriptParts(target);
+	if (!parts || ['slice', 'expression_list'].includes(parts.index.type)) return p2b.untranslatableBlock(node);
+	if (p2b.toolboxBlocks?.has('dictionaries_update_item') && p2b.dictionarySubscript(target)) return null;
+	const { list, index } = parts;
+	// a key of a dictionary (string): kept as code by the shared translation
+	if (index.type === 'string') return null;
+	const literal = literalIndex(index);
+	if (literal && list.type === 'identifier') return null;
+	const position = literal || intIndex(index);
+	if (!position || !['identifier', 'subscript'].includes(list.type)) return p2b.untranslatableBlock(node);
+	return itemBlock('lists_setIndex', list, position, { fields: { MODE: 'SET' }, statementsNode: { TO: value } });
+});
+
+// pop(): as a value, « obtenir et supprimer l'élément » at the index it names;
+// as a statement at int(i), « supprimer l'élément n° i ». The shared statement
+// translation writes back pop(), pop(0), pop(k) and pop(-k).
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node.children[0];
+	const list = callee?.type === 'attribute' ? callee.children?.[0] : null;
+	if (list?.type !== 'identifier' || callee.children[2]?.text !== 'pop') return null;
+	if (p2b._dictionary?.[list.text]) return null;
+	const args = callArgs(node);
+	if (args.length > 1) return null;
+	let position;
+	if (args.length === 0) {
+		position = { where: 'LAST' };
+	} else {
+		position = intIndex(args[0]);
+		const literal = literalIndex(args[0]);
+		// pop(-1) is written « depuis la fin » n° 0, which the block writes as pop(-1)
+		if (literal?.where === 'LAST') position = { where: 'FROM_END', at: numNode(0) };
+		else if (literal) position = literal;
+	}
+	// a statement of its own: the shared translation (list_built_in) also took
+	// the call in `print(l.pop())` for one, and plugged a statement into print
+	const standAlone = parent?.type === 'block' || parent?.type === 'statement'
+		|| (parent?.type === 'expression_statement' && parent.children?.[0]?.text === node.text);
+	if (standAlone) {
+		if (!intIndex(args[0])) return null;
+		return itemBlock('lists_getIndex', list, position, { fields: { MODE: 'REMOVE' }, mutations: { statement: 'true', mode: 'true' } });
+	}
+	if (!position) return p2b.untranslatableExpression(node);
+	return itemBlock('lists_getIndex', list, position, { fields: { MODE: 'GET_REMOVE' }, mutations: { statement: 'false', mode: 'true' } });
 });
 
 // The shared translation of `.format()` (ast_list.js) only round-trips the text
