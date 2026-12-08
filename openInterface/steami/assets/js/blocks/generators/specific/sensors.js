@@ -43,6 +43,7 @@ Blockly.Python.sensors_steami_axes = (block) => {
 };
 Blockly.Python.sensors_steami_shaken = () => steamiReading("Accelerometer", "is_shaken()");
 Blockly.Python.sensors_steami_compassHeading = () => steamiReading("Compass", "heading()");
+Blockly.Python.sensors_steami_compassHeadingTilt = () => steamiReading("Compass", "heading_tilt_compensated()");
 Blockly.Python.sensors_steami_compassDirection = () => steamiReading("Compass", "direction()");
 Blockly.Python.sensors_steami_compassCalibrate = (block) => steamiCalibration(block, "Compass");
 Blockly.Python.sensors_steami_light = () => steamiReading("Light", "read()");

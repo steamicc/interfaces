@@ -66,6 +66,7 @@ const AUTHORIZED_BLOCKS_SENSORS = [
     "sensors_steami_magneticField",
     "sensors_steami_shaken",
     "sensors_steami_compassHeading",
+    "sensors_steami_compassHeadingTilt",
     "sensors_steami_compassDirection",
     "sensors_steami_compassCalibrate",
     "sensors_steami_compassCalibrationOk",

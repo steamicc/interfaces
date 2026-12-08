@@ -262,6 +262,11 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             },
             {
                 "type": "input_value",
+                "name": "LABEL",
+                "check": "String"
+            },
+            {
+                "type": "input_value",
                 "name": "COLOR"
             }
         ],

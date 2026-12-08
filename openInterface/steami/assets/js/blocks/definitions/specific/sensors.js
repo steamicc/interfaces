@@ -253,6 +253,16 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "output": "Number"
     },
     {
+        "type": "sensors_steami_compassHeadingTilt",
+        "message0": "%{BKY_SENSORS_STEAMI_COMPASSHEADINGTILT_TITLE}",
+        "style": "sensors_blocks",
+        "tooltip": "%{BKY_SENSORS_STEAMI_COMPASSHEADINGTILT_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl"
+        ],
+        "output": "Number"
+    },
+    {
         "type": "sensors_steami_compassDirection",
         "message0": "%{BKY_SENSORS_STEAMI_COMPASSDIRECTION_TITLE}",
         "style": "sensors_blocks",

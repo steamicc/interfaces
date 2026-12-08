@@ -946,16 +946,33 @@ c.calibrate(10)
     regenMustInclude: ['calibrate(10'],
   },
   {
-    // wait_for_press(timeout) cannot be represented: keep it raw.
-    name: 'wait-for-press-timeout-raw',
+    // steamicc/interfaces#164: the timeout of wait_for_press() is the optional
+    // input of the block; empty, the block waits without end as before.
+    name: 'wait-for-press-timeout',
     code: `from steami import Buttons
 
 b = Buttons()
-b.wait_for_press(5000)
+nom = b.wait_for_press(5000)
+autre = b.wait_for_press()
+print(str(nom) + str(autre))
+`,
+    expectTypes: ['io_steami_waitForButton'],
+    countTypes: {io_steami_waitForButton: 2},
+    regenMustInclude: ['nom = steami_buttons.wait_for_press(5000)\n', 'autre = steami_buttons.wait_for_press()\n'],
+  },
+  {
+    // A timeout of None waits without end: it is not a number for the TIMEOUT input,
+    // so the call stays code (steamicc/interfaces#164, review).
+    name: 'wait-for-press-none-stays-code',
+    code: `from steami import Buttons
+b = Buttons()
+nom = b.wait_for_press(None)
+print(nom)
 `,
     expectTypes: [],
     allowGeneric: true,
-    regenMustInclude: ['wait_for_press(5000)'],
+    forbiddenTypes: ['io_steami_waitForButton'],
+    regenMustInclude: ['wait_for_press(None)'],
   },
   {
     // arc default width is 1 in the lib; an explicit color cannot be represented.
@@ -1154,7 +1171,8 @@ s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=True)
     regenMustExclude: ['fill=False'],
   },
   {
-    // Arguments without a block input (colour, fill, scale, label, offset) keep the call raw.
+    // Arguments without a block input (colour, fill, scale, offset) keep the call raw. The label of
+    // value() has an input since steamicc/interfaces#164 (case value-label).
     name: 'screen-arguments-without-input-stay-raw',
     code: `from steami import Screen
 s = Screen()
@@ -1162,7 +1180,7 @@ s.circle(10, 10, 5, s.RED, flag)
 s.rect(1, 2, 3, 4, fill=flag)
 s.pixel(1, 2, (255, 0, 0))
 s.text('a', at='N', color=s.RED, scale=2)
-s.value(3, unit='C', label='T')
+s.value(3, unit='C', label='T', scale=3)
 s.bar(3, 10, y_offset=5)
 s.gauge(3, 0, 10, s.RED, 4)
 s.graph([1, 2], 0, 10, color=s.RED)
@@ -1180,7 +1198,7 @@ s.clear(s.RED)
       'display_steami_bar', 'display_steami_gauge', 'display_steami_graph', 'display_steami_menu',
       'display_steami_compass', 'display_steami_watch', 'display_steami_title', 'display_steami_subtitle',
       'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
-    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T')",
+    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T', scale=3)",
       'y_offset=5)', 'gauge(3, 0, 10, s.RED, 4)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
       'compass(90, s.RED)', 'watch(1, 2, 3, s.RED)', "title('x', color=s.RED)", "subtitle('a', color=s.RED)",
       's.clear(s.RED)'],
@@ -2336,6 +2354,52 @@ ecran.subtitle(str((micro.read())))
       // the block's own str() is not kept twice
       "steami_screen.subtitle(*str(steami_humidity.chip()).split('\\n'))\nsteami_screen.subtitle(*str(steami_humidity.chip()).split('\\n'))\n"],
   },
+  {
+    // steamicc/interfaces#164: the label drawn above the value is an optional
+    // input of the value block; empty, the block writes what it wrote before.
+    name: 'value-label',
+    code: `from steami import Screen
+from steami_screen import BLUE
+s = Screen()
+s.begin()
+s.value(21.5, unit='°C', label='TEMP')
+s.value(3, unit='', label='N', color=BLUE)
+s.value('ON', unit='')
+`,
+    expectTypes: ['display_steami_value'],
+    countTypes: {display_steami_value: 3},
+    regenMustInclude: ["steami_screen.value(21.5, unit='°C', label='TEMP')\n",
+      "steami_screen.value(3, unit='', label='N', color=BLUE)\n", "steami_screen.value('ON', unit='')\n"],
+  },
+  {
+    // steamicc/interfaces#164: the heading corrected for the tilt of the board.
+    name: 'compass-heading-tilt-compensated',
+    code: `from steami import Compass
+c = Compass()
+a = c.heading()
+b = c.heading_tilt_compensated()
+print(str(a) + str(b))
+`,
+    expectTypes: ['sensors_steami_compassHeading', 'sensors_steami_compassHeadingTilt'],
+    regenMustInclude: ['a = steami_compass.heading()\n', 'b = steami_compass.heading_tilt_compensated()\n'],
+  },
+  {
+    // steamicc/interfaces#164: a text of line breaks alone between two values is
+    // a text block, which the join writes as it is ('\n', not str("\n")).
+    name: 'newline-alone-in-a-text-join',
+    code: `from steami import Screen
+s = Screen()
+s.begin()
+a = 'x'
+b = 'y'
+t = str(a) + '\\n' + str(b)
+s.subtitle(*str(str(a) + '\\n' + str(b)).split('\\n'))
+print(t)
+`,
+    expectTypes: ['text_join_simple', 'display_steami_subtitle'],
+    forbiddenTypes: ['text_newline'],
+    regenMustInclude: ["t = str(a) + '\\n' + str(b)\n", "steami_screen.subtitle(*str(str(a) + '\\n' + str(b)).split('\\n'))\n"],
+  },
 ];
 
 const tab = await openTab();
@@ -2854,6 +2918,12 @@ try {
     failed += 1;
     console.log(pwmFallback);
   }
+
+  // The heading corrected for the tilt is in both toolboxes (steamicc/interfaces#164).
+  const tiltInToolboxes = await tab.evaluate(`(() => [TOOLBOX_VITTASCIENCE_CONTENT, TOOLBOX_SCRATCH_CONTENT]
+    .every((toolbox) => JSON.stringify(toolbox).includes('"sensors_steami_compassHeadingTilt"')))()`);
+  console.log(`${tiltInToolboxes ? 'PASS' : 'FAIL'} toolbox: the tilt-compensated heading is in both toolboxes`);
+  if (!tiltInToolboxes) failed += 1;
 
   // The toolbox gives « remplir … » a buffer of 1600 samples (steamicc/interfaces#157).
   const readIntoDefault = await tab.evaluate(`(() => {

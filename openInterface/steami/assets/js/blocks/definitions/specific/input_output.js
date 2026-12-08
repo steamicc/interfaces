@@ -141,6 +141,14 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "message0": "%{BKY_IO_STEAMI_WAITFORBUTTON_TITLE}",
         "style": "io_blocks",
         "tooltip": "%{BKY_IO_STEAMI_WAITFORBUTTON_TOOLTIP}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TIMEOUT",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
         "extensions": [
             "block_init_helpurl"
         ],
