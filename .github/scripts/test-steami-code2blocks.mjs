@@ -1757,6 +1757,17 @@ print(rouge + vert + bleu)
     expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
     regenMustInclude: ['rouge, vert, bleu = steami_color.read()\n'],
   },
+  {
+    // steamicc/interfaces#130: the repeat block writes int() around a computed
+    // count: `range(int(n))` is that block with n, not with int(n).
+    name: 'repeat-count-in-int-is-the-count-of-the-block',
+    code: `n = 3
+for count in range(int(n)):
+    print('x')
+`,
+    expectTypes: ['controls_repeat'],
+    regenMustInclude: ['for count in range(int(n)):\n'],
+  },
 ];
 
 const tab = await openTab();

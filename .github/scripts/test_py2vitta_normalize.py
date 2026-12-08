@@ -217,10 +217,10 @@ class ForLoopRewriteTests(unittest.TestCase):
         out = normalize(src)
         self.assertNotIn("for i in range(3)", out)
 
-    def test_throwaway_target_uses_i_when_free(self):
+    def test_throwaway_target_uses_the_name_of_the_repeat_block(self):
         src = "for _ in range(3):\n    print(1)\n"
         out = normalize(src)
-        self.assertIn("for i in range(3)", out)
+        self.assertIn("for count in range(3)", out)
 
     def test_zip_over_indexable_sequences_rewrites_with_min_len(self):
         src = (
@@ -594,6 +594,29 @@ class SampleGapTests(unittest.TestCase):
         # A list grows in place: other names bound to it see the change.
         out = normalize("L = [1]\nM = L\nL += M\nprint(M)\n")
         self.assertIn("L += M", out)
+
+    def test_repeat_loop_uses_the_name_of_the_repeat_block(self):
+        # `for i in range(n)` without i in the loop is a repeat block: `for count in range(int(n))`.
+        src = "n = 3\nfor i in range(n):\n    for j in range(2):\n        print('x')\nfor k in range(4):\n    print(n)\n"
+        out = normalize(src)
+        self.assertIn("for count2 in range(int(n)):\n    for count in range(2):\n", out)
+        self.assertIn("for count3 in range(4):\n", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_repeat_loop_name_avoids_the_names_of_the_program(self):
+        out = normalize("count = 1\nfor i in range(2):\n    print(count)\n")
+        self.assertIn("for count2 in range(2):", out)
+
+    def test_loop_variable_used_after_the_loop_is_kept(self):
+        out = normalize("for i in range(2):\n    print('x')\nprint(i)\n")
+        self.assertIn("for i in range(2):", out)
+
+    def test_discarded_value_uses_the_name_of_the_blocks(self):
+        # `_` is reserved by the blocks, which write `_2`.
+        out = normalize("from steami import Buttons\nb = Buttons()\nb.get_presses('A')\n_ = 3\n")
+        self.assertIn("_2 = steami_buttons.get_presses('A')", out)
+        self.assertIn("_2 = 3", out)
+        self.assertNotIn("_ =", out)
 
     def test_global_with_several_names_is_split(self):
         # The global block holds one name.

@@ -766,6 +766,68 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
+def _distinct_name(base: str, taken: set[str]) -> str:
+    """The name Blockly's getDistinctName gives: base, base2, base3... (taken is updated)."""
+    name, suffix = base, 2
+    while name in taken:
+        name = f"{base}{suffix}"
+        suffix += 1
+    taken.add(name)
+    return name
+
+
+def _rename_reserved_discard(tree: ast.Module) -> None:
+    """`_` is a reserved name of the blocks, which write the variable `_2`."""
+    if any(isinstance(n, ast.arg) and n.arg == "_" for n in ast.walk(tree)):
+        return
+    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "_"]
+    if names:
+        new = _distinct_name("_2", {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)})
+        for n in names:
+            n.id = new
+
+
+def _name_repeat_loops(tree: ast.Module) -> None:
+    """`for i in range(n):` without i in the loop is a repeat block, which writes
+    `for count in range(int(n)):` (the next ones count2, count3..., inner loops first)."""
+    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    taken |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    taken |= {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    counts: dict[str, int] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            counts[n.id] = counts.get(n.id, 0) + 1
+
+    def visit(node: ast.AST) -> None:
+        # The helpers are written as the blocks write them.
+        if isinstance(node, ast.FunctionDef) and node.name in HELPER_SOURCES:
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+        if not (
+            isinstance(node, ast.For)
+            and not node.orelse
+            and isinstance(node.target, ast.Name)
+            and isinstance(node.iter, ast.Call)
+            and isinstance(node.iter.func, ast.Name)
+            and node.iter.func.id == "range"
+            and len(node.iter.args) == 1
+            and not node.iter.keywords
+            and not isinstance(node.iter.args[0], ast.Starred)
+        ):
+            return
+        # The test of code2Blocks: the name as a word in the code of the loop.
+        body = "\n".join(ast.unparse(s) for s in node.body)
+        if re.search(rf"\b{re.escape(node.target.id)}\b", body) or counts[node.target.id] != 1:
+            return
+        node.target.id = _distinct_name("count", taken)
+        times = node.iter.args[0]
+        if not (isinstance(times, ast.Constant) and type(times.value) is int):
+            node.iter.args[0] = _call("int", times)
+
+    visit(tree)
+
+
 def _first_use_order(stmts: list[ast.stmt]) -> dict[str, int]:
     """Rank of each Name's first appearance, walking the code in source order."""
     order: dict[str, int] = {}
@@ -1127,6 +1189,9 @@ class SteamiNormalizer(ast.NodeTransformer):
         tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars)
 
         _deduplicate_case_insensitive_vars(tree)
+        _rename_reserved_discard(tree)
+        ast.fix_missing_locations(tree)
+        _name_repeat_loops(tree)
         ast.fix_missing_locations(tree)
         return ast.unparse(tree) + "\n"
 
