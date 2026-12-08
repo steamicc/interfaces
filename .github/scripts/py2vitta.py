@@ -1652,6 +1652,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
         tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars, self.toolbox)
         tree.body = _hoist_definitions(tree.body, self.screen_vars)
+        self._report_statements_after_loop(tree.body)
 
         _deduplicate_case_insensitive_vars(tree)
         _rename_reserved_discard(tree)
@@ -1659,6 +1660,29 @@ class SteamiNormalizer(ast.NodeTransformer):
         _name_repeat_loops(tree)
         ast.fix_missing_locations(tree)
         return ast.unparse(tree) + "\n"
+
+    def _report_statements_after_loop(self, body: list[ast.stmt]) -> None:
+        """code2blocks moves every top-level statement into the start block, so one
+        written after a forever loop would run before it (#148). Functions stay in
+        their own block and the imports and objects are already hoisted: only what
+        is left after the first loop changes the order of execution."""
+        if self.toolbox == "scratch":
+            return
+        first = next((i for i, s in enumerate(body) if _is_forever_loop(s)), None)
+        if first is None:
+            return
+        for stmt in body[first + 1 :]:
+            if (
+                _is_forever_loop(stmt)
+                or isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Import, ast.ImportFrom))
+                or (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant))
+            ):
+                continue
+            text = ast.unparse(stmt).splitlines()[0]
+            self.dropped.append(
+                f"statement_after_loop: {text} is written after a forever loop, "
+                "the blocks run it before the first forever loop; put it before the loop"
+            )
 
     def _is_sensor_begin(self, stmt: ast.stmt) -> bool:
         return _is_begin_statement(stmt, self.steami_vars - self.screen_vars)

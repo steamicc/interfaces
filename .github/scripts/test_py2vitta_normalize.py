@@ -1024,6 +1024,45 @@ class MachinePinTests(unittest.TestCase):
         self.assertIn("print(str('a' if x == 0 else 'b'))", normalize("x = 1\nprint('a' if x == 0 else 'b')\n"))
 
 
+class StatementAfterLoopTests(unittest.TestCase):
+    """code2blocks moves every top-level statement into the start block: one written
+    after a forever loop would run before it. --strict reports it (steamicc/interfaces#148)."""
+
+    LOOP = "while True:\n    led.toggle(Led.RED)\n    n = n + 1\n    if n >= 3:\n        break\n"
+    HEAD = "from steami import Led\nimport utime\nled = Led()\nn = 0\n"
+
+    def reported(self, source, toolbox="vittascience"):
+        normalizer = SteamiNormalizer(toolbox=toolbox)
+        normalizer.normalize(source)
+        return normalizer.dropped
+
+    def test_statement_between_loops_is_reported(self):
+        got = self.reported(self.HEAD + self.LOOP + "print('fin')\n" + self.LOOP)
+        self.assertEqual(len(got), 1)
+        self.assertIn("statement_after_loop: print('fin')", got[0])
+        self.assertIn("run it before the first forever loop", got[0])
+
+    def test_statement_after_the_last_loop_is_reported(self):
+        got = self.reported(self.HEAD + self.LOOP + "print('fin')\n")
+        self.assertEqual(len(got), 1)
+
+    def test_nothing_after_the_loop_stays_ok(self):
+        self.assertEqual(self.reported(self.HEAD + self.LOOP), [])
+        self.assertEqual(self.reported(self.HEAD + self.LOOP + self.LOOP), [])
+
+    def test_statement_before_the_loop_stays_ok(self):
+        self.assertEqual(self.reported(self.HEAD + "print('debut')\n" + self.LOOP), [])
+
+    def test_function_and_import_after_the_loop_stay_ok(self):
+        got = self.reported(self.HEAD + self.LOOP + "def f():\n    print(1)\n")
+        self.assertEqual(got, [])
+        got = self.reported(self.HEAD + self.LOOP + "import math\n")
+        self.assertEqual(got, [])
+
+    def test_scratch_toolbox_keeps_the_loop_in_the_start_block(self):
+        self.assertEqual(self.reported(self.HEAD + self.LOOP + "print('fin')\n", toolbox="scratch"), [])
+
+
 class DroppedArgumentTests(unittest.TestCase):
     """No block writes a screen colour: py2vitta says so instead of drawing in white
     without a word (steamicc/interfaces#134)."""
