@@ -22,7 +22,7 @@ steami_proximity = Proximity()
 while True:
   valeur = steami_proximity.read()
   if steami_proximity.is_near(100):
-    print(str(str(valeur) + ' proche'))
+    print(str(valeur) + ' proche')
   else:
     print(str(valeur))
   utime.sleep_ms(200)

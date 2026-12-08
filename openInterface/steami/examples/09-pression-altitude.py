@@ -23,5 +23,5 @@ steami_pressure = Pressure()
 while True:
   hpa = steami_pressure.read()
   if hpa == hpa:
-    print(str(str(round(hpa, 1)) + str(' hPa, ') + str(round(steami_pressure.altitude())) + str(' m')))
+    print(str(round(hpa, 1)) + str(' hPa, ') + str(round(steami_pressure.altitude())) + str(' m'))
   utime.sleep(1)

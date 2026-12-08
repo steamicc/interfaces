@@ -74,6 +74,44 @@ async function openTab() {
 
 const CASES = [
   {
+    name: 'title-literal',
+    code: `from steami import Screen
+s = Screen()
+s.title('Bonjour')
+`,
+    expectTypes: ['display_steami_title'],
+    regenMustInclude: ["steami_screen.title('Bonjour')"],
+    regenMustExclude: ["str('Bonjour')"],
+  },
+  {
+    name: 'subtitle-literal',
+    code: `from steami import Screen
+s = Screen()
+s.subtitle('distance : oui')
+`,
+    expectTypes: ['display_steami_subtitle'],
+    regenMustInclude: ["subtitle('distance : oui')"],
+    regenMustExclude: ['split('],
+  },
+  {
+    name: 'print-release',
+    code: `from steami import Steami
+print(Steami.release_name())
+`,
+    expectTypes: ['io_steami_release'],
+    regenMustInclude: ['print(Steami.release_name())'],
+    regenMustExclude: ['str(Steami.release_name())'],
+  },
+  {
+    name: 'print-variable',
+    code: `compteur = 1
+print(compteur)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['print(str(compteur))'],
+  },
+  {
     name: 'handle-chip-error-and-usb-set-name-expr',
     code: `from steami import Screen, Humidity, UsbFile
 screen = Screen()
@@ -918,7 +956,7 @@ while True:
     regenMustInclude: [
       'steami_screen.center',
       'h = steami_screen.text_height()',
-      "steami_screen.text(str('Température'), at=(cx - steami_screen.text_width('Température') // 2, cy - h))",
+      "steami_screen.text('Température', at=(cx - steami_screen.text_width('Température') // 2, cy - h))",
       '// 2, cy))',
       'steami_screen.show()',
     ],
@@ -1112,8 +1150,8 @@ s.text('b', (10, 20))
 s.clear(WHITE)
 `,
     expectTypes: ['display_steami_addOledText', 'display_steami_textPixels', 'display_steami_setOledBackground'],
-    regenMustInclude: ["text(str('a'), at=(steami_screen.u(40), steami_screen.u(60)))",
-      "text(str('b'), at=(10, 20))", 'clear((255, 255, 255))'],
+    regenMustInclude: ["text('a', at=(steami_screen.u(40), steami_screen.u(60)))",
+      "text('b', at=(10, 20))", 'clear((255, 255, 255))'],
   },
   {
     // The subtitle block generates a splat: converting its code back keeps every text.
@@ -1124,7 +1162,8 @@ s.subtitle(*str('A').split("\\n"))
 s.subtitle(*str('B').split("\\n"))
 `,
     expectTypes: ['display_steami_subtitle'],
-    regenMustInclude: ["str('A').split", "str('B').split"],
+    regenMustInclude: ["subtitle('A')", "subtitle('B')"],
+    regenMustExclude: ['split('],
   },
   {
     name: 'subtitle-multiline-keeps-apostrophe',
@@ -1611,13 +1650,13 @@ try {
       xml: '<block type="display_steami_clearOledScreen"><next><block type="display_steami_title">' +
         '<value name="TEXT"><block type="text"><field name="TEXT">T</field></block></value>' +
         '<next><block type="display_steami_show"></block></next></block></next></block>',
-      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nsteami_screen.show()"],
+      include: ["steami_screen.clear()\nsteami_screen.title('T')\nsteami_screen.show()"],
     },
     // clear() needs no show() of its own: every path shows the screen next.
     {
       name: 'clear leaves the show to a show after an if without else',
       xml: seq(clear, ifBlock([title('A')(null)]), show),
-      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title(str('A'))\nsteami_screen.show()"],
+      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1625,13 +1664,13 @@ try {
       name: 'clear leaves the show to a show after an if/else that computes and draws',
       xml: seq(clear, title('T'), ifBlock([title('A')(null)], seq(setVar('temp', 21), title('B'),
         stmt('display_steami_bar', `<value name="VALUE">${cond('temp')}</value>`))), show),
-      include: ["steami_screen.clear()\nsteami_screen.title(str('T'))\nif c0:", 'temp = 21', '\nsteami_screen.show()'],
+      include: ["steami_screen.clear()\nsteami_screen.title('T')\nif c0:", 'temp = 21', '\nsteami_screen.show()'],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
       name: 'clear leaves the show to every branch of an if/elif/else',
       xml: seq(clear, ifBlock([seq(title('A'), show), seq(title('B'), show)], seq(title('C'), show))),
-      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title(str('A'))\n  steami_screen.show()\nelif c1:"],
+      include: ["steami_screen.clear()\nif c0:\n  steami_screen.title('A')\n  steami_screen.show()\nelif c1:"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1643,7 +1682,7 @@ try {
     {
       name: 'clear leaves the show to a branch that leaves after showing',
       xml: loop('controls_repeat', seq(clear, ifBlock([seq(title('A'), show, flow('CONTINUE'))]), title('B'), show))(null),
-      include: ["  steami_screen.clear()\n  if c0:\n    steami_screen.title(str('A'))\n    steami_screen.show()\n    continue"],
+      include: ["  steami_screen.clear()\n  if c0:\n    steami_screen.title('A')\n    steami_screen.show()\n    continue"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1661,7 +1700,7 @@ try {
     {
       name: 'clear leaves the show to a show after a repeat loop that draws',
       xml: seq(clear, loop('controls_repeat', title('A')(null)), show),
-      include: ['steami_screen.clear()\nfor ', "  steami_screen.title(str('A'))\nsteami_screen.show()"],
+      include: ['steami_screen.clear()\nfor ', "  steami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1681,7 +1720,7 @@ try {
       name: 'clear leaves the show to a show after a print to the serial port',
       xml: seq(clear, stmt('communication_serialWrite', `<value name="TEXT">${textXml('V1c')}</value>`), title('A'),
         ifBlock([title('B')(null)], title('C')(null)), show),
-      include: ["steami_screen.clear()\nprint('V1c')\nsteami_screen.title(str('A'))"],
+      include: ["steami_screen.clear()\nprint('V1c')\nsteami_screen.title('A')"],
       exclude: [CLEAR_THEN_SHOW],
     },
     {
@@ -1692,7 +1731,7 @@ try {
     {
       name: 'background leaves the show to the drawing that follows',
       xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">1</field>'), title('A'), show),
-      include: ["steami_screen.clear((255, 255, 255))\nsteami_screen.title(str('A'))\nsteami_screen.show()"],
+      include: ["steami_screen.clear((255, 255, 255))\nsteami_screen.title('A')\nsteami_screen.show()"],
       exclude: [CLEAR_THEN_SHOW],
     },
     // clear() keeps its show(): some path waits or leaves before any show.
@@ -1729,7 +1768,7 @@ try {
     {
       name: 'clear shows when a drawing waits for a button',
       xml: seq(clear, title('', '<block type="io_steami_waitForButton"></block>'), show),
-      include: ['steami_screen.clear()\nsteami_screen.show()\nsteami_screen.title(str(steami_buttons.wait_for_press()))'],
+      include: ['steami_screen.clear()\nsteami_screen.show()\nsteami_screen.title(steami_buttons.wait_for_press())'],
     },
     {
       name: 'clear shows before unknown raw code',
