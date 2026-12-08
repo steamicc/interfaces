@@ -909,6 +909,18 @@ class ScreenCallTests(unittest.TestCase):
             "steami_screen.subtitle(*str(str(h) + '\\nb\\n' + str(h)).split('\\n'))",
         )
 
+    def test_subtitle_line_that_is_a_concatenation_is_chained_flat(self):
+        # steamicc/interfaces#144: `'a\n' + ('b' + str(h))` makes a math_arithmetic block
+        # with text operands, which Blockly refuses; the chain is written flat.
+        self.assertEqual(
+            self.screen("s.subtitle('a', 'b: ' + str(h) + ' u')"),
+            "steami_screen.subtitle(*str('a\\nb: ' + str(h) + ' u').split('\\n'))",
+        )
+        self.assertEqual(
+            self.screen("s.subtitle('x' + str(h), 'y' + str(h))"),
+            "steami_screen.subtitle(*str('x' + str(h) + '\\ny' + str(h)).split('\\n'))",
+        )
+
     def test_subtitle_with_a_line_break_in_a_text_is_left_as_written(self):
         # Each argument is one line: 'a\\nb' is drawn on one line, not split.
         self.assertEqual(self.screen("s.subtitle('a\\nb', 'c')"), "steami_screen.subtitle('a\\nb', 'c')")
@@ -917,7 +929,8 @@ class ScreenCallTests(unittest.TestCase):
     def test_subtitle_of_several_lines_draws_the_same_lines(self):
         # The screen draws each line as a text.
         src = "lines = []\nh = 3\ndef subtitle(*a):\n    lines.extend(str(x) for x in a)\n"
-        for call in ("subtitle('a', 'b')", "subtitle('Pas de jauge', h)", "subtitle(h, 'b', str(h))"):
+        for call in ("subtitle('a', 'b')", "subtitle('Pas de jauge', h)", "subtitle(h, 'b', str(h))",
+                     "subtitle('a', 'b: ' + str(h) + ' u', 'x' + str(h))"):
             out = SteamiNormalizer().normalize(
                 "from steami import Screen\ns = Screen()\nh = 3\ns." + call + "\n"
             ).splitlines()[-1].replace("steami_screen.", "")

@@ -1187,11 +1187,16 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
         # joined with line breaks (adjacent texts merged, as the text block holds them).
         # A text that holds a line break is one line of the call but would become
         # two: such a call stays as it is.
+        # A line that is a concatenation is chained flat with the others: between
+        # parentheses it would make an arithmetic block holding texts (#144).
         parts: list[ast.expr] = []
         for line in node.args:
             parts += [ast.Constant(value="\n"), _ensure_str_operand(line)] if parts else [_ensure_str_operand(line)]
+        text = _concat_parts(parts)
+        if isinstance(text, ast.BinOp):
+            text = _flatten_str_concat(text)
         split = ast.Call(
-            func=ast.Attribute(value=_call("str", _concat_parts(parts)), attr="split", ctx=ast.Load()),
+            func=ast.Attribute(value=_call("str", text), attr="split", ctx=ast.Load()),
             args=[ast.Constant(value="\n")],
             keywords=[],
         )
