@@ -2015,6 +2015,34 @@ if True:
     regenMustInclude: ['def attendre():\n    import machine\n', 'if True:\n    from steami import Screen\n'],
   },
   {
+    // steamicc/interfaces#193: the procedure block holds plain parameter names;
+    // a default value, *args or **kwargs keeps the function as code, with its calls.
+    name: 'function-with-a-default-parameter-stays-code',
+    code: `def f(r, s=3):
+    return r + s
+
+def g(*valeurs, **options):
+    print(len(valeurs))
+
+x = f(1)
+g(1, 2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_block:def f(r, s=3):\n    return r + s'],
+    regenMustInclude: ['def f(r, s=3):\n', 'def g(*valeurs, **options):\n', 'x = f(1)\n'],
+  },
+  {
+    name: 'function-with-plain-parameters-is-a-block',
+    code: `def f(r, s):
+    return r + s
+
+x = f(1, 3)
+`,
+    expectTypes: ['procedures_defreturn', 'procedures_callreturn'],
+    regenMustInclude: ['def f(r, s):\n'],
+  },
+  {
     name: 'global-with-one-name-is-a-block',
     code: `temp = 0
 
