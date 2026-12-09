@@ -423,3 +423,47 @@ test('abortUpload does not blame the board for an error of the page', { timeout:
 	await repl.abortUpload(new TypeError('x is undefined'));
 	assert.deepStrictEqual(consoleMessages, ['code.repl.commandError']);
 });
+
+test('uploadUserCode prints gc.mem_free as a [HELP] line and _manageGraphData ignores upload output (#83)', { timeout: 5000 }, async () => {
+	const replPath = path.join(__dirname, 'MicropythonRepl.js');
+	const chartMessages = [];
+	const sandbox = {
+		console,
+		TextEncoder,
+		TextDecoder,
+		INTERFACE_NAME: 'test',
+		jsonPath: (k) => k,
+		AnsiUp: class {},
+		InterfaceMonitor: {
+			writeConsole() {},
+			scrollToBottom() {},
+			sendDataToChart(msg) { chartMessages.push(msg); }
+		},
+		document: { querySelector: () => null }
+	};
+	vm.runInNewContext(fs.readFileSync(replPath, 'utf8') + '\nthis.MicropythonRepl = MicropythonRepl;', sandbox, { filename: replPath });
+	const serial = { isConnected: true, isDownloading: false, async write() {} };
+	const repl = new sandbox.MicropythonRepl(serial, { progressBar: null });
+
+	// During download, nothing goes to the chart (not even bare numbers).
+	serial.isDownloading = true;
+	repl._manageGraphData('133664');
+	repl._manageGraphData('@Graph:Temp:25.0|');
+	assert.deepStrictEqual(chartMessages, []);
+
+	// After download, [HELP] lines are never plotted, while program data is.
+	serial.isDownloading = false;
+	repl._manageGraphData('[HELP] 133664');
+	repl._manageGraphData('@Graph:Temp:25.0|');
+	repl._manageGraphData('25.5');
+	assert.deepStrictEqual(chartMessages, ['@Graph:Temp:25.0|', '@Graph:Console:25.5|']);
+
+	// uploadUserCode queues gc.mem_free() wrapped in print("[HELP] ...").
+	const { repl: uploadingRepl, serial: uploadSerial } = loadUploadingRepl(preparation());
+	assert.strictEqual(await prepareUpload(uploadingRepl, uploadSerial), null);
+	const items = [];
+	while (!uploadingRepl.Queue.isEmpty()) items.push(uploadingRepl.Queue.dequeue());
+	const queued = items.join('\n');
+	assert.match(queued, /print\("\[HELP\] " \+ str\(gc\.mem_free\(\)\)\)/);
+	assert.doesNotMatch(queued, /import gc;\s*gc\.mem_free\(\)\s*$/m);
+});
