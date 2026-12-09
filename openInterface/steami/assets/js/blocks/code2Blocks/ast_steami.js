@@ -1402,13 +1402,17 @@ wrapPrototype('readinto', function (type, identifier, values, mutations, stateme
 	return makeBlock('sensors_steami_microphoneReadInto', {}, { BUFFER: positional[0] || kwargs.buf });
 });
 
-// Proximity: `proximity.is_near(threshold)`
+// Proximity: `proximity.is_near(threshold_mm=100)`
 wrapPrototype('is_near', function (type, identifier, values, mutations, statementsNode) {
 	const info = steamiClassInfo(identifier);
 	if (info?.shortName !== 'Proximity') return null;
-	markInstanceUsed(identifier);
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
-	const threshold = positional[0] || kwargs.threshold_mm || kwargs.threshold || numNode(100);
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length > 1 || kwKeys.some((k) => k !== 'threshold_mm')) return null;
+	if (positional.length >= 1 && kwargs.threshold_mm) return null;
+	markInstanceUsed(identifier);
+	const threshold = positional[0] || kwargs.threshold_mm || numNode(100);
 	return makeBlock('sensors_steami_isNear', {}, { THRESHOLD: threshold });
 });
 
@@ -1485,14 +1489,21 @@ wrapPrototype('wait_for_press', function (type, identifier, values, mutations, s
 	return timeout ? makeBlock('io_steami_waitForButton', {}, { TIMEOUT: timeout }) : makeBlock('io_steami_waitForButton');
 });
 
-// Buzzer: tone(freq, duration) & no_tone()
+// Buzzer: tone(frequency, duration_ms=0) & no_tone()
 wrapPrototype('tone', function (type, identifier, values, mutations, statementsNode) {
 	if (identifier && identifier !== 'steami') return null;
-	markSteamiUsed();
+	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
-	const freq = unwrapInt(positional[0] || kwargs.frequency || kwargs.freq || numNode(440));
+	const kwKeys = Object.keys(kwargs);
+	if (positional.length > 2 || kwKeys.some((k) => k !== 'frequency' && k !== 'duration_ms')) return null;
+	if (positional.length >= 1 && kwargs.frequency) return null;
+	if (positional.length >= 2 && kwargs.duration_ms) return null;
+	const rawFreq = positional[0] || kwargs.frequency;
+	if (!rawFreq) return null;
+	markSteamiUsed();
+	const freq = unwrapInt(rawFreq);
 	// lib default duration_ms=0: continuous until no_tone().
-	const duration = unwrapInt(positional[1] || kwargs.duration_ms || kwargs.duration || numNode(0));
+	const duration = unwrapInt(positional[1] || kwargs.duration_ms || numNode(0));
 	return makeBlock('io_steami_tone', {}, { FREQ: freq, DURATION: duration });
 });
 

@@ -2400,6 +2400,34 @@ print(t)
     forbiddenTypes: ['text_newline'],
     regenMustInclude: ["t = str(a) + '\\n' + str(b)\n", "steami_screen.subtitle(*str(str(a) + '\\n' + str(b)).split('\\n'))\n"],
   },
+  {
+    // steamicc/interfaces#137: tone() and is_near() accept only the library's
+    // keyword names (frequency, duration_ms, threshold_mm).
+    name: 'tone-and-is-near-library-keywords',
+    code: `from steami import Proximity, tone
+
+p = Proximity()
+print(p.is_near(threshold_mm=80))
+tone(frequency=440, duration_ms=200)
+`,
+    expectTypes: ['sensors_steami_isNear', 'io_steami_tone'],
+    regenMustInclude: ['steami_proximity.is_near(80)', 'tone(int(440), int(200))'],
+  },
+  {
+    // steamicc/interfaces#137: keyword names the library rejects stay raw code.
+    name: 'tone-and-is-near-invalid-keywords-stay-raw',
+    code: `from steami import Proximity, tone
+
+p = Proximity()
+print(p.is_near(threshold=80))
+tone(freq=440, duration=200)
+tone(440, duration=200)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_isNear', 'io_steami_tone'],
+    regenMustInclude: ['is_near(threshold=80)', 'tone(freq=440, duration=200)', 'tone(440, duration=200)'],
+  },
 ];
 
 const tab = await openTab();
