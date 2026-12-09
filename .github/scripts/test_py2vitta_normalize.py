@@ -1778,6 +1778,70 @@ class ScopeAgreementTests(unittest.TestCase):
         self.assertIn("global steami_radio\n    steami_radio.advertise('A', 200)\n", out)
         self.assertNotIn("r = Radio()", out)
 
+    FAKE_STEAMI = (
+        "class Radio:\n"
+        "    def advertise(self, *args, **kwargs):\n"
+        "        print('advertise', args, kwargs)\n"
+        "class Distance:\n"
+        "    def cm(self):\n"
+        "        return 42\n"
+    )
+
+    def run_with_fake_steami(self, source: str) -> str:
+        fake = type(sys)("steami")
+        exec(self.FAKE_STEAMI, fake.__dict__)  # noqa: S102 - test module only
+        with mock.patch.dict(sys.modules, {"steami": fake}):
+            return run(source)
+
+    def test_global_under_a_function_where_the_name_is_local_blocks_the_rename(self):
+        # g's `global r` is the module's r, inside f where r is a parameter.
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f(r):\n"
+            "    def g():\n"
+            "        global r\n"
+            "        r.advertise('A', 200, size=2)\n"
+            "    return g\n"
+            "f(0)()\n"
+            "r.advertise('B', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("        global r\n        r.advertise('A', 200, size=2)\n", out)
+        self.assertNotIn("steami_radio", out)
+        self.assertEqual(self.run_with_fake_steami(out).splitlines()[0], "advertise ('A', 200) {'size': 2}")
+
+    def test_class_in_a_function_binding_the_name_keeps_the_object_raw(self):
+        src = (
+            "from steami import Distance\n"
+            "d = Distance()\n"
+            "def f():\n"
+            "    class K:\n"
+            "        d = 3\n"
+            "    return K.d\n"
+            "print(f(), d.cm())\n"
+        )
+        out = normalize(src)
+        self.assertIn("        d = 3\n", out)
+        self.assertNotIn("steami_distance", out)
+        self.assertEqual(self.run_with_fake_steami(out), self.run_with_fake_steami(src))
+
+    def test_match_capture_keeps_the_object_raw(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f(x):\n"
+            "    match x:\n"
+            "        case r:\n"
+            "            return r\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("r.advertise('A', 200, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
     def test_del_keeps_the_object_raw(self):
         src = (
             "from steami import Radio\n"

@@ -2871,6 +2871,129 @@ del r
     regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)", 'del r'],
     regenMustExclude: ['steami_radio'],
   },
+  {
+    // A `global r` in g, under f where r is a parameter: g reads the module's r.
+    name: 'scope-188-global-under-a-function-where-the-name-is-local',
+    code: `from steami import Radio
+
+r = Radio()
+
+def f(r):
+    def g():
+        global r
+        r.advertise('A', 200, size=2)
+    return g
+
+f(0)()
+r.advertise('B', 200, size=2)
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    allowGeneric: true,
+    countTypes: {communication_steami_radio_advertise: 1},
+    regenMustInclude: ["r.advertise('A', 200, size=2)", "steami_radio.advertise('B', 200)"],
+  },
+  {
+    // A class attribute `d` in a class inside a function.
+    name: 'scope-188-class-in-a-function-binding-the-name-keeps-the-object-raw',
+    code: `from steami import Distance
+
+d = Distance()
+
+def f():
+    class K:
+        d = 3
+    return K.d
+
+print(f(), d.cm())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_distance'],
+    regenMustInclude: ['d = 3', 'd = Distance()', 'd.cm()'],
+    regenMustExclude: ['steami_distance'],
+  },
+  {
+    name: 'scope-188-match-capture-keeps-the-object-raw',
+    code: `from steami import Radio
+
+r = Radio()
+
+def f(x):
+    match x:
+        case r:
+            return r
+
+r.advertise('A', 200, size=2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)"],
+    regenMustExclude: ['steami_radio'],
+  },
+  {
+    name: 'scope-188-meters-block',
+    code: `from steami import Distance
+
+d = Distance()
+print(d.cm() / 100)
+print((d.cm()) / (100))
+`,
+    expectTypes: ['sensors_steami_distance'],
+    countTypes: {sensors_steami_distance: 2, math_arithmetic: 0},
+    fieldsMustInclude: ['sensors_steami_distance.UNIT=Meter'],
+    fieldsMustExclude: ['sensors_steami_distance.UNIT=Centimeter'],
+    regenMustInclude: ['steami_distance.cm() / 100'],
+  },
+  {
+    name: 'scope-188-meters-block-needs-the-integer-100',
+    code: `from steami import Distance
+
+d = Distance()
+print(d.cm() / 100.0)
+`,
+    // An arithmetic block, which writes the number back as 100.
+    expectTypes: ['sensors_steami_distance', 'math_arithmetic'],
+    fieldsMustInclude: ['sensors_steami_distance.UNIT=Centimeter'],
+    fieldsMustExclude: ['sensors_steami_distance.UNIT=Meter'],
+  },
+  {
+    name: 'scope-188-meters-block-needs-a-steami-distance',
+    code: `foo = make()
+print(foo.cm() / 100)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_distance'],
+    regenMustInclude: ['foo.cm() / 100'],
+  },
+  {
+    name: 'scope-188-meters-block-needs-one-distance',
+    code: `from steami import Distance
+
+d = Distance()
+e = Distance()
+print(d.cm() / 100)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_distance'],
+    regenMustInclude: ['d.cm() / 100'],
+    regenMustExclude: ['steami_distance'],
+  },
+  {
+    // The meters block has no argument: `cm(5)` stays code.
+    name: 'scope-188-meters-block-keeps-an-argument',
+    code: `from steami import Distance
+
+d = Distance()
+print(d.cm(5) / 100)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    fieldsMustExclude: ['sensors_steami_distance.UNIT=Meter'],
+    regenMustInclude: ['.cm(5) / 100'],
+  },
 ];
 
 const tab = await openTab();
@@ -2909,7 +3032,9 @@ try {
       const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
       const classes = p2b._classes;
       const xmlText = CodeManager.getSharedInstance()._workspaceToXml();
-      return {errors, blocks, generic, regen, classes, xmlLength: xmlText.length};
+      const fields = ws.getAllBlocks(false).flatMap(b => b.inputList.flatMap(i => i.fieldRow
+        .filter(f => f.name).map(f => b.type + '.' + f.name + '=' + f.getValue())));
+      return {errors, blocks, generic, regen, classes, fields, xmlLength: xmlText.length};
     })()`);
 
     const forbidden = (tc.forbiddenTypes || []).filter(t => res.blocks.includes(t));
@@ -2921,7 +3046,9 @@ try {
       .filter(([t, n]) => res.blocks.filter(b => b === t).length !== n)
       .map(([t, n]) => `${t}: ${res.blocks.filter(b => b === t).length} instead of ${n}`);
     const genericMissing = (tc.genericMustInclude || []).filter(g => !res.generic.includes(g));
-    const ok = (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
+    const fieldsMissing = (tc.fieldsMustInclude || []).filter(f => !res.fields.includes(f));
+    const fieldsUnexpected = (tc.fieldsMustExclude || []).filter(f => res.fields.includes(f));
+    const ok = fieldsMissing.length === 0 && fieldsUnexpected.length === 0 && (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
       && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0
       && regenUnexpected.length === 0 && res.errors.length === 0 && miscounted.length === 0
       && genericMissing.length === 0;
@@ -2936,6 +3063,8 @@ try {
       if (regenUnexpected.length) console.log('  regen unexpected:', regenUnexpected);
       if (miscounted.length) console.log('  miscounted:', miscounted);
       if (genericMissing.length) console.log('  generic missing:', genericMissing);
+      if (fieldsMissing.length) console.log('  fields missing:', fieldsMissing);
+      if (fieldsUnexpected.length) console.log('  fields unexpected:', fieldsUnexpected);
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
