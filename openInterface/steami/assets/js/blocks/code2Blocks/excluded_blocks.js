@@ -141,6 +141,7 @@ const AUTHORIZED_BLOCKS_COMMUNICATION = [
     "communication_steami_radio_rssi",
     "communication_steami_radio_devices",
     "communication_steami_radio_name",
+    "communication_steami_thermometer",
 ];
 
 /**

@@ -24,7 +24,25 @@ const FUNCTIONS_STEAMI = {
         return bool(config.get_accelerometer_calibration())
     if sensor == 'microphone':
         return bool(config.get_microphone_calibration())
-    return bool(config.get_temperature_calibration(sensor))`
+    return bool(config.get_temperature_calibration(sensor))`,
+    BLE_THERMOMETER: `def steami_ble_thermometer():
+    ble = bluetooth.BLE()
+    ble.active(True)
+    handle = ble.gatts_register_services(((bluetooth.UUID(6170), ((bluetooth.UUID(10862), bluetooth.FLAG_READ),)),))[0][0]
+    name = 'STeaMi-{:02X}{:02X}'.format(*ble.config('mac')[1][-2:]).encode()
+    advert = bytes([2, 1, 6, 3, 3, 26, 24, len(name) + 1, 9]) + name
+
+    def irq(event, data):
+        if event == 2:
+            ble.gap_advertise(250000, adv_data=advert, connectable=True)
+
+    def publish(celsius):
+        if celsius == celsius:
+            hundredths = int(celsius * 100)
+            ble.gatts_write(handle, bytes([hundredths & 255, hundredths >> 8 & 255]))
+    ble.irq(irq)
+    ble.gap_advertise(250000, adv_data=advert, connectable=True)
+    return publish`
 };
 function steamiImport(name) {
     Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));

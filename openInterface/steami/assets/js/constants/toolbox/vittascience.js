@@ -575,6 +575,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'communication_steami_radio_devices',
                         'communication_steami_radio_scan',
                         'communication_steami_radio_name',
+                        'communication_steami_thermometer',
                         'communication_BLE_SendData',
                         'communication_BLE_ReadData'
                     ]
