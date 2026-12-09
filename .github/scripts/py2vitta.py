@@ -805,14 +805,6 @@ def _strip_string_statements(tree: ast.AST) -> None:
                 setattr(parent, field, kept)
 
 
-def _is_num_const(node: ast.AST) -> bool:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-        return True
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-        return _is_num_const(node.operand)
-    return False
-
-
 def _is_const_expr(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant):
         return True
@@ -2963,8 +2955,9 @@ class SteamiNormalizer(ast.NodeTransformer):
                 )
                 return node
 
-        # Keep `min(max(val, lo), hi)` intact and normalize `max(lo, min(hi, val))` -> `min(max(val, lo), hi)`
-        # so code2Blocks maps clamp patterns to native `math_constrain`.
+        # Keep `min(max(val, lo), hi)` intact so code2Blocks maps it to native
+        # `math_constrain`. Leave `max(lo, min(hi, val))` as written: the two
+        # forms differ when `val` is NaN or when `lo > hi` (steamicc/interfaces#162).
         if isinstance(node.func, ast.Name) and not node.keywords and len(node.args) == 2:
             if (
                 node.func.id == "min"
@@ -2989,35 +2982,6 @@ class SteamiNormalizer(ast.NodeTransformer):
                     ],
                     keywords=[],
                 )
-            if node.func.id == "max":
-                for min_idx in (0, 1):
-                    other_idx = 1 - min_idx
-                    cand = node.args[min_idx]
-                    if (
-                        isinstance(cand, ast.Call)
-                        and isinstance(cand.func, ast.Name)
-                        and cand.func.id == "min"
-                        and len(cand.args) == 2
-                        and not cand.keywords
-                    ):
-                        lo = self.visit(node.args[other_idx])
-                        m0, m1 = self.visit(cand.args[0]), self.visit(cand.args[1])
-                        if _is_num_const(m0) and not _is_num_const(m1):
-                            val, hi = m1, m0
-                        else:
-                            val, hi = m0, m1
-                        return ast.Call(
-                            func=ast.Name(id="min", ctx=ast.Load()),
-                            args=[
-                                ast.Call(
-                                    func=ast.Name(id="max", ctx=ast.Load()),
-                                    args=[val, lo],
-                                    keywords=[],
-                                ),
-                                hi,
-                            ],
-                            keywords=[],
-                        )
 
         if isinstance(node.func, ast.Name) and node.func.id in SEQUENCE_FUNCS:
             node.args = [self._tuple_to_list(a) if isinstance(a, ast.Tuple) else a for a in node.args]
