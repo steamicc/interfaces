@@ -79,6 +79,7 @@ const STEAMI_SELF_SHOWING = new Set([
 // Every other display_steami_* statement only draws in the frame.
 const STEAMI_STRAIGHT_STATEMENTS = new Set([
     "variables_set",
+    "variables_increment",
     "communication_serialWrite",
     "math_change",
     "lists_setIndex",

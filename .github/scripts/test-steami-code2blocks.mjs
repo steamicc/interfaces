@@ -1982,6 +1982,67 @@ def lire():
     regenMustInclude: ['    global temp, hum\n'],
   },
   {
+    // steamicc/interfaces#192: an import protected by try stays where it is, as
+    // code; moved to the head, it raised the error that except should catch.
+    name: 'import-inside-try-stays-in-place',
+    code: `try:
+    import bluetooth
+except ImportError:
+    bluetooth = None
+
+if bluetooth:
+    print('BLE')
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_block:import bluetooth'],
+    regenMustInclude: ['try:\n    import bluetooth\nexcept ImportError:\n'],
+    regenMustExclude: ['    pass\n'],
+  },
+  {
+    // steamicc/interfaces#192: an import inside a function or an if stays there too.
+    name: 'import-inside-a-function-stays-in-place',
+    code: `def attendre():
+    import machine
+    machine.idle()
+
+if True:
+    from steami import Screen
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_block:import machine', 'untranslatable_block:from steami import Screen'],
+    regenMustInclude: ['def attendre():\n    import machine\n', 'if True:\n    from steami import Screen\n'],
+  },
+  {
+    // steamicc/interfaces#193: the procedure block holds plain parameter names;
+    // a default value, *args or **kwargs keeps the function as code, with its calls.
+    name: 'function-with-a-default-parameter-stays-code',
+    code: `def f(r, s=3):
+    return r + s
+
+def g(*valeurs, **options):
+    print(len(valeurs))
+
+x = f(1)
+g(1, 2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    genericMustInclude: ['untranslatable_block:def f(r, s=3):\n    return r + s'],
+    regenMustInclude: ['def f(r, s=3):\n', 'def g(*valeurs, **options):\n', 'x = f(1)\n'],
+  },
+  {
+    name: 'function-with-plain-parameters-is-a-block',
+    code: `def f(r, s):
+    return r + s
+
+x = f(1, 3)
+`,
+    expectTypes: ['procedures_defreturn', 'procedures_callreturn'],
+    regenMustInclude: ['def f(r, s):\n'],
+  },
+  {
     name: 'global-with-one-name-is-a-block',
     code: `temp = 0
 
@@ -2728,17 +2789,20 @@ r.advertise('A', 200, size=2)
     regenMustExclude: ['size=2'],
   },
   {
-    name: 'scope-188-import-steami-in-if-is-a-steami-import',
+    // An import in an if stays there, as code (steamicc/interfaces#192): moved to
+    // the head, it would run when the condition is false. The radio of a module
+    // imported that way stays code too, with its arguments.
+    name: 'scope-188-import-steami-in-if-stays-in-place',
     code: `import sys
 if sys.platform:
     import steami
 r = steami.Radio()
 r.advertise('A', 200, size=2)
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
+    expectTypes: [],
     allowGeneric: true,
-    regenMustInclude: ["steami_radio.advertise('A', 200)"],
-    regenMustExclude: ['size=2'],
+    genericMustInclude: ['untranslatable_block:import steami'],
+    regenMustInclude: ['if sys.platform:\n    import steami\n', 'size=2'],
   },
   {
     // A constructor call under a shadowed class name still counts as a second Radio.

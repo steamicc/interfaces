@@ -2263,8 +2263,7 @@ function keepTextOfCall(node) {
 	return node;
 }
 
-utils.callInterceptors.push((node) => {
-	if (!node.steamiKeepStr) return null;
+function strBlock(node) {
 	return {
 		type: 'variables_force_type',
 		fields: { TYPE: 'TEXT' },
@@ -2273,6 +2272,19 @@ utils.callInterceptors.push((node) => {
 		statementsNode: { VALUE: unwrapStr(node) },
 		statement: null,
 	};
+}
+
+utils.callInterceptors.push((node) => (node.steamiKeepStr ? strBlock(node) : null));
+
+// The shared translation drops the str() of a call for print(str(f())), whose
+// block writes the str() back, but it drops it everywhere: `t = str(round(x, 1))`
+// stored a number (steamicc/interfaces#187). Out of a print or a concatenation
+// (the same test as the shared translation), the str() stays.
+utils.callInterceptors.push((node, parent) => {
+	const inner = unwrapStr(node);
+	if (inner === node || unwrapParens(inner)?.type !== 'call') return null;
+	if (parent && (parent.text?.match(/print/g) || parent.type === 'binary_operator')) return null;
+	return strBlock(node);
 });
 
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
@@ -3075,6 +3087,43 @@ utils.translateFinallyClause = true;
 		};
 		keepsAllNames.steamiKeepsAllNames = true;
 		p2b.determineGlobalBlockType = keepsAllNames;
+	}
+}
+
+// The shared translation moves every import to the head of the program and
+// leaves `pass` in its place: an import inside a try, an if or a with lost its
+// protection (`except ImportError` no longer caught it). An import below the
+// top level stays code, where it is (steamicc/interfaces#192).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineImportBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineImportBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsNestedImports) {
+		const keepsNestedImports = function (node, ...rest) {
+			return node.start?.column > 0 ? this.untranslatableBlock(node) : generic.call(this, node, ...rest);
+		};
+		keepsNestedImports.steamiKeepsNestedImports = true;
+		p2b.determineImportBlockType = keepsNestedImports;
+	}
+}
+
+// The procedure blocks hold plain parameter names: `def f(r, s=3):` came back
+// as `def f(r):` and a call `f(1)` that worked raised a TypeError. A function
+// with another kind of parameter (default value, annotation, *args, **kwargs,
+// a lone * or /) stays code, with its calls (steamicc/interfaces#193).
+const PLAIN_PARAMETER_TOKENS = new Set(['identifier', '(', ')', ',', 'comment']);
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineFunctionBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineFunctionBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsParameterForms) {
+		const keepsParameterForms = function (node, ...rest) {
+			const parameters = node.children?.find((child) => child.type === 'parameters');
+			const plain = (parameters?.children || []).every((child) => PLAIN_PARAMETER_TOKENS.has(child.type));
+			return plain ? generic.call(this, node, ...rest) : this.untranslatableBlock(node);
+		};
+		keepsParameterForms.steamiKeepsParameterForms = true;
+		p2b.determineFunctionBlockType = keepsParameterForms;
 	}
 }
 
