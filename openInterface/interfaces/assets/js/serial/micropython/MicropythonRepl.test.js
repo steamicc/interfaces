@@ -41,7 +41,7 @@ function decodePythonLiteral(literal) {
 
 function writtenChunks(commands) {
 	assert.match(commands[0], /^f = open\(/);
-	assert.strictEqual(commands[commands.length - 1], 'f.close()');
+	assert.strictEqual(commands[commands.length - 1], 'f.close(); del f');
 	return commands.slice(1, -1).map((cmd) => {
 		const match = /^f\.write\((".*")\)$/.exec(cmd);
 		assert.ok(match, cmd);
@@ -57,7 +57,7 @@ test('ASCII sources are cut every chunk length, as before escaping existed', () 
 	for (let i = 0; i < source.length; i += 32) {
 		expected.push('f.write(' + JSON.stringify(source.slice(i, i + 32)) + ')');
 	}
-	assert.deepStrictEqual(commands, ['f = open("main.py", "w")', ...expected, 'f.close()']);
+	assert.deepStrictEqual(commands, ['f = open("main.py", "w")', ...expected, 'f.close(); del f']);
 });
 
 test('escaped chunks never exceed the chunk length nor split an escape', () => {
@@ -466,4 +466,19 @@ test('uploadUserCode prints gc.mem_free as a [HELP] line and _manageGraphData ig
 	const queued = items.join('\n');
 	assert.match(queued, /print\("\[HELP\] " \+ str\(gc\.mem_free\(\)\)\)/);
 	assert.doesNotMatch(queued, /import gc;\s*gc\.mem_free\(\)\s*$/m);
+});
+
+test('uploadUserCode deletes its temporary globals and variables_getter skips dunder names (#89)', { timeout: 5000 }, async () => {
+	const { repl, serial } = loadUploadingRepl(preparation());
+	assert.strictEqual(await prepareUpload(repl, serial), null);
+	const items = [];
+	while (!repl.Queue.isEmpty()) items.push(repl.Queue.dequeue());
+	const queued = items.join('\n');
+	assert.match(queued, /^f\.close\(\); del f$/m);
+	assert.match(queued, /;\s*del s, total_bytes, used_bytes\b/);
+
+	const getterPath = path.resolve(__dirname, '../../../lib/variables_getter.py');
+	const getterSrc = fs.readFileSync(getterPath, 'utf8');
+	assert.match(getterSrc, /name\.startswith\('__'\)/);
+	assert.match(getterSrc, /'variablesGetter'/);
 });
