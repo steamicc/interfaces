@@ -72,6 +72,11 @@ async function openTab() {
   return {request, evaluate, close};
 }
 
+// Programs of the py2vitta-equal fixtures: the helper functions of the blocks are in the code as the blocks write them.
+const fixtureProgram = (name) => readFile(new URL(`fixtures/py2vitta-equal/${name}`, import.meta.url), 'utf8');
+const BOARD_CONFIG_PROGRAM = await fixtureProgram('carte-nom-etalonnage.py');
+const BLE_THERMOMETER_PROGRAM = await fixtureProgram('thermometre-bluetooth.py');
+
 const CASES = [
   {
     name: 'indent-nested',
@@ -2227,6 +2232,62 @@ print(str(r) + ' ' + o)
     expectTypes: ['io_steami_printInfo', 'io_steami_boardRevision', 'io_steami_boardOrigin'],
     regenMustInclude: ['from steami import Steami\n', 'Steami.print_info()\n', 'r = Steami.revision()\n',
       'o = Steami.origin()\n'],
+  },
+  {
+    // The configuration zone: the board name (read, written) and the calibrations it keeps. Each block calls a helper
+    // function of FUNCTIONS_STEAMI that is in the program; it comes back with the helpers.
+    name: 'board-config-name-and-calibration-blocks',
+    code: BOARD_CONFIG_PROGRAM,
+    expectTypes: ['io_steami_boardName', 'io_steami_setBoardName', 'io_steami_calibrationStored'],
+    countTypes: {io_steami_boardName: 2, io_steami_setBoardName: 1, io_steami_calibrationStored: 2},
+    fieldsMustInclude: ['io_steami_calibrationStored.SENSOR=magnetometer', 'io_steami_calibrationStored.SENSOR=microphone'],
+    regenMustInclude: ['def steami_board_name():\n', 'def steami_set_board_name(name):\n',
+      'def steami_calibration_stored(sensor):\n', "if steami_board_name() == '':\n",
+      "    steami_set_board_name('STeaMi-1')\n", "steami_calibration_stored('magnetometer')",
+      "steami_calibration_stored('microphone')", 'config.load_strict()\n', 'config.save()\n'],
+  },
+  {
+    // Every calibration of the menu, with the helper functions of the blocks only called: the blocks put them back.
+    name: 'calibration-stored-every-sensor',
+    code: `from steami import Steami
+print(str(steami_calibration_stored('magnetometer')))
+print(str(steami_calibration_stored('accelerometer')))
+print(str(steami_calibration_stored('microphone')))
+print(str(steami_calibration_stored('bme280')))
+print(str(steami_calibration_stored('wsen_hids')))
+print(str(steami_calibration_stored('wsen_pads')))
+`,
+    expectTypes: ['io_steami_calibrationStored'],
+    countTypes: {io_steami_calibrationStored: 6},
+    fieldsMustInclude: ['magnetometer', 'accelerometer', 'microphone', 'bme280', 'wsen_hids', 'wsen_pads']
+      .map(k => 'io_steami_calibrationStored.SENSOR=' + k),
+    regenMustInclude: ['def steami_calibration_stored(sensor):\n', "bool(config.get_temperature_calibration(sensor))",
+      "steami_calibration_stored('wsen_pads')"],
+  },
+  {
+    // The Bluetooth thermometer: the factory runs once before the program, the block updates the value in the loop.
+    name: 'ble-thermometer-block',
+    code: BLE_THERMOMETER_PROGRAM,
+    expectTypes: ['communication_steami_thermometer', 'sensors_steami_temperature'],
+    countTypes: {communication_steami_thermometer: 1},
+    regenMustInclude: ['import bluetooth\n', 'def steami_ble_thermometer():\n',
+      'bluetooth.UUID(6170)', 'bluetooth.UUID(10862)', 'steami_ble_publish = steami_ble_thermometer()\n',
+      'steami_ble_publish(steami_temperature.read())\n'],
+    regenMustExclude: ['aioble', 'asyncio'],
+  },
+  {
+    // The thermometer with a computed value and with its helper only called.
+    name: 'ble-thermometer-computed-value',
+    code: `import bluetooth
+import utime
+mesure = 20
+while True:
+    steami_ble_publish(mesure + 1.5)
+    utime.sleep_ms(500)
+`,
+    expectTypes: ['communication_steami_thermometer'],
+    regenMustInclude: ['steami_ble_publish(mesure + 1.5)\n', 'def steami_ble_thermometer():\n',
+      'steami_ble_publish = steami_ble_thermometer()\n'],
   },
   {
     // steamicc/interfaces#157: the addresses answering on each I2C bus.
