@@ -138,12 +138,12 @@ async function saveScreenshot(browser, filename) {
   await writeFile(join(reportDir, filename), Buffer.from(screenshot.data, 'base64'));
 }
 
-async function startProgram(browser, revision, code) {
+async function startProgram(browser, revision, code, {hidden = false} = {}) {
   const {request, evaluate} = browser;
   await request('Emulation.setDeviceMetricsOverride', {
     width: 1440, height: 960, deviceScaleFactor: 1, mobile: false,
   });
-  if (jobs > 1) {
+  if (jobs > 1 || hidden) {
     // Chrome hides the previous tab when another worker opens a tab.
     // Keep each scenario running as it would in its own foreground window.
     await request('Page.addScriptToEvaluateOnNewDocument', {
@@ -809,6 +809,106 @@ async function testLibraryApi(revision, result) {
   }
 }
 
+async function testRadioBetweenEditors(revision, result) {
+  // steamicc/interfaces#180: as the micro:bit radio of Vittascience, two
+  // simulated boards talk through the multiEditor entry of localStorage. Two
+  // tabs of the same origin are two editors: A advertises, B listens and
+  // answers with its step, which A waits for.
+  const sender = await newBrowserTab();
+  const receiver = await newBrowserTab();
+  const prelude = [
+    'import time',
+    'from steami import Radio',
+    '',
+    'def check(name, ok):',
+    '    print(("ok " if ok else "FAIL ") + name)',
+    '',
+    'def wait(condition, ms=8000):',
+    '    start = time.ticks_ms()',
+    '    while not condition():',
+    '        if time.ticks_ms() - start > ms:',
+    '            return False',
+    '        time.sleep_ms(20)',
+    '    return True',
+    '',
+    'radio = Radio()',
+  ];
+  try {
+    await startProgram(sender, revision, [
+      ...prelude,
+      'radio.listen()',
+      'radio.advertise("STeaMi-A", 42)',
+      'radio.advertise("STeaMi-A", 42)',
+      'check("A step 1", wait(lambda: radio.value("STeaMi-B") == 1, 20000))',
+      'radio.advertise("STeaMi-A", 43)',
+      'check("A step 2", wait(lambda: radio.value("STeaMi-B") == 2))',
+      'radio.stop_advertising()',
+      'check("A step 3", wait(lambda: radio.value("STeaMi-B") == 3))',
+      'check("A does not hear itself", radio.devices() == ["STeaMi-B"])',
+      'radio.end()',
+      'print("done A")',
+      '',
+    ].join('\n'), {hidden: true});
+    await startProgram(receiver, revision, [
+      ...prelude,
+      'radio.set_max_age(600)',
+      'check("B silent before listening", radio.devices() == [])',
+      'radio.listen()',
+      'check("B hears A", wait(lambda: radio.devices() == ["STeaMi-A"]))',
+      'check("B value and rssi", radio.value("STeaMi-A") == 42 and radio.rssi("STeaMi-A") == -60)',
+      'check("B received once", radio.received("STeaMi-A") and not radio.received("STeaMi-A"))',
+      'check("B prefix", radio.devices("STeaMi-") == ["STeaMi-A"] and radio.devices("X") == [])',
+      'check("B unknown name", radio.value("STeaMi-Z") is None and radio.rssi("STeaMi-Z") is None)',
+      'time.sleep_ms(1000)',
+      'check("B kept while A advertises", radio.devices() == ["STeaMi-A"] and not radio.received("STeaMi-A"))',
+      'check("B scan", radio.scan(200) == 1 and radio.received("STeaMi-A"))',
+      'radio.advertise("STeaMi-B", 1)',
+      'check("B new value", wait(lambda: radio.value("STeaMi-A") == 43) and radio.received("STeaMi-A")',
+      '      and not radio.received("STeaMi-A"))',
+      'radio.advertise("STeaMi-B", 2)',
+      'check("B still hears A", radio.devices() == ["STeaMi-A"])',
+      'check("B forgets A after max_age", wait(lambda: radio.devices() == [], 3000)',
+      '      and radio.value("STeaMi-A") is None and radio.rssi("STeaMi-A") is None)',
+      'radio.advertise("STeaMi-B", 3)',
+      'time.sleep_ms(1500)',
+      'radio.end()',
+      'print("done B")',
+      '',
+    ].join('\n'), {hidden: true});
+    const state = tab => tab.evaluate(`({
+      error: (() => {
+        const element = document.querySelector("#error-message");
+        return element?.getClientRects().length ? element.innerText.trim() : "";
+      })(),
+      console: document.querySelector("#console").innerText,
+    })`);
+    const texts = {};
+    await until('both boards finished', async () => {
+      for (const [label, tab] of [['A', sender], ['B', receiver]]) {
+        const {error, console: text} = await state(tab);
+        if (error) throw new Error(`simulator error in ${label}: ${error.slice(0, 200)}`);
+        texts[label] = text;
+      }
+      return /^done A$/m.test(texts.A) && /^done B$/m.test(texts.B);
+    }, 60000);
+    const failures = [texts.A, texts.B].join('\n').split('\n').filter(line => line.startsWith('FAIL '));
+    if (failures.length) throw new Error(failures.join(', '));
+    // The console shows each new frame once, not each refresh.
+    const shown = texts.A.split('\n').filter(line => / STeaMi-A = 42$/.test(line)).length;
+    if (shown !== 1) throw new Error(`advertisement of A shown ${shown} times in its console`);
+    if (!/ STeaMi-A = 43$/m.test(texts.A)) throw new Error('changed advertisement of A not shown');
+    const capture = revision + '-radio-entre-editeurs.png';
+    await saveScreenshot(receiver, capture).then(() => result.captures.push(capture), () => {});
+  } catch (error) {
+    const failure = revision + '-radio-echec.png';
+    await saveScreenshot(receiver, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await sender.close();
+    await receiver.close();
+  }
+}
+
 async function testMagnetometerSave(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1152,6 +1252,7 @@ if (options.wiki) {
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
       ['API identique à micropython-steami-lib', testLibraryApi],
+      ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
       ['Panneau des variables dans le moniteur', testVariablesPanel],
       ['Curseurs des capteurs via les accesseurs de puces de Steami', testChipAccessorSliders],
