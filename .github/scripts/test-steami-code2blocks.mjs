@@ -862,7 +862,7 @@ while True:
     s.circle(s.u(64), s.u(64), s.u(20))
     s.rect(s.u(10), s.u(10), s.u(30), s.u(20))
     s.triangle(s.u(10), s.u(10), s.u(20), s.u(30), s.u(40), s.u(10), fill=True)
-    s.arc(64, 64, 30, 0, 180, width=3)
+    s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=s.u(3))
     s.show()
 `,
     expectTypes: [
@@ -980,7 +980,7 @@ print(nom)
     code: `from steami import Screen
 
 s = Screen()
-s.arc(120, 120, 50, 0, 90)
+s.arc(s.u(64), s.u(64), s.u(30), 0, 90)
 s.arc(120, 120, 50, 0, 90, s.RED, 3)
 `,
     expectTypes: ['display_steami_arc'],
@@ -2427,6 +2427,43 @@ tone(440, duration=200)
     allowGeneric: true,
     forbiddenTypes: ['sensors_steami_isNear', 'io_steami_tone'],
     regenMustInclude: ['is_near(threshold=80)', 'tone(freq=440, duration=200)', 'tone(440, duration=200)'],
+  },
+  {
+    // steamicc/interfaces#154: arc() and pixel() convert to 128-grid blocks
+    // when their coordinates (and arc width) are in screen.u().
+    name: 'arc-and-pixel-in-screen-units',
+    code: `from steami import Screen
+
+s = Screen()
+s.pixel(s.u(10), s.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))
+s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=s.u(2))
+s.show()
+`,
+    expectTypes: ['display_steami_setOledPixel', 'display_steami_arc', 'display_steami_show'],
+    regenMustInclude: [
+      'steami_screen.pixel(steami_screen.u(10), steami_screen.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))',
+      'steami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(30), 0, 180, width=steami_screen.u(2))',
+    ],
+  },
+  {
+    // steamicc/interfaces#154: arc() and pixel() in raw pixel coordinates stay raw code.
+    name: 'arc-and-pixel-raw-pixels-stay-raw',
+    code: `from steami import Screen
+
+s = Screen()
+s.pixel(10, 20)
+s.pixel(10, 20, ((255, 255, 255) if (1) else (0, 0, 0)))
+s.arc(64, 64, 30, 0, 180)
+s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_setOledPixel', 'display_steami_arc'],
+    regenMustInclude: [
+      's.pixel(10, 20)',
+      's.arc(64, 64, 30, 0, 180)',
+      'width=3)',
+    ],
   },
 ];
 
