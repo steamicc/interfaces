@@ -540,6 +540,25 @@ class ScreenUnitTests(unittest.TestCase):
         out = normalize("from steami import Screen\nsteami_screen = Screen()\nm = steami_screen.u(10)\n")
         self.assertIn("m = steami_screen.u(10)", out)
 
+    # steamicc/interfaces#152: screen.center, width, height, radius and k depend
+    # on the board revision (128 px on V1a/V1b, 240 px on V1c); do not rewrite
+    # them into 128-px constants.
+    def test_screen_geometry_properties_are_kept(self):
+        out = normalize(
+            "from steami import Screen\n"
+            "s = Screen()\n"
+            "cx, cy = s.center\n"
+            "w = s.width\n"
+            "h = s.height\n"
+            "r = s.radius\n"
+            "k = s.k\n"
+        )
+        self.assertIn("cx, cy = steami_screen.center", out)
+        self.assertIn("w = steami_screen.width", out)
+        self.assertIn("h = steami_screen.height", out)
+        self.assertIn("r = steami_screen.radius", out)
+        self.assertIn("k = steami_screen.k", out)
+
 
 class EqualityTests(unittest.TestCase):
     def test_code_equal_ignores_blank_lines_and_trailing_spaces(self):

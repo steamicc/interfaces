@@ -2232,21 +2232,6 @@ class SteamiNormalizer(ast.NodeTransformer):
         return self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign) -> ast.AST | list[ast.stmt]:
-        # `cx, cy = screen.center` -> `cx = 64; cy = 64`
-        if (
-            len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Tuple)
-            and len(node.targets[0].elts) == 2
-            and isinstance(node.value, ast.Attribute)
-            and isinstance(node.value.value, ast.Name)
-            and node.value.value.id in self.screen_vars
-            and node.value.attr == "center"
-        ):
-            t0, t1 = node.targets[0].elts
-            return [
-                ast.Assign(targets=[t0], value=ast.Constant(value=64)),
-                ast.Assign(targets=[t1], value=ast.Constant(value=64)),
-            ]
         # `a, b = v1, v2` (tuple literal unpacking) -> separate assignments
         if (
             len(node.targets) == 1
@@ -2552,14 +2537,6 @@ class SteamiNormalizer(ast.NodeTransformer):
             and node.attr in ("NONE", "UP", "DOWN", "LEFT", "RIGHT", "NEAR", "FAR")
         ):
             return ast.Constant(value=node.attr)
-        # Screen geometry properties -> 128-px normalized values (blocks apply screen.u() automatically)
-        if isinstance(node.value, ast.Name) and node.value.id in self.screen_vars:
-            if node.attr == "radius":
-                return ast.Constant(value=64)
-            if node.attr in ("width", "height"):
-                return ast.Constant(value=128)
-            if node.attr == "k":
-                return ast.Constant(value=1)
         return self.generic_visit(node)
 
     def visit_For(self, node: ast.For) -> ast.AST | list[ast.stmt] | None:
