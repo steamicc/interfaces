@@ -893,6 +893,43 @@ class _RenameName(ast.NodeTransformer):
         return node
 
 
+class _RenameModuleName(_RenameName):
+    """Rename the module-level name `old` to `new`, but not inside a function or
+    a lambda where `old` is local (a parameter or a local variable): there, only
+    the parts evaluated in the enclosing scope (decorators, default values,
+    annotations) are renamed. `global old` follows the rename (#188)."""
+
+    def visit_Global(self, node: ast.Global) -> ast.AST:
+        node.names = [self.new if name == self.old else name for name in node.names]
+        return node
+
+    def _visit_arguments(self, args: ast.arguments) -> None:
+        for default in (*args.defaults, *args.kw_defaults):
+            if default is not None:
+                self.visit(default)
+        for arg in (*args.posonlyargs, *args.args, args.vararg, *args.kwonlyargs, args.kwarg):
+            if arg is not None and arg.annotation is not None:
+                self.visit(arg.annotation)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
+        if self.old not in _function_local_names(node):
+            return self.generic_visit(node)
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        self._visit_arguments(node.args)
+        if node.returns is not None:
+            self.visit(node.returns)
+        return node
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:
+        if self.old not in _function_local_names(node):
+            return self.generic_visit(node)
+        self._visit_arguments(node.args)
+        return node
+
+
 STEAMI_PADS = {"PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29"}
 
 
@@ -1105,6 +1142,10 @@ def _function_local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lam
                     locals_.add((alias.asname or alias.name).split(".")[0])
         elif isinstance(node, ast.ExceptHandler) and node.name:
             locals_.add(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            locals_.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            locals_.add(node.rest)
         for child in ast.iter_child_nodes(node):
             walk_body(child)
 
@@ -1135,6 +1176,10 @@ def _rebound_module_vars(tree: ast.Module) -> set[str]:
         if isinstance(node, ast.ClassDef):
             if globals_filter is None:
                 bump(node.name)
+                # A name bound in a class body is a class attribute, and the
+                # module's object before it: counted as a rebinding (#188).
+                for child in ast.iter_child_nodes(node):
+                    walk_scope(child, globals_filter=None)
             return
         if isinstance(node, ast.Lambda):
             return
@@ -1150,12 +1195,75 @@ def _rebound_module_vars(tree: ast.Module) -> set[str]:
         elif isinstance(node, ast.ExceptHandler) and node.name:
             if globals_filter is None or node.name in globals_filter:
                 bump(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar, ast.MatchMapping)):
+            name = node.rest if isinstance(node, ast.MatchMapping) else node.name
+            if name and (globals_filter is None or name in globals_filter):
+                bump(name)
         for child in ast.iter_child_nodes(node):
             walk_scope(child, globals_filter=globals_filter)
 
     for stmt in tree.body:
         walk_scope(stmt, globals_filter=None)
-    return {name for name, count in counts.items() if count > 1}
+    rebound = {name for name, count in counts.items() if count > 1}
+    # A class body anywhere (even in a function) and a `match` pattern bind
+    # names code2blocks does not follow: the object stays code (#188).
+    return rebound | _class_body_names(tree) | _match_pattern_names(tree)
+
+
+def _class_body_names(tree: ast.Module) -> set[str]:
+    """Names bound in the body of any class (attributes, methods, nested classes)."""
+    names: set[str] = set()
+
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update((a.asname or a.name).split(".")[0] for a in node.names if a.name != "*")
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            names.add(node.name)
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    for cls in ast.walk(tree):
+        if isinstance(cls, ast.ClassDef):
+            for child in ast.iter_child_nodes(cls):
+                walk(child)
+    return names
+
+
+def _match_pattern_names(tree: ast.Module) -> set[str]:
+    """Every name written in a `match` pattern (captures and values), anywhere."""
+    names: set[str] = set()
+    for case in ast.walk(tree):
+        if not isinstance(case, ast.match_case):
+            continue
+        for node in ast.walk(case.pattern):
+            if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+                names.add(node.name)
+            elif isinstance(node, ast.MatchMapping) and node.rest:
+                names.add(node.rest)
+            elif isinstance(node, ast.MatchClass):
+                names.update(node.kwd_attrs)
+            elif isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+    return names
+
+
+def _global_under_local_scope(tree: ast.Module, name: str) -> bool:
+    """A `global name` inside a function or lambda where `name` is local: the
+    rename skips that function, so it would miss the global (#188)."""
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) and name in _function_local_names(fn):
+            if any(isinstance(sub, ast.Global) and name in sub.names for sub in ast.walk(fn)):
+                return True
+    return False
 
 
 def _steami_constructor_class(
@@ -1174,6 +1282,20 @@ def _steami_constructor_class(
         if f.value.id == "steami_screen" and has_steami_screen_mod and f.attr == "Screen":
             return "Screen"
     return None
+
+
+def _steami_ctor_counts(tree: ast.Module, import_info: tuple[set[str], bool, bool]) -> dict[str, int]:
+    """How many constructor calls of each block object (`steami_<class>`, one per
+    pad pin, `Pad` for a computed pin) the program makes, in any scope: a call
+    under a shadowed class name still counts, as in code2blocks (#188)."""
+    counts: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            cls = _steami_constructor_class(node, *import_info)
+            if cls is not None:
+                key = _steami_block_name(node, cls) or cls
+                counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 def _steami_block_name(call: ast.Call, cls: str) -> str | None:
@@ -1202,21 +1324,18 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
     `name = Class()`, one pad per pin, no pad on a computed pin), the variable
     is never rebound or shadowed, and the target name is free; `taken` is updated.
     """
-    imported_classes, has_steami_mod, has_steami_screen_mod = _steami_import_info(tree)
-    rebound = _rebound_module_vars(tree)
-    ctor_count: dict[str, int] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            cls = _steami_constructor_class(node, imported_classes, has_steami_mod, has_steami_screen_mod)
-            if cls is not None:
-                key = _steami_block_name(node, cls) or cls
-                ctor_count[key] = ctor_count.get(key, 0) + 1
-    # Names that a parameter, a local binding or a global/nonlocal declaration could alias: ambiguous, no rename.
-    shadowing: set[str] = set(rebound)
+    import_info = _steami_import_info(tree)
+    imported_classes, has_steami_mod, has_steami_screen_mod = import_info
+    ctor_count = _steami_ctor_counts(tree, import_info)
+    # A rebound name (in the module, a class body or through `global`) is not one
+    # object, and a comprehension or `nonlocal` makes the scopes hard to follow:
+    # no rename. A function or a lambda where the name is local (parameter or
+    # local variable) is skipped by the rename (#188).
+    shadowing: set[str] = set(_rebound_module_vars(tree))
     for n in ast.walk(tree):
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            shadowing.update(_function_local_names(n))
-        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+        if isinstance(n, ast.comprehension):
+            shadowing.update(t.id for t in ast.walk(n.target) if isinstance(t, ast.Name))
+        elif isinstance(n, ast.Nonlocal):
             shadowing.update(n.names)
     for stmt in tree.body:
         if not (
@@ -1232,9 +1351,9 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
         if new is None or ctor_count.get(new) != 1 or (cls == "Pad" and "Pad" in ctor_count):
             continue
         old = stmt.targets[0].id
-        if old == new or new in taken or old in shadowing:
+        if old == new or new in taken or old in shadowing or _global_under_local_scope(tree, old):
             continue
-        _RenameName(old, new).visit(tree)
+        _RenameModuleName(old, new).visit(tree)
         taken.discard(old)
         taken.add(new)
 
@@ -2263,22 +2382,16 @@ class SteamiNormalizer(ast.NodeTransformer):
         # and small constant tuple tables.
         self._imported_steami_classes, self._has_steami_mod, self._has_steami_screen_mod = _steami_import_info(tree)
         rebound_vars = _rebound_module_vars(tree)
-        ctor_count: dict[str, int] = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                cls = _steami_constructor_class(
-                    node, self._imported_steami_classes, self._has_steami_mod, self._has_steami_screen_mod
-                )
-                if cls is not None:
-                    key = _steami_block_name(node, cls) or cls
-                    ctor_count[key] = ctor_count.get(key, 0) + 1
+        ctor_count = _steami_ctor_counts(
+            tree, (self._imported_steami_classes, self._has_steami_mod, self._has_steami_screen_mod)
+        )
         for stmt in tree.body:
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
                 target = stmt.targets[0]
                 if isinstance(target, ast.Name):
                     if isinstance(stmt.value, ast.Call):
                         cls_name = self._call_class_name(stmt.value.func)
-                        key = _steami_block_name(stmt.value, cls_name) or cls_name if cls_name else None
+                        key = (_steami_block_name(stmt.value, cls_name) or cls_name) if cls_name else None
                         if (
                             cls_name in STEAMI_CLASSES
                             and key is not None

@@ -965,8 +965,8 @@ export default class Python2Blocks {
 
 		const operatorText = node.children[1].text;
 		const operator = operatorType[operatorText];
-		// operators without block (ex: //, in, is, <<): kept as code
-		if (!operator) return this.untranslatableExpression(node);
+		// operators without block (ex: //, in, is, <<) and chained comparisons (ex: 1 < x < 5): kept as code
+		if (!operator || (node.type === 'comparison_operator' && node.children.length > 3)) return this.untranslatableExpression(node);
 		if (operator === 'ADD') {
 			let stringNodes = utils.checkForStringLiteralOnly(node);
 			if (stringNodes.length > 0) {
