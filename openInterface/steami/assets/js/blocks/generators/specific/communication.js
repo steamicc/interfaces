@@ -110,3 +110,19 @@ Blockly.Python.communication_steami_radio_devices = (block) =>
     steamiReading("Radio", `devices(${steamiValue(block, "PREFIX", "")})`);
 
 Blockly.Python.communication_steami_radio_name = () => steamiReading("Radio", "name()");
+
+// Bluetooth thermometer for a phone: the standard Environmental Sensing service (0x181A) and its Temperature
+// characteristic (0x2A6E, int16 in hundredths of a degree, read), as the micropython-steami-sample example
+// ble-temperature, but with bluetooth.BLE and no asyncio so that the block can be called in a loop. The factory
+// steami_ble_thermometer() runs once, before the program (the powers slot, after the helper functions), and starts the advertisement; its irq starts it
+// again after a disconnection. It keeps its state in a closure, with no global variable that py2vitta would rename.
+// Like steami.Radio, it takes ble.irq and the radio: a program uses it, steami.Radio or the phone link (UART_BLE),
+// not several.
+Blockly.Python.communication_steami_thermometer = function (block) {
+    // The value first: its sensor is initialized before the thermometer.
+    const temperature = steamiValue(block, "TEMPERATURE", "0");
+    Blockly.Python.addImport("bluetooth", IMPORT_BLUETOOTH);
+    Blockly.Python.addFunction("steami_ble_thermometer", FUNCTIONS_STEAMI.BLE_THERMOMETER);
+    Blockly.Python.addPowerOn("steami_ble_publish", "steami_ble_publish = steami_ble_thermometer()");
+    return `steami_ble_publish(${temperature})` + NEWLINE;
+};

@@ -463,6 +463,83 @@ async function testBleBytes(revision, result) {
   }
 }
 
+// The programs of the py2vitta-equal fixtures, with the helper functions of the blocks in the code.
+const fixtureProgram = name => readFile(new URL(`fixtures/py2vitta-equal/${name}`, import.meta.url), 'utf8');
+
+async function testBluetoothThermometer(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // The Bluetooth thermometer block: nothing goes on the air in the simulator, but the program must load and run
+    // as with Radio: the factory (service, advertisement, irq), then the updates, a missing value (nan) included.
+    const program = (await fixtureProgram('thermometre-bluetooth.py')).replace(
+      /while True:\n(?:.*\n)+/,
+      [
+        'for temperature in (21.5, -3.25, float("nan")):',
+        '    steami_ble_publish(temperature)',
+        '    utime.sleep_ms(50)',
+        'print("thermometer ok", bluetooth.BLE().gatts_read(1))',
+        '',
+      ].join('\n'),
+    );
+    await startProgram(browser, revision, program);
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('thermometer runs to the end', async () => {
+      const text = await consoleText();
+      if (/Traceback|Error|not yet implemented/i.test(text)) {
+        throw new Error('thermometer failed: ' + text.slice(0, 300));
+      }
+      // The last value that is not nan, -3.25 degrees: -325 hundredths, 0xFEBB little-endian.
+      return text.includes("thermometer ok b'\\xbb\\xfe'");
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-thermometre-bluetooth-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message + ' | console: ' + String(await evaluate(
+      'document.querySelector("#console").innerText').catch(() => '')).slice(-300);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testBoardConfigBlocks(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // The configuration zone blocks. The simulated zone lives in the page memory: the name written is read back
+    // in the same run, and nothing is written to a real board (a new run starts with an empty zone).
+    const program = (await fixtureProgram('carte-nom-etalonnage.py')).replace(
+      /if steami_board_name\(\) == '':\n(?:.*\n)+/,
+      [
+        'print("avant [" + steami_board_name() + "]")',
+        "steami_set_board_name('STeaMi-1')",
+        'print("apres [" + steami_board_name() + "]")',
+        'print("boussole", steami_calibration_stored("magnetometer"), "micro", steami_calibration_stored("microphone"))',
+        'print("zone ok")',
+        '',
+      ].join('\n'),
+    );
+    await startProgram(browser, revision, program);
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('configuration blocks run to the end', async () => {
+      const text = await consoleText();
+      if (/Traceback|Error/i.test(text)) throw new Error('config blocks failed: ' + text.slice(0, 300));
+      return text.includes('zone ok');
+    }, 30000);
+    const text = await consoleText();
+    for (const line of ['avant []', 'apres [STeaMi-1]', 'boussole False micro False']) {
+      if (!text.includes(line)) throw new Error(`missing "${line}" in: ${text.slice(0, 300)}`);
+    }
+  } catch (error) {
+    const failure = revision + '-zone-config-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message + ' | console: ' + String(await evaluate(
+      'document.querySelector("#console").innerText').catch(() => '')).slice(-300);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testGroveI2c(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1253,6 +1330,8 @@ if (options.wiki) {
     for (const [scenario, test] of [
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
+      ['Thermomètre Bluetooth : le programme du bloc se charge et tourne', testBluetoothThermometer],
+      ['Blocs de la zone de configuration : nom de la carte et étalonnages', testBoardConfigBlocks],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
       ['Panneau des variables dans le moniteur', testVariablesPanel],
       ['Curseurs des capteurs via les accesseurs de puces de Steami', testChipAccessorSliders],

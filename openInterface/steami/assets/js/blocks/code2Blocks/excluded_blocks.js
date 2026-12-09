@@ -114,6 +114,9 @@ const AUTHORIZED_BLOCKS_IO = [
     "io_steami_printInfo",
     "io_steami_boardRevision",
     "io_steami_boardOrigin",
+    "io_steami_boardName",
+    "io_steami_setBoardName",
+    "io_steami_calibrationStored",
     "io_steami_i2cScan",
 ];
 
@@ -138,6 +141,7 @@ const AUTHORIZED_BLOCKS_COMMUNICATION = [
     "communication_steami_radio_rssi",
     "communication_steami_radio_devices",
     "communication_steami_radio_name",
+    "communication_steami_thermometer",
 ];
 
 /**

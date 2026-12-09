@@ -323,6 +323,23 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_NAME_TOOLTIP}",
         "style": "communication_blocks",
         "output": "String"
+    },
+    // Standard Bluetooth thermometer (Environmental Sensing, Temperature), read by a phone.
+    {
+        "type": "communication_steami_thermometer",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_THERMOMETER_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_THERMOMETER_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEMPERATURE",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
 
