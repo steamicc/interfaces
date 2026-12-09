@@ -185,14 +185,15 @@ try {
         if (error) throw new Error(`simulator error in the ${side} editor: ${error.slice(0, 200)}`);
         texts[side] = text;
       }
-      return /recu \S/.test(texts.second);
+      // The console can glue its next message to the print (« recu 7Lancement… »): read the number only.
+      return /recu -?\d/.test(texts.second);
     }, 60000);
   } catch (error) {
     check(false, error.message);
   }
   check(/annonce STeaMi-A = 7/.test(texts.first ?? ''), 'the left editor advertises STeaMi-A = 7');
-  const received = (texts.second ?? '').match(/recu (\S+)/)?.[1];
-check(received === '7', `the right editor receives 7 (${received ?? JSON.stringify((texts.second ?? '').slice(-300))})`);
+  const received = (texts.second ?? '').match(/recu (-?\d+)/)?.[1];
+  check(received === '7', `the right editor receives 7 (${received ?? JSON.stringify((texts.second ?? '').slice(-300))})`);
   await delay(1000);
   const screenshot = await tab.request('Page.captureScreenshot', {format: 'png'});
   await writeFile(join(reportDir, 'multi-radio.png'), Buffer.from(screenshot.data, 'base64'));
