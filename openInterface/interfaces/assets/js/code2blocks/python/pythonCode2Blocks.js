@@ -1468,16 +1468,17 @@ export default class Python2Blocks {
 			};
 		}
 
-		const beautifyString = (str) => {
-			return str.replaceAll('"', '').replaceAll("'", '');
-		};
-
-		const newString = beautifyString(node.text);
-		const checkEscape = newString.match(/^(\\n)+$/); // Supprimer le modificateur 'g' ici
+		// no delimiters: content of a string, extracted by a translation
+		const [, prefix, , quotedContent] = node.text.match(/^([rRuU]?)('''|"""|'|")([\s\S]*)\2$/) || [];
+		const content = quotedContent ?? node.text;
+		const isRaw = /[rR]/.test(prefix || '');
+		const multiline = content.includes('\n');
+		const quote = (text) => "'" + text.replace(/\\.|'|\n/g, (found) => ({ "'": "\\'", '\n': '\\n' })[found] ?? found) + "'";
+		const checkEscape = !isRaw && content.match(/^(\\n)+$/);
 
 		// new line block if the string is only composed of escape sequences, otherwise classical text block
 		if (checkEscape) {
-			const occurrences = (newString.match(/\\n/g) || []).length;
+			const occurrences = content.length / 2;
 			return {
 				type: 'text_newline',
 				fields: {},
@@ -1486,10 +1487,13 @@ export default class Python2Blocks {
 				statementsNode: { N: { type: 'integer', text: occurrences.toString() } },
 				statement: null,
 			};
+		} else if (!isRaw && (multiline || /\\[^\\'"]/.test(content.replace(/\\\\/g, '')))) {
+			// other escape sequences (ex: 'a\nb'): kept as code (the text block generates its backslashes escaped)
+			return this.untranslatableExpression(quotedContent === undefined || multiline ? { text: quote(content) } : node);
 		} else {
 			return {
 				type: 'text',
-				fields: { TEXT: newString },
+				fields: { TEXT: isRaw ? content : content.replace(/\\([\\'"])/g, '$1') },
 				values: {},
 				mutations: null,
 				statementsNode: null,

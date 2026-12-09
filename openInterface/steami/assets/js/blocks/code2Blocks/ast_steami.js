@@ -2618,7 +2618,8 @@ function decodePythonEscapes(text) {
 			// the text block is written '\n', as the program wrote it.
 			const joined = result?.type === 'text_newline' && rest[0]?.type === 'binary_operator'
 				&& rest[0].children?.[1]?.type === '+';
-			if ((result?.type !== 'text' && !joined) || node.is_exec) return result;
+			const escapedPlain = result?.type === 'untranslatable_expression';
+			if ((result?.type !== 'text' && !joined && !escapedPlain) || node.is_exec) return result;
 			const parts = node.children || [];
 			const start = parts.find((c) => c.type === 'string_start')?.text || '';
 			const end = parts.find((c) => c.type === 'string_end')?.text || '';
@@ -2629,7 +2630,7 @@ function decodePythonEscapes(text) {
 			// would lose the first and last characters ('no result' -> 'o resul').
 			const inner = parts.filter((c) => c.type === 'string_content' || c.type === 'escape_sequence')
 				.map((c) => c.text).join('');
-			if (joined) {
+			if (joined || escapedPlain) {
 				return { type: 'text', fields: { TEXT: decodePythonEscapes(inner) }, values: {}, mutations: null,
 					statementsNode: null, statement: null };
 			}
