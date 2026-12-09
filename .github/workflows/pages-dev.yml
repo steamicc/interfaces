@@ -54,6 +54,11 @@ jobs:
       - name: Test the first-visit notice of the dev site
         run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-dev-notice.mjs
 
+      - name: Test the multi-editor page (two simulators talking by Radio)
+        run: |
+          bash .github/scripts/with-steami-browser.sh _site \
+            node .github/scripts/test-multi-editor.mjs "$RUNNER_TEMP/pages-e2e/multi"
+
       - name: Test that editing the blocks updates the Python editor
         run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-blocks-to-python.mjs
 
