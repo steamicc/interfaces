@@ -57,6 +57,7 @@ STEAMI_CLASSES = {
     "Led",
     "UsbFile",
     "Pad",
+    "Radio",
 }
 
 STEAMI_SCREEN_COLORS = {
@@ -893,6 +894,86 @@ class _RenameName(ast.NodeTransformer):
 
 
 STEAMI_PADS = {"PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29"}
+
+
+# Radio methods whose block writes its one parameter by position.
+RADIO_POSITIONAL = {
+    "set_interval": "ms",
+    "scan": "duration_ms",
+    "received": "name",
+    "value": "name",
+    "rssi": "name",
+    "devices": "prefix",
+}
+
+
+def _is_none(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _is_pure_arg(node: ast.AST | None) -> bool:
+    """An argument whose evaluation has no effect: a constant, a name or a dotted name."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, (ast.Constant, ast.Name))
+
+
+def _radio_canonical_args(node: ast.Call) -> None:
+    """Write a Radio call as its Bluetooth block does, with the same meaning.
+
+    advertise(name, value): name and value by position, value= alone without a
+    name (the board's name), None left out, size=1 only with a value, the default
+    size=2 left out. listen(): listen() or listen(False). One parameter: by position.
+    Any other form (a splat, a size that is not 1 or 2) stays as written.
+    """
+    method = node.func.attr
+    keywords = {k.arg: k.value for k in node.keywords}
+    if None in keywords:
+        return
+    if method == "advertise":
+        params = ("name", "value", "size")
+        if len(node.args) > len(params) or any(isinstance(a, ast.Starred) for a in node.args):
+            return
+        bound = dict(zip(params, node.args))
+        if set(bound) & set(keywords) or not set(keywords) <= set(params):
+            return
+        bound.update(keywords)
+        name, value, size = (bound.get(p) for p in params)
+        # The block writes name then value: value=f(), name=g() calls f() first.
+        order = [k.arg for k in node.keywords]
+        if (
+            "name" in order
+            and "value" in order
+            and order.index("value") < order.index("name")
+            and not (_is_pure_arg(name) or _is_pure_arg(value))
+        ):
+            return
+        name = None if _is_none(name) else name
+        value = None if _is_none(value) else value
+        if size is not None:
+            if not (isinstance(size, ast.Constant) and type(size.value) is int and size.value in (1, 2)):
+                return
+            if value is None:
+                return  # the block keeps no size without a value
+            size = None if size.value == 2 else size
+        args = [name] if name is not None else []
+        kws = []
+        if value is not None:
+            if name is not None:
+                args.append(value)
+            else:
+                kws.append(ast.keyword(arg="value", value=value))
+        if size is not None:
+            kws.append(ast.keyword(arg="size", value=size))
+        node.args, node.keywords = args, kws
+    elif method == "listen":
+        on = node.args[0] if len(node.args) == 1 and not keywords else keywords.get("on")
+        if len(node.args) + len(keywords) == 1 and isinstance(on, ast.Constant) and type(on.value) is bool:
+            node.args, node.keywords = ([] if on.value else [on]), []
+    elif method in RADIO_POSITIONAL and not node.args and list(keywords) == [RADIO_POSITIONAL[method]]:
+        node.args, node.keywords = [keywords[RADIO_POSITIONAL[method]]], []
 
 
 def _steami_constructor_class(call: ast.Call) -> str | None:
@@ -1880,6 +1961,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.steami_vars: set[str] = set()
         self.screen_vars: set[str] = set()
         self.buttons_vars: set[str] = set()
+        self.radio_vars: set[str] = set()
         self.microphone_vars: set[str] = set()
         # Compass and Magnetometer objects, whose calibrate() has blocks.
         self.calibration_vars: set[str] = set()
@@ -1966,6 +2048,8 @@ class SteamiNormalizer(ast.NodeTransformer):
                                 self.screen_vars.add(target.id)
                             elif cls_name == "Buttons":
                                 self.buttons_vars.add(target.id)
+                            elif cls_name == "Radio":
+                                self.radio_vars.add(target.id)
                             elif cls_name == "Microphone":
                                 self.microphone_vars.add(target.id)
                             elif cls_name in ("Compass", "Magnetometer"):
@@ -2864,6 +2948,13 @@ class SteamiNormalizer(ast.NodeTransformer):
             and (node.func.attr, node.keywords[0].arg) in MICROPHONE_THRESHOLD_KEYWORDS
         ):
             node.args, node.keywords = [node.keywords[0].value], []
+        # Radio: the arguments as the Bluetooth blocks write them.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.radio_vars
+        ):
+            _radio_canonical_args(node)
         # `buttons.wait_for_press(timeout_ms=x)`: the block writes the timeout by
         # position (#164).
         if (

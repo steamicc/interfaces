@@ -38,6 +38,7 @@ const LIB_IMPORT = {
     IMPORT_STEAMI_LED: "from steami import Led",
     IMPORT_STEAMI_USBFILE: "from steami import UsbFile",
     IMPORT_STEAMI_PAD: "from steami import Pad",
+    IMPORT_STEAMI_RADIO: "from steami import Radio",
     IMPORT_STEAMI_PAD_P24: "from steami import PAD_P24",
     IMPORT_STEAMI_PAD_P25: "from steami import PAD_P25",
     IMPORT_STEAMI_PAD_P28: "from steami import PAD_P28",
@@ -167,6 +168,7 @@ const CLASS_METHODS = {
     "Led": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "UsbFile": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "Pad": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
+    "Radio": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.Temperature": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.Humidity": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.Pressure": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
@@ -186,6 +188,7 @@ const CLASS_METHODS = {
     "steami.Led": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.UsbFile": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami.Pad": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
+    "steami.Radio": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
     "steami_screen.Screen": { "call": { astCallBack: "steami_class_init", argsNode: '' } },
 };
 

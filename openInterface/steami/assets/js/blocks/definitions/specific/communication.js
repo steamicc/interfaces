@@ -169,6 +169,160 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_CLEAROK_TOOLTIP}",
         "style": "communication_blocks",
         "output": "Boolean"
+    },
+    // Bluetooth between boards: steami.Radio (micropython-steami-lib v0.64.0).
+    {
+        "type": "communication_steami_radio_advertise",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_ADVERTISE_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_ADVERTISE_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            },
+            {
+                "type": "input_value",
+                "name": "VALUE"
+            },
+            {
+                "type": "field_dropdown",
+                "name": "SIZE",
+                "options": [
+                    ["%{BKY_COMMUNICATION_STEAMI_RADIO_SIZE_2}", "2"],
+                    ["%{BKY_COMMUNICATION_STEAMI_RADIO_SIZE_1}", "1"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_interval",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_INTERVAL_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_INTERVAL_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "MS",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_stopAdvertising",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_STOPADVERTISING_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_STOPADVERTISING_TOOLTIP}",
+        "style": "communication_blocks",
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_listen",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_LISTEN_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_LISTEN_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "STATE",
+                "options": [
+                    ["%{BKY_COMMUNICATION_STEAMI_RADIO_LISTEN_START}", "START"],
+                    ["%{BKY_COMMUNICATION_STEAMI_RADIO_LISTEN_STOP}", "STOP"]
+                ]
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_scan",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_SCAN_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_SCAN_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "MS",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_received",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_RECEIVED_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_RECEIVED_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
+    },
+    {
+        "type": "communication_steami_radio_value",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_VALUE_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_VALUE_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": null
+    },
+    {
+        "type": "communication_steami_radio_rssi",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_RSSI_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_RSSI_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number"
+    },
+    {
+        "type": "communication_steami_radio_devices",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_DEVICES_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_DEVICES_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "PREFIX",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Array"
+    },
+    {
+        "type": "communication_steami_radio_name",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_NAME_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_NAME_TOOLTIP}",
+        "style": "communication_blocks",
+        "output": "String"
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
 

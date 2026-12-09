@@ -562,7 +562,7 @@ function markTimeUsed() {
 const STEAMI_EXPORT_NAMES = new Set([
 	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
 	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
-	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad',
+	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
 	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'Chip', 'Status', 'tone', 'no_tone',
 	'BLACK', 'WHITE', 'RED', 'GREEN', 'BLUE', 'YELLOW', 'CYAN', 'MAGENTA', 'ORANGE',
 	'GRAY', 'LIGHT', 'DARK', 'GRID_DARK', '*',
@@ -574,7 +574,8 @@ const TIME_EXPORT_NAMES = new Set(['sleep', 'sleep_ms', 'sleep_us']);
 // constants/generators/functions.js) with no argument.
 const STEAMI_BLOCK_INSTANCE_CLASSES = new Set([
 	'Accelerometer', 'Battery', 'Buttons', 'Color', 'Compass', 'Distance', 'Gesture', 'Gyroscope', 'Humidity',
-	'Led', 'Light', 'Magnetometer', 'Microphone', 'Pressure', 'Proximity', 'Screen', 'Temperature', 'UsbFile',
+	'Led', 'Light', 'Magnetometer', 'Microphone', 'Pressure', 'Proximity', 'Radio', 'Screen', 'Temperature',
+	'UsbFile',
 ]);
 
 function escapeRegExp(text) {
@@ -1072,7 +1073,7 @@ utils.prototypeBlocks['steami_class_init'] = function (rightNode, varName) {
 for (const qualifiedName of [
 	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
 	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
-	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad',
+	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
 ].map((cls) => `steami.${cls}`).concat('steami_screen.Screen')) {
 	const clsName = normalizeClassName(qualifiedName);
 	utils.prototypeBlocks[qualifiedName] = function (type, id, values, mut, statementsNode, stmt, parent) {
@@ -2070,6 +2071,107 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 	return makeBlock('communication_steami_usb_write', {}, {
 		TEXT: unwrapStr(positional[0] || strNode('')),
 	});
+});
+
+// Radio: the Bluetooth blocks. A call whose arguments a block cannot hold
+// stays code; so does scan() as a value (the block drops the count).
+function radioCall(method, identifier, statementsNode, params, build, required = params.length) {
+	if (steamiClassInfo(identifier)?.shortName !== 'Radio') return null;
+	const args = lostArguments(statementsNode) ? null : bindArgs(statementsNode, params, { required });
+	const block = args && build(args);
+	if (!block) return rawCall(`${identifier}.${method}`, statementsNode);
+	markInstanceUsed(identifier);
+	return block;
+}
+
+function isNoneNode(node) {
+	const n = unwrapParens(node);
+	return n?.type === 'none' || n?.text === 'None';
+}
+
+// An argument whose evaluation has no effect: evaluated before or after
+// another, it gives the same program.
+function isPureArgument(node) {
+	const n = unwrapParens(node);
+	if (!n) return false;
+	if (['integer', 'float', 'true', 'false', 'none', 'identifier'].includes(n.type)) return true;
+	if (n.type === 'attribute') return /^[A-Za-z_][\w.]*$/.test(n.text || '');
+	if (n.type === 'string') return !(n.children || []).some((c) => c.type === 'interpolation');
+	if (n.type === 'unary_operator') {
+		const operand = n.children?.[n.children.length - 1];
+		return ['integer', 'float'].includes(unwrapParens(operand)?.type);
+	}
+	return false;
+}
+
+function sourceOrder(node) {
+	return node?.start ? node.start.row * 1e6 + node.start.column : 0;
+}
+
+wrapPrototype('advertise', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (!isStatementContext(parent)) return null;
+	return radioCall('advertise', identifier, statementsNode, ['name', 'value', 'size'], (a) => {
+		// The block writes name then value: value=f(), name=g() would call g() first.
+		if (a.name && a.value && sourceOrder(a.value) < sourceOrder(a.name)
+			&& !isPureArgument(a.name) && !isPureArgument(a.value)) return null;
+		const inputs = {};
+		if (a.name && !isNoneNode(a.name)) inputs.NAME = a.name;
+		if (a.value && !isNoneNode(a.value)) inputs.VALUE = a.value;
+		let size = '2';
+		if (a.size) {
+			// The block writes size=1 only with a value: a size alone would be lost.
+			size = unwrapParens(a.size)?.text;
+			if (!inputs.VALUE || (size !== '1' && size !== '2')) return null;
+		}
+		return makeBlock('communication_steami_radio_advertise', { SIZE: size }, inputs);
+	}, 0);
+});
+
+wrapPrototype('set_interval', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (!isStatementContext(parent)) return null;
+	return radioCall('set_interval', identifier, statementsNode, ['ms'],
+		(a) => makeBlock('communication_steami_radio_interval', {}, { MS: a.ms }));
+});
+
+wrapPrototype('stop_advertising', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (!isStatementContext(parent)) return null;
+	return radioCall('stop_advertising', identifier, statementsNode, [],
+		() => makeBlock('communication_steami_radio_stopAdvertising'));
+});
+
+wrapPrototype('listen', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (!isStatementContext(parent)) return null;
+	return radioCall('listen', identifier, statementsNode, ['on'], (a) => {
+		const on = a.on ? boolLiteralValue(a.on) : 'True';
+		return on && makeBlock('communication_steami_radio_listen', { STATE: on === 'True' ? 'START' : 'STOP' });
+	}, 0);
+});
+
+wrapPrototype('scan', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	if (!isStatementContext(parent)) return null;
+	return radioCall('scan', identifier, statementsNode, ['duration_ms'],
+		(a) => makeBlock('communication_steami_radio_scan', {}, { MS: a.duration_ms }));
+});
+
+for (const [method, type] of [
+	['received', 'communication_steami_radio_received'],
+	['value', 'communication_steami_radio_value'],
+	['rssi', 'communication_steami_radio_rssi'],
+]) {
+	wrapPrototype(method, function (t, identifier, values, mutations, statementsNode) {
+		return radioCall(method, identifier, statementsNode, ['name'],
+			(a) => makeBlock(type, {}, { NAME: a.name }));
+	});
+}
+
+wrapPrototype('devices', function (type, identifier, values, mutations, statementsNode) {
+	return radioCall('devices', identifier, statementsNode, ['prefix'],
+		(a) => makeBlock('communication_steami_radio_devices', {}, a.prefix ? { PREFIX: a.prefix } : {}), 0);
+});
+
+wrapPrototype('name', function (type, identifier, values, mutations, statementsNode) {
+	return radioCall('name', identifier, statementsNode, [],
+		() => makeBlock('communication_steami_radio_name'));
 });
 
 function parseConvertibleWithOpen(node) {

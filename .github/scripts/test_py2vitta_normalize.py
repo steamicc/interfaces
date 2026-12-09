@@ -501,6 +501,50 @@ class MicrophoneKeywordTests(unittest.TestCase):
         self.assertIn("c.frequency(min_db=55)", normalize(src))
 
 
+class RadioArgumentTests(unittest.TestCase):
+    # The Bluetooth blocks: Radio calls written as the blocks write them, same meaning.
+    def normalized(self, *calls):
+        src = "from steami import Radio\nr = Radio()\n" + "".join(c + "\n" for c in calls)
+        return normalize(src)
+
+    def test_advertise_is_written_as_its_block(self):
+        out = self.normalized(
+            "r.advertise(name='A', value=3)",
+            "r.advertise(None, 'texte')",
+            "r.advertise('A', None)",
+            "r.advertise('A', 7, size=2)",
+            "r.advertise(value=-5, size=1)",
+            "r.advertise(name=None)",
+        )
+        for call in ("steami_radio.advertise('A', 3)", "steami_radio.advertise(value='texte')",
+                     "steami_radio.advertise('A')\n", "steami_radio.advertise('A', 7)\n",
+                     "steami_radio.advertise(value=-5, size=1)", "steami_radio.advertise()\n"):
+            self.assertIn(call, out)
+
+    def test_advertise_keeps_what_its_block_cannot_write(self):
+        out = self.normalized("r.advertise('A', 3, size=n)", "r.advertise('A', size=1)", "r.advertise(*args)")
+        for call in ("steami_radio.advertise('A', 3, size=n)", "steami_radio.advertise('A', size=1)",
+                     "steami_radio.advertise(*args)"):
+            self.assertIn(call, out)
+
+    def test_advertise_keeps_the_order_of_two_calls(self):
+        # value=f(), name=g(): f() runs first; the block would call g() first.
+        out = self.normalized("r.advertise(value=f(), name=g())", "r.advertise(value=3, name=g())",
+                              "r.advertise(value=f(), name=NOM)")
+        self.assertIn("steami_radio.advertise(value=f(), name=g())", out)
+        self.assertIn("steami_radio.advertise(g(), 3)", out)
+        self.assertIn("steami_radio.advertise(NOM, f())", out)
+
+    def test_listen_and_one_parameter_methods(self):
+        out = self.normalized(
+            "r.listen(True)", "r.listen(on=False)", "r.listen(x)",
+            "r.scan(duration_ms=500)", "print(r.value(name='B'))", "print(r.devices(prefix='S'))",
+        )
+        for call in ("steami_radio.listen()\n", "steami_radio.listen(False)", "steami_radio.listen(x)",
+                     "steami_radio.scan(500)", "steami_radio.value('B')", "steami_radio.devices('S')"):
+            self.assertIn(call, out)
+
+
 class PwmClampTests(unittest.TestCase):
     # steamicc/interfaces#156: the clamp the PWM block writes is kept as written.
     def test_pwm_clamp_is_kept(self):

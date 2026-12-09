@@ -717,6 +717,58 @@ const $builtinmodule = function () {
         define(members, "bytes", ["self"], () => new Sk.builtin.bytes(usbData.slice(0, usbLength)));
     });
 
+    // Bluetooth between boards: the simulated board is alone. It advertises
+    // into the void and hears nobody: devices() is empty, value() and rssi()
+    // are None. The arguments are checked as on the board, so that a program
+    // the simulator accepts does not raise ValueError there.
+    const radioFrameMax = 31;
+    function radioPayloadLength(value, size) {
+        if (Sk.builtin.checkString(value)) return Math.max(3, 1 + new TextEncoder().encode(js(value)).length);
+        if (!Sk.builtin.checkNumber(value)) throw new Sk.builtin.TypeError("value must be an int, a float or a text");
+        const number = Math.round(Number(js(value)));
+        // A bool is an int on the board: size=True is size=1.
+        const bytes = Number(js(size));
+        if (bytes !== 1 && bytes !== 2) throw new Sk.builtin.ValueError("size must be 1 or 2");
+        const limit = bytes === 1 ? 128 : 32768;
+        if (number < -limit || number >= limit) {
+            throw new Sk.builtin.ValueError(`value ${number} does not fit in ${bytes} byte${bytes === 1 ? "" : "s"} (${-limit} to ${limit - 1})`);
+        }
+        return bytes;
+    }
+    classFor("Radio", (members) => {
+        defineHandle(members, "STM32WB55");
+        define(members, "name", ["self"], () => py("STeaMi-0000"));
+        define(members, "advertise", ["self", "name", "value", "size"], (self, name, value, size) => {
+            if (name !== none && !Sk.builtin.checkString(name)) {
+                throw new Sk.builtin.TypeError("name must be a text or None");
+            }
+            const label = name === none ? "STeaMi-0000" : js(name);
+            let length = 2 + new TextEncoder().encode(String(label)).length;
+            if (value !== none) length += 2 + radioPayloadLength(value, size);
+            if (length > radioFrameMax) {
+                throw new Sk.builtin.ValueError(`frame of ${length} bytes, ${radioFrameMax} at most: shorten the name or the text`);
+            }
+            return none;
+        }, [none, none, py(2)]);
+        define(members, "set_interval", ["self", "ms"], (_, ms) => {
+            if (!Sk.builtin.checkNumber(ms)) throw new Sk.builtin.TypeError("ms must be a number");
+            if (js(ms) < 20) throw new Sk.builtin.ValueError(`interval of ${js(ms)} ms, 20 ms at least`);
+            return none;
+        }, [py(100)]);
+        define(members, "stop_advertising", ["self"], () => none);
+        define(members, "listen", ["self", "on"], () => none, [py(true)]);
+        define(members, "scan", ["self", "duration_ms"], (_, duration) => {
+            if (js(duration) <= 0) throw new Sk.builtin.ValueError("duration_ms must be > 0");
+            return Simulator.sleep_ms(js(duration), 0);
+        });
+        define(members, "devices", ["self", "prefix"], () => new Sk.builtin.list([]), [py("")]);
+        define(members, "rssi", ["self", "name"], () => none);
+        define(members, "value", ["self", "name"], () => none);
+        define(members, "received", ["self", "name"], () => py(false));
+        define(members, "set_max_age", ["self", "ms"], () => none, [py(3000)]);
+        define(members, "end", ["self"], () => none);
+    });
+
     let buzzerContext;
     let oscillator;
     let buzzerTimeout;

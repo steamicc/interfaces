@@ -2159,6 +2159,96 @@ print(str(len(interne)) + ' ' + str(len(externe)))
       'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)\n'],
   },
   {
+    // The Bluetooth blocks: every Radio method with a block.
+    name: 'radio-bluetooth-blocks',
+    code: `from steami import Radio
+radio = Radio()
+print(radio.name())
+radio.set_interval(200)
+radio.listen()
+radio.advertise('STeaMi-A', 12)
+radio.scan(1000)
+if radio.received('STeaMi-B'):
+    print(str(radio.value('STeaMi-B')) + ' ' + str(radio.rssi('STeaMi-B')))
+cartes = radio.devices('STeaMi')
+radio.stop_advertising()
+radio.listen(False)
+`,
+    expectTypes: ['communication_steami_radio_name', 'communication_steami_radio_interval',
+      'communication_steami_radio_listen', 'communication_steami_radio_advertise', 'communication_steami_radio_scan',
+      'communication_steami_radio_received', 'communication_steami_radio_value', 'communication_steami_radio_rssi',
+      'communication_steami_radio_devices', 'communication_steami_radio_stopAdvertising'],
+    countTypes: {communication_steami_radio_listen: 2},
+    regenMustInclude: ['from steami import Radio\n', 'steami_radio = Radio()\n', 'steami_radio.set_interval(200)\n',
+      'steami_radio.listen()\n', "steami_radio.advertise('STeaMi-A', 12)\n", 'steami_radio.scan(1000)\n',
+      "if steami_radio.received('STeaMi-B'):\n", "steami_radio.value('STeaMi-B')", "steami_radio.rssi('STeaMi-B')",
+      "cartes = steami_radio.devices('STeaMi')\n", 'steami_radio.stop_advertising()\n', 'steami_radio.listen(False)\n'],
+  },
+  {
+    // advertise(): no name is the board's name, None is no argument, size=1
+    // only with a value; listen(True) and keyword arguments by position.
+    name: 'radio-advertise-forms',
+    code: `from steami import Radio
+radio = Radio()
+radio.advertise(value=3)
+radio.advertise(None, 'bonjour')
+radio.advertise('STeaMi-A')
+radio.advertise()
+radio.advertise(name='STeaMi-A', value=-5, size=1)
+radio.advertise('STeaMi-A', 7, size=2)
+radio.listen(on=True)
+print(radio.devices())
+print(radio.value(name='STeaMi-B'))
+`,
+    expectTypes: ['communication_steami_radio_advertise', 'communication_steami_radio_listen',
+      'communication_steami_radio_devices', 'communication_steami_radio_value'],
+    countTypes: {communication_steami_radio_advertise: 6},
+    regenMustInclude: ['steami_radio.advertise(value=3)\n', "steami_radio.advertise(value='bonjour')\n",
+      "steami_radio.advertise('STeaMi-A')\n", 'steami_radio.advertise()\n',
+      "steami_radio.advertise('STeaMi-A', -5, size=1)\n", "steami_radio.advertise('STeaMi-A', 7)\n",
+      'steami_radio.listen()\n', 'steami_radio.devices()', "steami_radio.value('STeaMi-B')"],
+  },
+  {
+    // value= before name=: the block writes name then value. Reordered only
+    // when one of them has no effect; two calls keep their order as code.
+    name: 'radio-advertise-keyword-order',
+    code: `from steami import Radio
+def nom():
+    return 'STeaMi-A'
+def mesure():
+    return 3
+radio = Radio()
+radio.advertise(value=5, name=nom())
+radio.advertise(value=mesure(), name='STeaMi-B')
+radio.advertise(value=mesure(), name=nom())
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    countTypes: {communication_steami_radio_advertise: 2},
+    allowGeneric: true,
+    regenMustInclude: ['steami_radio.advertise(nom(), 5)\n', "steami_radio.advertise('STeaMi-B', mesure())\n",
+      'radio.advertise(value=mesure(), name=nom())'],
+  },
+  {
+    // What a Radio block cannot hold stays code: a computed size, a size
+    // without value, a computed listen(), the count of scan().
+    name: 'radio-calls-kept-as-code',
+    code: `from steami import Radio
+radio = Radio()
+taille = 1
+radio.advertise('STeaMi-A', 3, size=taille)
+radio.advertise('STeaMi-A', size=1)
+radio.listen(taille == 1)
+n = radio.scan(500)
+print(n)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise', 'communication_steami_radio_listen',
+      'communication_steami_radio_scan'],
+    regenMustInclude: ["radio.advertise('STeaMi-A', 3, size=taille)", "radio.advertise('STeaMi-A', size=1)",
+      'radio.listen(taille == 1)', 'n = radio.scan(500)', 'radio = Radio()'],
+  },
+  {
     // steamicc/interfaces#157: a buffer of samples filled by the microphone.
     name: 'microphone-samples-into-a-buffer',
     code: `from array import array
