@@ -1970,7 +1970,7 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 wrapPrototype('pixel', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('pixel', identifier, statementsNode, ['x', 'y', 'color'], { required: 2 }, (a) => {
 		const state = unwrapPixelState(a.color);
-		if (!state) return null;
+		if (!state || !inScreenUnits(identifier, a.x, a.y)) return null;
 		return makeBlock('display_steami_setOledPixel', {}, {
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
@@ -2037,7 +2037,7 @@ wrapPrototype('triangle', function (type, identifier, values, mutations, stateme
 // input, so a colour (and the width after it) keeps the call raw.
 wrapPrototype('arc', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('arc', identifier, statementsNode, ['cx', 'cy', 'r', 'start_deg', 'sweep_deg'], { keywords: ['width'] },
-		(a) => makeBlock('display_steami_arc', {}, {
+		(a) => inScreenUnits(identifier, a.cx, a.cy, a.r) && (!a.width || inScreenUnits(identifier, a.width)) && makeBlock('display_steami_arc', {}, {
 			X: unwrapScreenU(a.cx, identifier),
 			Y: unwrapScreenU(a.cy, identifier),
 			RADIUS: unwrapScreenU(a.r, identifier),
