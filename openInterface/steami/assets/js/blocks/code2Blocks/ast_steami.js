@@ -117,6 +117,13 @@ const STEAMI_ALL_CLASSES = new Set([
 	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
 ]);
 const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', 'tone', 'no_tone']);
+// Statements of the module whose bodies are still the module scope, with
+// their clauses and blocks (the normalizer's scan_non_steami_bindings).
+const MODULE_SCOPE_COMPOUNDS = new Set([
+	'if_statement', 'elif_clause', 'else_clause', 'try_statement', 'except_clause',
+	'except_group_clause', 'finally_clause', 'with_statement', 'for_statement',
+	'while_statement', 'block',
+]);
 let currentCallNode = null;
 
 function callArgs(callNode) {
@@ -696,7 +703,7 @@ function analyzeSteamiClasses(p2b) {
 				countModuleBinding(name);
 				maybeShadow(name);
 			}
-			for (const child of node.children || []) collectNestedScopes(child);
+			for (const child of node.children || []) countClassBindings(child);
 			return;
 		}
 		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
@@ -744,7 +751,55 @@ function analyzeSteamiClasses(p2b) {
 				}
 			}
 		}
-		for (const child of node.children || []) walkModule(child, false);
+		// The body of an `if`, `try`, `with`, `for` or `while` of the module is
+		// still the module: an import there is a module import, as in the
+		// normalizer (`try: from steami import Radio`, #188).
+		const childTopLevel = isTopLevel && MODULE_SCOPE_COMPOUNDS.has(node.type);
+		for (const child of node.children || []) walkModule(child, childTopLevel);
+	};
+
+	// A name bound in a class body is a class attribute, and the module's
+	// object before it: counted as a rebinding, as in the normalizer (#188).
+	// The names a class binds do not hide a STeaMi class or function.
+	const countTargets = (targetNode) => {
+		const targets = [];
+		getTargetIdentifiers(targetNode, targets);
+		for (const t of targets) countModuleBinding(t);
+	};
+	const countClassBindings = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'function_definition' || node.type === 'class_definition') {
+			countModuleBinding(node.children?.find((c) => c.type === 'identifier')?.text);
+			if (node.type === 'function_definition') {
+				collectNestedScopes(node);
+				return;
+			}
+		} else if (node.type === 'lambda') {
+			collectNestedScopes(node);
+			return;
+		} else if (node.type === 'import_statement' || node.type === 'import_from_statement') {
+			const hasRelative = node.children?.some((c) => c.type === 'relative_import');
+			const dotted = (node.children || []).filter((c) => c.type === 'dotted_name');
+			const importedNodes = node.type === 'import_statement' || hasRelative ? dotted : dotted.slice(1);
+			for (const imp of importedNodes) countModuleBinding(imp.text.split('.')[0]);
+			for (const child of node.children || []) {
+				if (child.type === 'aliased_import') countModuleBinding(child.children?.[child.children.length - 1]?.text);
+			}
+			return;
+		} else if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
+			countTargets(node.children?.[0]);
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			if (forIdx >= 0) countTargets(node.children[forIdx + 1]);
+		} else if (node.type === 'as_pattern') {
+			countTargets(node.children?.find((c) => c.type === 'as_pattern_target'));
+		} else if (node.type === 'except_clause') {
+			const asIdx = node.children?.findIndex((c) => c.type === 'as');
+			if (asIdx >= 0) countTargets(node.children[asIdx + 1]);
+		} else if (node.type === 'delete_statement') {
+			for (const child of (node.children || []).slice(1)) countTargets(child);
+		}
+		for (const child of node.children || []) countClassBindings(child);
 	};
 
 	for (const stmt of topLevel) walkModule(stmt, true);
@@ -755,22 +810,20 @@ function analyzeSteamiClasses(p2b) {
 	result.steamiModuleImported = steamiModuleImported;
 	result.steamiScreenModuleImported = steamiScreenModuleImported;
 
+	// A constructor call under a name that a function hides still counts as
+	// one more object, as in the normalizer (#188): only top-level assignments
+	// create the block object, and there no function hides the class.
 	const matchSteamiCtor = (callNode) => {
 		if (!callNode || callNode.type !== 'call') return null;
 		const callee = callNode.children?.[0];
-		if (callee?.type === 'identifier' && STEAMI_ALL_CLASSES.has(callee.text)
-			&& importedClasses.has(callee.text) && !isShadowed(callee.text, callNode)) {
+		if (callee?.type === 'identifier' && STEAMI_ALL_CLASSES.has(callee.text) && importedClasses.has(callee.text)) {
 			return callee.text;
 		}
 		if (callee?.type === 'attribute' && callee.children?.length >= 3 && callee.children[0]?.type === 'identifier') {
 			const mod = callee.children[0].text;
 			const attr = callee.children[2].text;
-			if (mod === 'steami' && steamiModuleImported && STEAMI_ALL_CLASSES.has(attr) && !isShadowed('steami', callNode)) {
-				return attr;
-			}
-			if (mod === 'steami_screen' && steamiScreenModuleImported && attr === 'Screen' && !isShadowed('steami_screen', callNode)) {
-				return 'Screen';
-			}
+			if (mod === 'steami' && steamiModuleImported && STEAMI_ALL_CLASSES.has(attr)) return attr;
+			if (mod === 'steami_screen' && steamiScreenModuleImported && attr === 'Screen') return 'Screen';
 		}
 		return null;
 	};
@@ -836,12 +889,15 @@ function normalizeClassName(className) {
 	return className;
 }
 
-function steamiClassInfo(identifier, contextNode = null) {
-	if (!identifier || typeof identifier !== 'string') return null;
+// `contextNode` is the AST node where `identifier` is read: a function or a
+// lambda may hide the STeaMi object there (#175). Without a node the scope is
+// unknown and the object stays code (#188).
+function steamiClassInfo(identifier, contextNode) {
+	if (!identifier || typeof identifier !== 'string' || !contextNode) return null;
 	const info = utils.python2Blocks?._classes?.[identifier];
 	if (!info) return null;
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
-	if (analysis && !analysis.isValidVar(identifier, contextNode || currentCallNode)) return null;
+	if (analysis && !analysis.isValidVar(identifier, contextNode)) return null;
 	if (info.className === 'steami_screen.Screen' && screenModuleUsedElsewhere()) return null;
 	return { ...info, shortName: normalizeClassName(info.className) };
 }
@@ -1478,7 +1534,7 @@ for (const qualifiedName of [
 	const clsName = normalizeClassName(qualifiedName);
 	utils.prototypeBlocks[qualifiedName] = function (type, id, values, mut, statementsNode, stmt, parent) {
 		const varName = parent?.children?.[0]?.text;
-		if (varName && steamiClassInfo(varName)) {
+		if (varName && steamiClassInfo(varName, parent || currentCallNode)) {
 			if (clsName === 'Pad') {
 				const pad = extractPadName(statementsNode?.[0]);
 				if (pad) utils.python2Blocks._classes[varName].pad = pad;
@@ -1571,9 +1627,10 @@ utils.assignmentInterceptors.push(steamiAssignment);
 // `steami.Steami` (import steami).
 const STEAMI_BOARD_METHODS = {};
 
-function isSteamiBoard(identifier, contextNode = null) {
+function isSteamiBoard(identifier, contextNode = currentCallNode) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
-	const node = contextNode || currentCallNode;
+	const node = contextNode;
+	if (!node) return false;
 	if (identifier === 'Steami') {
 		return Boolean(analysis && analysis.importedClasses.has('Steami') && !analysis.isShadowed('Steami', node));
 	}
@@ -1615,7 +1672,7 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 		if (lostArguments(statementsNode)) return rawCall(`${identifier}.begin`, statementsNode);
 		return STEAMI_BOARD_METHODS.begin(type, identifier, values, mutations, statementsNode, statement, parent);
 	}
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info && isStatementContext(parent)) {
 		if (info.shortName !== 'Screen' && STEAMI_HANDLE_CLASSES.has(info.shortName)
 			&& allCallArgs(statementsNode).length === 0 && hasZeroArgTopLevelInit(identifier)) {
@@ -1672,7 +1729,7 @@ function isHandleSafeForError(p2b, identifier, clsName) {
 
 for (const method of ['chip', 'error']) {
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
-		const info = steamiClassInfo(identifier);
+		const info = steamiClassInfo(identifier, currentCallNode);
 		if (!info || !STEAMI_HANDLE_CLASSES.has(info.shortName)) return null;
 		const { positional, kwargs } = splitArgs(statementsNode);
 		if (positional.length > 0 || Object.keys(kwargs).length > 0) return null;
@@ -1694,7 +1751,7 @@ for (const methods of Object.values(STEAMI_SENSOR_ZERO_ARG)) {
 
 for (const method of ZERO_ARG_METHODS) {
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
-		const info = steamiClassInfo(identifier);
+		const info = steamiClassInfo(identifier, currentCallNode);
 		if (!info) return null;
 		const cls = info.shortName;
 		const { positional, kwargs } = splitArgs(statementsNode);
@@ -1761,13 +1818,15 @@ wrapPrototype('list_built_in', function (method, identifier, statementsNode) {
 	return method === 'title' ? screenTitle(identifier, statementsNode) : null;
 });
 
-// Distance in meters: `d.cm() / 100`
-const prevDivInterceptor = utils.binaryInterceptors['_/'];
-utils.binaryInterceptors['_/'] = function (left, operator, right) {
-	if (left?.type === 'call' && right && (right.text === '100' || right.text === '100.0')) {
+// Distance in meters: `d.cm() / 100`. code2blocks looks up `_DIVIDE` (the
+// operator name of the arithmetic block), not `_/`. `100.0` stays an arithmetic
+// block: the meters block writes `/ 100`.
+const prevDivInterceptor = utils.binaryInterceptors._DIVIDE;
+utils.binaryInterceptors._DIVIDE = function (left, operator, right) {
+	if (left?.type === 'call' && right?.type === 'integer' && right.text === '100') {
 		const attr = left.children?.find((c) => c.type === 'attribute');
 		if (attr && attr.children?.length >= 3 && attr.children[2].text === 'cm') {
-			const info = steamiClassInfo(attr.children[0].text);
+			const info = steamiClassInfo(attr.children[0].text, left);
 			if (info?.shortName === 'Distance') {
 				markInstanceUsed(attr.children[0].text);
 				return makeBlock('sensors_steami_distance', { UNIT: 'Meter' });
@@ -1779,7 +1838,7 @@ utils.binaryInterceptors['_/'] = function (left, operator, right) {
 
 // Microphone: `mic.set_window(ms)`
 wrapPrototype('set_window', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Microphone' || !isStatementContext(parent)) return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -1793,7 +1852,7 @@ wrapPrototype('set_window', function (type, identifier, values, mutations, state
 
 // Microphone: `n = mic.readinto(buf)`, the samples into a buffer (steamicc/interfaces#157).
 wrapPrototype('readinto', function (type, identifier, values, mutations, statementsNode) {
-	if (steamiClassInfo(identifier)?.shortName !== 'Microphone') return null;
+	if (steamiClassInfo(identifier, currentCallNode)?.shortName !== 'Microphone') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const kwKeys = Object.keys(kwargs);
@@ -1806,7 +1865,7 @@ wrapPrototype('readinto', function (type, identifier, values, mutations, stateme
 
 // Proximity: `proximity.is_near(threshold_mm=100)`
 wrapPrototype('is_near', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Proximity') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -1820,7 +1879,7 @@ wrapPrototype('is_near', function (type, identifier, values, mutations, statemen
 
 // Compass & Magnetometer calibration (statement vs expression)
 wrapPrototype('calibrate', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (!info || (info.shortName !== 'Compass' && info.shortName !== 'Magnetometer')) return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -1859,7 +1918,7 @@ for (const [method, blockType] of [
 	['get_presses', 'io_steami_buttonPressCount'],
 ]) {
 	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
-		const info = steamiClassInfo(identifier);
+		const info = steamiClassInfo(identifier, currentCallNode);
 		if (info?.shortName !== 'Buttons') return null;
 		if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 		const { positional, kwargs } = splitArgs(statementsNode);
@@ -1877,7 +1936,7 @@ for (const [method, blockType] of [
 }
 
 wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Buttons') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	// The timeout is the optional input of the block (steamicc/interfaces#164).
@@ -1994,7 +2053,7 @@ for (const status of STEAMI_STATUSES) {
 
 // Pads: set_input, set_output, write (read is handled above)
 wrapPrototype('set_input', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Pad' || !info.pad) return null;
 	markInstanceUsed(identifier);
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -2003,14 +2062,14 @@ wrapPrototype('set_input', function (type, identifier, values, mutations, statem
 });
 
 wrapPrototype('set_output', function (type, identifier) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Pad' || !info.pad) return null;
 	markInstanceUsed(identifier);
 	return makeBlock('io_steami_padOutput', { PAD: info.pad });
 });
 
 wrapPrototype('write', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName === 'Pad' && info.pad) {
 		markInstanceUsed(identifier);
 		const { positional } = splitArgs(statementsNode);
@@ -2041,7 +2100,7 @@ function ledDynamic(type, identifier, statementsNode) {
 }
 
 wrapPrototype('on', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Led') return null;
 	const { positional } = splitArgs(statementsNode);
 	const color = extractColorName(positional[0]);
@@ -2051,7 +2110,7 @@ wrapPrototype('on', function (type, identifier, values, mutations, statementsNod
 });
 
 wrapPrototype('off', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Led') return null;
 	const { positional } = splitArgs(statementsNode);
 	if (positional.length === 0) {
@@ -2065,7 +2124,7 @@ wrapPrototype('off', function (type, identifier, values, mutations, statementsNo
 });
 
 wrapPrototype('toggle', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Led') return null;
 	const { positional } = splitArgs(statementsNode);
 	const color = extractColorName(positional[0]);
@@ -2086,7 +2145,7 @@ for (const color of STEAMI_LED_COLORS) {
 
 // Screen & UsbFile: clear()
 wrapPrototype('clear', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (!info) return null;
 	if (info.shortName === 'UsbFile') {
 		markInstanceUsed(identifier);
@@ -2111,7 +2170,7 @@ wrapPrototype('clear', function (type, identifier, values, mutations, statements
 // block has no colour, scale or offset input: such arguments keep the call as
 // code (the generic call blocks do not keep every argument either).
 function screenCall(method, identifier, statementsNode, params, options, build) {
-	if (steamiClassInfo(identifier)?.shortName !== 'Screen') return null;
+	if (steamiClassInfo(identifier, currentCallNode)?.shortName !== 'Screen') return null;
 	const args = lostArguments(statementsNode) ? null : bindArgs(statementsNode, params, options);
 	const block = args && build(args);
 	if (!block) return rawCall(`${identifier}.${method}`, statementsNode);
@@ -2169,7 +2228,7 @@ wrapPrototype('title', function (type, identifier, values, mutations, statements
 });
 
 wrapPrototype('subtitle', function (type, identifier, values, mutations, statementsNode) {
-	if (steamiClassInfo(identifier)?.shortName !== 'Screen') return null;
+	if (steamiClassInfo(identifier, currentCallNode)?.shortName !== 'Screen') return null;
 	// The block's own form, `*str(text).split("\n")`, is a splat: read every argument.
 	const text = unwrapSubtitleText(allCallArgs(statementsNode));
 	if (!text) return rawCall(`${identifier}.subtitle`, statementsNode);
@@ -2251,7 +2310,7 @@ wrapPrototype('watch', function (type, identifier, values, mutations, statements
 });
 
 wrapPrototype('face', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Screen') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -2272,7 +2331,7 @@ wrapPrototype('face', function (type, identifier, values, mutations, statementsN
 });
 
 wrapPrototype('text_height', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Screen') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -2312,7 +2371,7 @@ function steamiAttribute(node) {
 utils.attributeInterceptors.push(steamiAttribute);
 
 wrapPrototype('text_width', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Screen') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -2326,7 +2385,7 @@ wrapPrototype('text_width', function (type, identifier, values, mutations, state
 });
 
 wrapPrototype('u', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Screen') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -2458,7 +2517,7 @@ wrapPrototype('arc', function (type, identifier, values, mutations, statementsNo
 });
 // UsbFile: set_name & write_line (clear is handled above)
 wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'UsbFile') return null;
 	markInstanceUsed(identifier);
 	const { positional, kwargs } = splitArgs(statementsNode);
@@ -2473,7 +2532,7 @@ wrapPrototype('set_name', function (type, identifier, values, mutations, stateme
 });
 
 wrapPrototype('write_line', function (type, identifier, values, mutations, statementsNode) {
-	const info = steamiClassInfo(identifier);
+	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'UsbFile') return null;
 	markInstanceUsed(identifier);
 	const { positional } = splitArgs(statementsNode);
@@ -2485,7 +2544,7 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 // Radio: the Bluetooth blocks. A call whose arguments a block cannot hold
 // stays code; so does scan() as a value (the block drops the count).
 function radioCall(method, identifier, statementsNode, params, build, required = params.length) {
-	if (steamiClassInfo(identifier)?.shortName !== 'Radio') return null;
+	if (steamiClassInfo(identifier, currentCallNode)?.shortName !== 'Radio') return null;
 	const args = lostArguments(statementsNode) ? null : bindArgs(statementsNode, params, { required });
 	const block = args && build(args);
 	if (!block) return rawCall(`${identifier}.${method}`, statementsNode);

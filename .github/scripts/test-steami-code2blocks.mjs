@@ -2667,6 +2667,210 @@ p2.write(1)
     regenMustInclude: ['p1 = Pad(PAD_P24)', 'p2 = Pad(PAD_P24)', 'p1.set_output()', 'p2.write(1)'],
     regenMustExclude: ['steami_pad_p24'],
   },
+  // steamicc/interfaces#188: same decisions as the normalizer
+  // (test_py2vitta_normalize.py, ScopeAgreementTests).
+  {
+    // A parameter `d` hides the module's Distance, even outside any call.
+    name: 'scope-188-distance-meters-on-a-parameter-stays-raw',
+    code: `from steami import Distance
+
+d = Distance()
+
+def f(d):
+    x = d.cm() / 100
+    return d.cm() / 100 + x
+
+print(d.cm())
+`,
+    expectTypes: ['sensors_steami_distance'],
+    allowGeneric: true,
+    countTypes: {sensors_steami_distance: 1},
+    regenMustInclude: ['x = d.cm() / 100', 'return d.cm() / 100 + x'],
+  },
+  {
+    // The program of the issue: no call around `d.cm() / 100`.
+    name: 'scope-188-distance-meters-outside-any-call',
+    code: `from steami import Distance
+d = Distance()
+def f(d):
+    x = d.cm() / 100
+    return x
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_distance'],
+    regenMustInclude: ['x = d.cm() / 100'],
+  },
+  {
+    name: 'scope-188-distance-meters-returned-outside-any-call',
+    code: `from steami import Distance
+d = Distance()
+def f(d):
+    return d.cm() / 100
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_distance'],
+    regenMustInclude: ['return d.cm() / 100'],
+  },
+  {
+    name: 'scope-188-import-in-try-is-a-steami-import',
+    code: `try:
+    from steami import Radio
+except ImportError:
+    pass
+r = Radio()
+r.advertise('A', 200, size=2)
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    allowGeneric: true,
+    regenMustInclude: ["steami_radio.advertise('A', 200)"],
+    regenMustExclude: ['size=2'],
+  },
+  {
+    name: 'scope-188-import-steami-in-if-is-a-steami-import',
+    code: `import sys
+if sys.platform:
+    import steami
+r = steami.Radio()
+r.advertise('A', 200, size=2)
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    allowGeneric: true,
+    regenMustInclude: ["steami_radio.advertise('A', 200)"],
+    regenMustExclude: ['size=2'],
+  },
+  {
+    // A constructor call under a shadowed class name still counts as a second Radio.
+    name: 'scope-188-constructor-under-a-shadowed-name-still-counts',
+    code: `from steami import Radio
+
+r = Radio()
+
+def f(Radio):
+    x = Radio()
+    return x
+
+r.advertise('A', 200, size=2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['r = Radio()', 'x = Radio()', "r.advertise('A', 200, size=2)"],
+    regenMustExclude: ['steami_radio'],
+  },
+  {
+    name: 'scope-188-local-variable-of-the-same-name',
+    code: `from steami import Radio
+
+r = Radio()
+
+def f():
+    r = 3
+    return r
+
+r.advertise('A', 200, size=2)
+print(f())
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    allowGeneric: true,
+    regenMustInclude: ['r = 3', "steami_radio.advertise('A', 200)"],
+  },
+  {
+    // A class attribute of the same name is a rebinding: the object stays code.
+    name: 'scope-188-class-body-binding-keeps-the-object-raw',
+    code: `from steami import Radio
+
+r = Radio()
+
+class K:
+    r = other
+    r.advertise('A', 200, size=2)
+
+r.advertise('B', 200, size=2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)", "r.advertise('B', 200, size=2)"],
+    regenMustExclude: ['steami_radio'],
+  },
+  {
+    name: 'scope-188-lambda-parameter',
+    code: `from steami import Radio
+
+r = Radio()
+g = lambda r: r.advertise('A', 200, size=2)
+r.advertise('B', 200, size=2)
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    allowGeneric: true,
+    countTypes: {communication_steami_radio_advertise: 1},
+    regenMustInclude: ["lambda r: r.advertise('A', 200, size=2)", "steami_radio.advertise('B', 200)"],
+  },
+  {
+    name: 'scope-188-comprehension-variable-keeps-the-object-raw',
+    code: `from steami import Distance
+
+d = Distance()
+values = [d.cm() for d in range(3)]
+print(d.cm())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_distance'],
+    regenMustInclude: ['d = Distance()', '[d.cm() for d in range(3)]'],
+    regenMustExclude: ['steami_distance'],
+  },
+  {
+    name: 'scope-188-global-rebinding-keeps-the-object-raw',
+    code: `from steami import Radio
+
+r = Radio()
+
+def f():
+    global r
+    r = 3
+
+r.advertise('A', 200, size=2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)"],
+    regenMustExclude: ['steami_radio'],
+  },
+  {
+    name: 'scope-188-global-read',
+    code: `from steami import Radio
+
+r = Radio()
+
+def f():
+    global r
+    r.advertise('A', 200, size=2)
+
+f()
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    allowGeneric: true,
+    regenMustInclude: ["steami_radio.advertise('A', 200)"],
+    regenMustExclude: ['size=2'],
+  },
+  {
+    name: 'scope-188-del-keeps-the-object-raw',
+    code: `from steami import Radio
+
+r = Radio()
+r.advertise('A', 200, size=2)
+del r
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)", 'del r'],
+    regenMustExclude: ['steami_radio'],
+  },
 ];
 
 const tab = await openTab();
