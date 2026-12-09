@@ -2078,9 +2078,31 @@ function isNoneNode(node) {
 	return n?.type === 'none' || n?.text === 'None';
 }
 
+// An argument whose evaluation has no effect: evaluated before or after
+// another, it gives the same program.
+function isPureArgument(node) {
+	const n = unwrapParens(node);
+	if (!n) return false;
+	if (['integer', 'float', 'true', 'false', 'none', 'identifier'].includes(n.type)) return true;
+	if (n.type === 'attribute') return /^[A-Za-z_][\w.]*$/.test(n.text || '');
+	if (n.type === 'string') return !(n.children || []).some((c) => c.type === 'interpolation');
+	if (n.type === 'unary_operator') {
+		const operand = n.children?.[n.children.length - 1];
+		return ['integer', 'float'].includes(unwrapParens(operand)?.type);
+	}
+	return false;
+}
+
+function sourceOrder(node) {
+	return node?.start ? node.start.row * 1e6 + node.start.column : 0;
+}
+
 wrapPrototype('advertise', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	if (!isStatementContext(parent)) return null;
 	return radioCall('advertise', identifier, statementsNode, ['name', 'value', 'size'], (a) => {
+		// The block writes name then value: value=f(), name=g() would call g() first.
+		if (a.name && a.value && sourceOrder(a.value) < sourceOrder(a.name)
+			&& !isPureArgument(a.name) && !isPureArgument(a.value)) return null;
 		const inputs = {};
 		if (a.name && !isNoneNode(a.name)) inputs.NAME = a.name;
 		if (a.value && !isNoneNode(a.value)) inputs.VALUE = a.value;

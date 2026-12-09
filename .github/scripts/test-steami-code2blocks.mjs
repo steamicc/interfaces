@@ -2209,6 +2209,26 @@ print(radio.value(name='STeaMi-B'))
       'steami_radio.listen()\n', 'steami_radio.devices()', "steami_radio.value('STeaMi-B')"],
   },
   {
+    // value= before name=: the block writes name then value. Reordered only
+    // when one of them has no effect; two calls keep their order as code.
+    name: 'radio-advertise-keyword-order',
+    code: `from steami import Radio
+def nom():
+    return 'STeaMi-A'
+def mesure():
+    return 3
+radio = Radio()
+radio.advertise(value=5, name=nom())
+radio.advertise(value=mesure(), name='STeaMi-B')
+radio.advertise(value=mesure(), name=nom())
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    countTypes: {communication_steami_radio_advertise: 2},
+    allowGeneric: true,
+    regenMustInclude: ['steami_radio.advertise(nom(), 5)\n', "steami_radio.advertise('STeaMi-B', mesure())\n",
+      'radio.advertise(value=mesure(), name=nom())'],
+  },
+  {
     // What a Radio block cannot hold stays code: a computed size, a size
     // without value, a computed listen(), the count of scan().
     name: 'radio-calls-kept-as-code',

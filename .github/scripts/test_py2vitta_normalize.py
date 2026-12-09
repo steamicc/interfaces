@@ -527,6 +527,14 @@ class RadioArgumentTests(unittest.TestCase):
                      "steami_radio.advertise(*args)"):
             self.assertIn(call, out)
 
+    def test_advertise_keeps_the_order_of_two_calls(self):
+        # value=f(), name=g(): f() runs first; the block would call g() first.
+        out = self.normalized("r.advertise(value=f(), name=g())", "r.advertise(value=3, name=g())",
+                              "r.advertise(value=f(), name=NOM)")
+        self.assertIn("steami_radio.advertise(value=f(), name=g())", out)
+        self.assertIn("steami_radio.advertise(g(), 3)", out)
+        self.assertIn("steami_radio.advertise(NOM, f())", out)
+
     def test_listen_and_one_parameter_methods(self):
         out = self.normalized(
             "r.listen(True)", "r.listen(on=False)", "r.listen(x)",

@@ -919,6 +919,15 @@ def _is_none(node: ast.AST | None) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
 
 
+def _is_pure_arg(node: ast.AST | None) -> bool:
+    """An argument whose evaluation has no effect: a constant, a name or a dotted name."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, (ast.Constant, ast.Name))
+
+
 def _radio_canonical_args(node: ast.Call) -> None:
     """Write a Radio call as its Bluetooth block does, with the same meaning.
 
@@ -940,6 +949,15 @@ def _radio_canonical_args(node: ast.Call) -> None:
             return
         bound.update(keywords)
         name, value, size = (bound.get(p) for p in params)
+        # The block writes name then value: value=f(), name=g() calls f() first.
+        order = [k.arg for k in node.keywords]
+        if (
+            "name" in order
+            and "value" in order
+            and order.index("value") < order.index("name")
+            and not (_is_pure_arg(name) or _is_pure_arg(value))
+        ):
+            return
         name = None if _is_none(name) else name
         value = None if _is_none(value) else value
         if size is not None:
