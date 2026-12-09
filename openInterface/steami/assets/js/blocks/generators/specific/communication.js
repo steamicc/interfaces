@@ -94,7 +94,7 @@ Blockly.Python.communication_steami_radio_listen = (block) =>
     steamiInstance("Radio") + (block.getFieldValue("STATE") === "STOP" ? ".listen(False)" : ".listen()") + NEWLINE;
 
 Blockly.Python.communication_steami_radio_scan = (block) =>
-    steamiInstance("Radio") + `.scan(${steamiValue(block, "MS", "1000")})` + NEWLINE;
+    steamiInstance("Radio") + `.scan(${steamiValue(block, "MS", "200")})` + NEWLINE;
 
 Blockly.Python.communication_steami_radio_received = (block) =>
     steamiReading("Radio", `received(${steamiValue(block, "NAME", "''")})`);

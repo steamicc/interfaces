@@ -76,7 +76,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_BLE_SendData": this.Set.text('DATA', "{hello}"),
             "communication_steami_radio_advertise": this.Set.text("NAME", "STeaMi-A") + this.Set.number("VALUE", 0),
             "communication_steami_radio_interval": this.Set.number("MS", 100),
-            "communication_steami_radio_scan": this.Set.number("MS", 1000),
+            "communication_steami_radio_scan": this.Set.number("MS", 200),
             "communication_steami_radio_received": this.Set.text("NAME", "STeaMi-B"),
             "communication_steami_radio_value": this.Set.text("NAME", "STeaMi-B"),
             "communication_steami_radio_rssi": this.Set.text("NAME", "STeaMi-B"),

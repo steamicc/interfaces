@@ -774,6 +774,15 @@ async function testLibraryApi(revision, result) {
       '        check("Radio refuses " + str(args), False)',
       '    except ValueError:',
       '        pass',
+      // As on the board: size=True is size=1; a name that is not a text and
+      // an interval that is not a number raise TypeError.
+      'radio.advertise("STeaMi-A", 3, size=True)',
+      'for call in (lambda: radio.advertise(5, 3), lambda: radio.set_interval("x")):',
+      '    try:',
+      '        call()',
+      '        check("Radio TypeError", False)',
+      '    except TypeError:',
+      '        pass',
       'radio.stop_advertising()',
       'radio.listen(False)',
       'radio.end()',

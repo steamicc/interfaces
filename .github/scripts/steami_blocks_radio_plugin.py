@@ -7,6 +7,8 @@ installs no bluetooth module: the programs of the Bluetooth blocks
 gives them the library's own FakeBLE (tests/fake_machine/bluetooth.py) and
 the MicroPython time functions Radio imports. It changes nothing for the
 other tests, and nothing once the library test installs the radio itself.
+Temporary: steamicc/micropython-steami-lib#711 installs it in the library test,
+then this plugin and its line in check-steami.yml go.
 
 Usage, from the library checkout:
     PYTHONPATH=<interfaces>/.github/scripts python3 -m pytest -p steami_blocks_radio_plugin ...

@@ -726,7 +726,8 @@ const $builtinmodule = function () {
         if (Sk.builtin.checkString(value)) return Math.max(3, 1 + new TextEncoder().encode(js(value)).length);
         if (!Sk.builtin.checkNumber(value)) throw new Sk.builtin.TypeError("value must be an int, a float or a text");
         const number = Math.round(Number(js(value)));
-        const bytes = js(size);
+        // A bool is an int on the board: size=True is size=1.
+        const bytes = Number(js(size));
         if (bytes !== 1 && bytes !== 2) throw new Sk.builtin.ValueError("size must be 1 or 2");
         const limit = bytes === 1 ? 128 : 32768;
         if (number < -limit || number >= limit) {
@@ -738,6 +739,9 @@ const $builtinmodule = function () {
         defineHandle(members, "STM32WB55");
         define(members, "name", ["self"], () => py("STeaMi-0000"));
         define(members, "advertise", ["self", "name", "value", "size"], (self, name, value, size) => {
+            if (name !== none && !Sk.builtin.checkString(name)) {
+                throw new Sk.builtin.TypeError("name must be a text or None");
+            }
             const label = name === none ? "STeaMi-0000" : js(name);
             let length = 2 + new TextEncoder().encode(String(label)).length;
             if (value !== none) length += 2 + radioPayloadLength(value, size);
@@ -747,6 +751,7 @@ const $builtinmodule = function () {
             return none;
         }, [none, none, py(2)]);
         define(members, "set_interval", ["self", "ms"], (_, ms) => {
+            if (!Sk.builtin.checkNumber(ms)) throw new Sk.builtin.TypeError("ms must be a number");
             if (js(ms) < 20) throw new Sk.builtin.ValueError(`interval of ${js(ms)} ms, 20 ms at least`);
             return none;
         }, [py(100)]);
