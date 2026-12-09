@@ -1,4 +1,4 @@
-// Run: node openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.test.js
+// Run: node openInterface/steami/assets/js/serial/SteamiUsbFlasher.test.js
 'use strict';
 
 const assert = require('assert');
@@ -8,7 +8,8 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 
-const flasher = require('./SteamiFirmwareFlasher.js');
+const firmwareVersionHelper = require('./SteamiFirmwareVersion.js');
+const flasher = require('./SteamiUsbFlasher.js');
 const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
 
 const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
@@ -67,49 +68,50 @@ async function testParseIntelHex() {
 		'Thumb reset vector must point inside the bundled firmware');
 }
 
-function testVersionAndBannerHelpers() {
-	assert.strictEqual(flasher.compareVersions('v0.28.9', 'v0.28.10'), -1);
-	assert.strictEqual(flasher.compareVersions('v0.62.2', 'v0.62.2'), 0);
-	assert.strictEqual(flasher.compareVersions('v1.0.0', 'v0.62.2'), 1);
-	// A suffix never makes a component NaN: only the numeric core is compared.
-	assert.strictEqual(flasher.compareVersions('v0.63.1-dirty', 'v0.63.1'), 0);
-	assert.strictEqual(flasher.compareVersions('v0.63.2-rc1', 'v0.63.1'), 1);
-	assert.strictEqual(flasher.compareVersions('v0.63.0-3-gabc1234', 'v0.63.1'), -1);
-	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'v0.63.1-dirty' }, 'v0.63.1'), 'up-to-date');
-
-	assert.strictEqual(flasher.decideFirmwareAction({ micropython: false }, 'v0.62.2'), 'absent');
-	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: null }, 'v0.62.2'), 'outdated');
-	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'dev' }, 'v0.62.2'), 'dev');
-	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'v0.29.0' }, 'v0.62.2'), 'outdated');
-	assert.strictEqual(flasher.decideFirmwareAction({ micropython: true, version: 'v0.62.2' }, 'v0.62.2'), 'up-to-date');
-
-	assert.strictEqual(
-		flasher.isMicroPythonBanner('MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55 with STM32WB55RGV6'),
-		true
-	);
-	assert.strictEqual(
-		flasher.isMicroPythonBanner('MicroPython c0ed7d70da-dirty on 2026-11-27; STEAM32-WB55'),
-		true
-	);
-	assert.strictEqual(flasher.isMicroPythonBanner('Hello from Arduino sketch'), false);
-
-	assert.deepStrictEqual(flasher.parseVersionOutput('__STEAMI_V__ v0.62.2\r\n'), {
-		found: true,
-		version: 'v0.62.2'
-	});
-	assert.deepStrictEqual(flasher.parseVersionOutput('__STEAMI_V__ None\r\n'), {
-		found: true,
-		version: null
-	});
-	assert.deepStrictEqual(flasher.parseVersionOutput('unrelated output'), {
-		found: false,
-		version: null
-	});
-
+async function testFlashErrorClassificationAndFlow() {
 	assert.strictEqual(flasher.classifyFlashError({ name: 'NotFoundError', message: 'No device selected.' }), 'noDevice');
 	assert.strictEqual(flasher.classifyFlashError({ name: 'SecurityError', message: 'Access denied.' }), 'accessDenied');
 	assert.strictEqual(flasher.classifyFlashError(new Error('Unable to claim interface.')), 'claimed');
 	assert.strictEqual(flasher.classifyFlashError(Object.assign(new Error('nope'), { code: 'WEBUSB_UNAVAILABLE' })), 'webusbUnavailable');
+
+	// High-level flash() returns { ok: true } on success and { ok: false, reason } on failure.
+	const events = [];
+	const device = { vendorId: 0x0d28, productId: 0x0204, productName: 'STeaMi', async close() { events.push('close'); } };
+	const usb = { async getDevices() { return [device]; } };
+	const fetchImpl = async () => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer });
+	const dapjs = {
+		WebUSB: class {
+			async open() {}
+			async write() {}
+			async read() { return new DataView(new Uint8Array([0x00, 0x01]).buffer); }
+			async close() {}
+		},
+		DAPLink: class {
+			static EVENT_PROGRESS = 'progress';
+			on(ev, fn) { this._fn = fn; }
+			removeListener() {}
+			async connect() { events.push('connect'); }
+			async flash() { this._fn?.(1); events.push('flash'); }
+			async disconnect() { events.push('disconnect'); }
+		}
+	};
+	const progress = [];
+	const ok = await flasher.flash('fw.bin', {
+		usb,
+		fetchImpl,
+		dapjs,
+		beforeFlash: async () => { events.push('beforeFlash'); },
+		onProgress: (p) => progress.push(p)
+	});
+	assert.deepStrictEqual(ok, { ok: true });
+	assert.deepStrictEqual(progress, [1]);
+	assert.strictEqual(events[0], 'beforeFlash');
+
+	const cancelled = await flasher.flash('fw.bin', {
+		usb: { async getDevices() { return []; }, async requestDevice() { const e = new Error('No device selected.'); e.name = 'NotFoundError'; throw e; } }
+	});
+	assert.strictEqual(cancelled.ok, false);
+	assert.strictEqual(cancelled.reason, 'noDevice');
 }
 
 async function testFetchFirmwareBinary() {
@@ -465,7 +467,8 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 
 	const downloadedFiles = [];
 	enhanceSteamiConnection(conn, {
-		flasher: mockFlasher,
+		firmwareVersion: firmwareVersionHelper,
+		usbFlasher: mockFlasher,
 		monitor: {
 			setup() {},
 			writeConsole(msg, color) {
@@ -636,7 +639,8 @@ async function testConnectionFlows() {
 			reset() {}
 		};
 		enhanceSteamiConnection(conn, {
-			flasher: {
+			firmwareVersion: firmwareVersionHelper,
+			usbFlasher: {
 				...flasher,
 				isWebUsbAvailable: () => true,
 				requestSteamiUsbDevice: async () => {
@@ -673,7 +677,8 @@ async function testConnectionFlows() {
 		};
 		const events = [];
 		enhanceSteamiConnection(conn, {
-			flasher: {
+			firmwareVersion: firmwareVersionHelper,
+			usbFlasher: {
 				...flasher,
 				isWebUsbAvailable: () => true,
 				requestSteamiUsbDevice: async () => ({ fakeUsb: true }),
@@ -886,14 +891,14 @@ async function testMicropythonReplUtf8Upload() {
 
 (async () => {
 	await testParseIntelHex();
-	testVersionAndBannerHelpers();
+	await testFlashErrorClassificationAndFlow();
 	await testFetchFirmwareBinary();
 	await testResyncDaplink();
 	await testFlashDevice();
 	await testUsbDeviceSelection();
 	await testConnectionFlows();
 	await testMicropythonReplUtf8Upload();
-	console.log('SteamiFirmwareFlasher & SteamiInterfaceConnection OK');
+	console.log('SteamiUsbFlasher & SteamiInterfaceConnection OK');
 })().catch((err) => {
 	console.error(err);
 	process.exit(1);
