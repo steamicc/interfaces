@@ -75,7 +75,8 @@
 	 * @returns {object}
 	 */
 	function enhanceSteamiConnection(conn, deps = {}) {
-		const flasher = deps.flasher || (typeof SteamiFirmwareFlasher !== 'undefined' ? SteamiFirmwareFlasher : null);
+		const firmwareVersion = deps.firmwareVersion || deps.flasher || (typeof SteamiFirmwareVersion !== 'undefined' ? SteamiFirmwareVersion : null);
+		const usbFlasher = deps.usbFlasher || deps.flasher || (typeof SteamiUsbFlasher !== 'undefined' ? SteamiUsbFlasher : null);
 		const monitor = deps.monitor || (typeof InterfaceMonitor !== 'undefined' ? InterfaceMonitor : null);
 		// Resolved when used: modal.js is a module script, so pseudoModal is defined
 		// after this classic script has enhanced the connection.
@@ -222,7 +223,7 @@
 			const origPrint = repl._printResponseOnConsole;
 			if (typeof origPrint === 'function') {
 				repl._printResponseOnConsole = function (response) {
-					if (flasher && flasher.isMicroPythonBanner(response)) {
+					if (firmwareVersion && firmwareVersion.isMicroPythonBanner(response)) {
 						bannerSeen = true;
 					}
 					return origPrint.call(this, response);
@@ -257,7 +258,7 @@
 				if (!this.serial?.isConnected) return { status: 'disconnected' };
 				if (gotSecond && this.repl.isOpen) return { status: 'ready' };
 
-				if (bannerSeen || (flasher && flasher.isMicroPythonBanner(this.repl.buffer))) {
+				if (bannerSeen || (firmwareVersion && firmwareVersion.isMicroPythonBanner(this.repl.buffer))) {
 					return { status: 'busy' };
 				}
 				return { status: 'missing' };
@@ -278,7 +279,7 @@
 		 * Returns { ok: boolean, version: string|null }.
 		 */
 		conn.readFirmwareVersion = async function () {
-			if (!this.serial?.isConnected || !this.repl?.isOpen || !flasher) {
+			if (!this.serial?.isConnected || !this.repl?.isOpen || !firmwareVersion) {
 				return { ok: false, version: null };
 			}
 
@@ -292,8 +293,8 @@
 						this.isCommand = false;
 						return;
 					}
-					if (str.includes(flasher.VERSION_MARKER)) {
-						const result = flasher.parseVersionOutput(str);
+					if (str.includes(firmwareVersion.VERSION_MARKER)) {
+						const result = firmwareVersion.parseVersionOutput(str);
 						if (result.found) {
 							parsed = result;
 						}
@@ -514,14 +515,14 @@
 		 * @returns {Promise<boolean>} true when the firmware was installed
 		 */
 		conn.flashFirmware = async function (options = {}) {
-			if (this._isFlashingFirmware || !flasher) return false;
+			if (this._isFlashingFirmware || !usbFlasher) return false;
 			const resume = resumeFrom(options);
 			const modalApi = getModalApi();
 			if (modalApi) {
 				modalApi.closeModal('modal-steami-firmware');
 			}
 			const version = getFirmwareVersion();
-			if (!flasher.isWebUsbAvailable()) {
+			if (!usbFlasher.isWebUsbAvailable()) {
 				this._writeConsole(
 					translate(
 						'modals.steamiFirmware.errors.webusbUnavailable',
@@ -554,7 +555,7 @@
 			let progressBar = null;
 			try {
 				// Request USB device first while user gesture is active.
-				const device = await flasher.requestSteamiUsbDevice();
+				const device = await usbFlasher.requestSteamiUsbDevice();
 
 				if (monitor && typeof monitor.setup === 'function') {
 					monitor.setup();
@@ -576,13 +577,13 @@
 					'neutral'
 				);
 
-				const firmwareBuffer = await flasher.fetchFirmwareBinary(getFirmwareUrl());
+				const firmwareBuffer = await usbFlasher.fetchFirmwareBinary(getFirmwareUrl());
 
 				// Release Web Serial before DAPLink resets and flashes the STM32.
 				await this._disconnectForFlash();
 
 				let lastPercent = -1;
-				await flasher.flashDevice(device, firmwareBuffer, {
+				await usbFlasher.flashDevice(device, firmwareBuffer, {
 					onProgress: (ratio) => {
 						const pct = Math.min(100, Math.max(0, Math.round(ratio * 100)));
 						if (pct !== lastPercent) {
@@ -614,7 +615,7 @@
 				if (progressBar) {
 					progressBar.hideProgressBar();
 				}
-				const kind = flasher.classifyFlashError(err);
+				const kind = usbFlasher.classifyFlashError(err);
 				const message = translate(
 					`modals.steamiFirmware.errors.${kind}`,
 					'Failed to install MicroPython firmware via WebUSB.'
@@ -698,7 +699,7 @@
 			const modalApi = getModalApi();
 			if (!modalApi || !doc) return;
 			const version = getFirmwareVersion();
-			const hasWebUsb = Boolean(flasher && flasher.isWebUsbAvailable());
+			const hasWebUsb = Boolean(usbFlasher && usbFlasher.isWebUsbAvailable());
 			const resume = resumeFrom(options);
 
 			modalApi.openModal('modal-steami-firmware');
@@ -820,11 +821,11 @@
 			}
 
 			// REPL is open: check firmware version once per connection.
-			if (!this._firmwareVersionChecked && !this._firmwareUpdateDeferred && flasher) {
+			if (!this._firmwareVersionChecked && !this._firmwareUpdateDeferred && firmwareVersion) {
 				const verResult = await this.readFirmwareVersion();
 				this._firmwareVersionChecked = true;
 				if (verResult.ok) {
-					const decision = flasher.decideFirmwareAction(
+					const decision = firmwareVersion.decideFirmwareAction(
 						{ micropython: true, version: verResult.version },
 						getFirmwareVersion()
 					);

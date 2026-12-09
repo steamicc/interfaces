@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * STeaMi MicroPython firmware detection, Intel HEX conversion, DAPLink
- * resynchronization and WebUSB flashing helpers for Vittascience.
+ * STeaMi USB/DAPLink firmware flashing helpers: Intel HEX conversion,
+ * CMSIS-DAP resynchronization, WebUSB device selection and error classification.
  *
  * Mirrors the proven DAPLink / WebUSB flashing flow used on micro:bit in
  * Vittascience and in the STeaMi wiki (DAP.js + CMSIS-DAP resync), while
@@ -30,10 +30,6 @@
 	const DAP_INFO_VERSION = [0x00, 0x04];
 	const RESYNC_MAX_READS = 8;
 	const RESYNC_TIMEOUT_MS = 500;
-
-	// MicroPython startup banner (release tag or local git hash).
-	const MICROPYTHON_BANNER_RE = /MicroPython (?:v\d+\.\d+\S*|[0-9a-f]{7,40}(?:-[\w.]+)?) on /;
-	const VERSION_MARKER = '__STEAMI_V__';
 
 	/**
 	 * Convert an Intel HEX string into a contiguous binary Uint8Array.
@@ -120,76 +116,6 @@
 			output.set(rec.data, rec.address - minAddress);
 		}
 		return output;
-	}
-
-	// Numeric core of "vX.Y.Z[-suffix][+build]": the suffix ("-dirty", "-rc1",
-	// "-3-gabc1234") is dropped, so it never turns a component into NaN.
-	function _versionCore(version) {
-		const core = String(version).trim().replace(/^v/i, '').split(/[-+]/)[0];
-		return core.split('.').map((part) => parseInt(part, 10) || 0);
-	}
-
-	/**
-	 * Compare two semantic versions ("vX.Y.Z" or "X.Y.Z") numerically.
-	 * Only the numeric core is compared: "v0.63.1-dirty" equals "v0.63.1" and
-	 * "v0.63.2-rc1" is newer than "v0.63.1".
-	 *
-	 * @param {string} a
-	 * @param {string} b
-	 * @returns {-1|0|1}
-	 */
-	function compareVersions(a, b) {
-		const pa = _versionCore(a);
-		const pb = _versionCore(b);
-		const len = Math.max(pa.length, pb.length);
-		for (let i = 0; i < len; i++) {
-			const x = pa[i] || 0;
-			const y = pb[i] || 0;
-			if (x !== y) return x < y ? -1 : 1;
-		}
-		return 0;
-	}
-
-	/**
-	 * Decide firmware state compared to the interface's target version.
-	 * Local "dev" firmwares are never flagged as outdated.
-	 *
-	 * @param {{ micropython: boolean, version?: string|null }} boardState
-	 * @param {string} targetVersion
-	 * @returns {'absent'|'outdated'|'dev'|'up-to-date'}
-	 */
-	function decideFirmwareAction(boardState, targetVersion) {
-		if (!boardState || !boardState.micropython) return 'absent';
-		if (boardState.version === null || boardState.version === undefined || boardState.version === '') {
-			return 'outdated';
-		}
-		if (boardState.version === 'dev') return 'dev';
-		return compareVersions(boardState.version, targetVersion) < 0 ? 'outdated' : 'up-to-date';
-	}
-
-	/**
-	 * Detect a MicroPython startup banner in serial output.
-	 *
-	 * @param {string} text
-	 * @returns {boolean}
-	 */
-	function isMicroPythonBanner(text) {
-		return typeof text === 'string' && MICROPYTHON_BANNER_RE.test(text);
-	}
-
-	/**
-	 * Parse the output of the version probe command ("__STEAMI_V__ v0.62.2" or "__STEAMI_V__ None").
-	 *
-	 * @param {string} text
-	 * @returns {{ found: boolean, version: string|null }}
-	 */
-	function parseVersionOutput(text) {
-		if (typeof text !== 'string') return { found: false, version: null };
-		const match = text.match(/__STEAMI_V__\s+([^\r\n]+)/);
-		if (!match) return { found: false, version: null };
-		const raw = match[1].trim();
-		if (!raw || raw === 'None') return { found: true, version: null };
-		return { found: true, version: raw };
 	}
 
 	function _readWithTimeout(transport, timeoutMs) {
@@ -371,7 +297,7 @@
 	 * Classify a WebUSB / DAPLink error into an i18n error key under modals.steamiFirmware.errors.
 	 *
 	 * @param {Error|string} error
-	 * @returns {'noDevice'|'accessDenied'|'claimed'|'disconnected'|'webusbUnavailable'|'fetchFailed'|'generic'}
+	 * @returns {'notSteami'|'noDevice'|'accessDenied'|'claimed'|'disconnected'|'webusbUnavailable'|'fetchFailed'|'generic'}
 	 */
 	function classifyFlashError(error) {
 		if (error && error.code === 'NOT_STEAMI_DEVICE') return 'notSteami';
@@ -386,28 +312,46 @@
 		return 'generic';
 	}
 
+	/**
+	 * High-level flashing flow: select device, download firmware, run optional
+	 * pre-flash hook (e.g. close Web Serial), and flash with progress.
+	 *
+	 * @param {string} firmwareUrl
+	 * @param {{ onProgress?: function, beforeFlash?: function, usb?: object, fetchImpl?: function, dapjs?: object, resyncOptions?: object }} [options]
+	 * @returns {Promise<{ ok: true } | { ok: false, reason: string, error: Error }>}
+	 */
+	async function flash(firmwareUrl, { onProgress, beforeFlash, usb, fetchImpl, dapjs, resyncOptions } = {}) {
+		try {
+			const device = await requestSteamiUsbDevice(usb);
+			const firmwareBuffer = await fetchFirmwareBinary(firmwareUrl, fetchImpl);
+			if (typeof beforeFlash === 'function') {
+				await beforeFlash(device);
+			}
+			await flashDevice(device, firmwareBuffer, { onProgress, dapjs, resyncOptions });
+			return { ok: true };
+		} catch (error) {
+			return { ok: false, reason: classifyFlashError(error), error };
+		}
+	}
+
 	const api = {
 		STEAMI_USB_VENDOR_ID,
 		STEAMI_USB_PRODUCT_ID,
 		DAP_INFO_VERSION,
-		VERSION_MARKER,
 		parseIntelHexToBinary,
-		compareVersions,
-		decideFirmwareAction,
-		isMicroPythonBanner,
-		parseVersionOutput,
 		resyncDaplink,
 		isWebUsbAvailable,
 		requestSteamiUsbDevice,
 		fetchFirmwareBinary,
 		flashDevice,
-		classifyFlashError
+		classifyFlashError,
+		flash
 	};
 
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = api;
 	}
 	if (root) {
-		root.SteamiFirmwareFlasher = api;
+		root.SteamiUsbFlasher = api;
 	}
 })(typeof window !== 'undefined' ? window : globalThis);

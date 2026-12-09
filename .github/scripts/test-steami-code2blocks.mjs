@@ -2555,6 +2555,118 @@ s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=3)
       'width=3)',
     ],
   },
+  {
+    // steamicc/interfaces#175: classes imported from another module stay raw.
+    name: 'non-steami-radio-and-distance-imports-stay-raw',
+    code: `from radiolib import Radio
+from mylib import Distance
+
+r = Radio()
+r.advertise("HI")
+d = Distance()
+print(d.read())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise', 'sensors_steami_distance'],
+    regenMustInclude: [
+      'from radiolib import Radio',
+      'from mylib import Distance',
+      'r = Radio()',
+      'r.advertise(',
+      'd = Distance()',
+      'd.read()',
+    ],
+    regenMustExclude: ['from steami import', 'steami_radio', 'steami_distance'],
+  },
+  {
+    // steamicc/interfaces#175: user-defined class with a STeaMi name stays raw.
+    name: 'user-defined-radio-class-stays-raw',
+    code: `class Radio:
+    def advertise(self, msg):
+        pass
+
+r = Radio()
+r.advertise("HI")
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['class Radio:', 'r = Radio()', 'r.advertise('],
+    regenMustExclude: ['from steami import', 'steami_radio'],
+  },
+  {
+    // steamicc/interfaces#175: function parameter/local shadowing keeps inner
+    // calls raw while module-level calls still convert.
+    name: 'function-shadowing-keeps-local-calls-raw',
+    code: `from steami import Radio
+
+r = Radio()
+
+def send_other(r):
+    r.advertise("LOCAL")
+
+def send_local():
+    r = other()
+    r.advertise("LOCAL2")
+
+r.listen()
+`,
+    expectTypes: ['communication_steami_radio_listen'],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['r.advertise(', 'steami_radio.listen()'],
+  },
+  {
+    // steamicc/interfaces#175: a module-level variable reassigned later is not a
+    // STeaMi block object.
+    name: 'reassigned-steami-var-stays-raw',
+    code: `from steami import Radio
+
+r = Radio()
+r = other
+r.advertise("HI")
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise'],
+    regenMustInclude: ['from steami import Radio', 'r = Radio()', 'r = other', 'r.advertise('],
+    regenMustExclude: ['steami_radio'],
+  },
+  {
+    // steamicc/interfaces#175: multiple instances of the same STeaMi class
+    // cannot share one block singleton and stay raw.
+    name: 'multiple-steami-instances-stay-raw',
+    code: `from steami import Radio
+
+a = Radio()
+b = Radio()
+a.listen()
+b.received("X")
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_listen', 'communication_steami_radio_received'],
+    regenMustInclude: ['from steami import Radio', 'a = Radio()', 'b = Radio()', 'a.listen()', 'b.received('],
+    regenMustExclude: ['steami_radio'],
+  },
+  {
+    // steamicc/interfaces#175: two Pad instances on the same pin stay raw,
+    // while different pins still convert.
+    name: 'duplicate-pad-same-pin-stays-raw',
+    code: `from steami import Pad, PAD_P24
+
+p1 = Pad(PAD_P24)
+p2 = Pad(PAD_P24)
+p1.set_output()
+p2.write(1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_padOutput', 'io_steami_padWrite'],
+    regenMustInclude: ['p1 = Pad(PAD_P24)', 'p2 = Pad(PAD_P24)', 'p1.set_output()', 'p2.write(1)'],
+    regenMustExclude: ['steami_pad_p24'],
+  },
 ];
 
 const tab = await openTab();
@@ -3160,7 +3272,8 @@ try {
     return warnings;
   })()`);
   const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
-    'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType'];
+    'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType',
+    'determineCallExpressionBlockType'];
   const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
   console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
   if (unwarned.length) {

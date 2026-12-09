@@ -19,7 +19,6 @@ on:
       - ".github/scripts/test-steami-simulator.mjs"
       - ".github/scripts/test-blocks-to-python.mjs"
       - ".github/scripts/with-steami-browser.sh"
-      - ".github/scripts/steami_blocks_radio_plugin.py"
       - ".github/workflows/check-steami.yml"
   workflow_dispatch:
 
@@ -53,14 +52,15 @@ jobs:
         working-directory: interfaces
         run: |
           node --test \
-            openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.test.js \
+            openInterface/steami/assets/js/serial/SteamiFirmwareVersion.test.js \
+            openInterface/steami/assets/js/serial/SteamiUsbFlasher.test.js \
             openInterface/steami/assets/js/serial/SteamiInterfaceConnection.test.js \
             openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.test.js
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: 76002ea959d87785d27016f209e1eca831b6dd5d # v0.64.0, the bundled firmware: extractor and compatibility tests from PR #679
+          ref: d2d6cdcd601df31918fdb51fd8aed9ddccdda716 # v0.64.0 (the bundled firmware) + #712, a test-only change: extractor and compatibility tests from PR #679
           path: validator
           persist-credentials: false
 
@@ -77,11 +77,7 @@ jobs:
 
       - name: Run generated programs against V1a, V1b and V1c mocks
         working-directory: validator
-        # The plugin gives the Bluetooth blocks (steami.Radio) the library's
-        # FakeBLE: this library test installs no bluetooth module.
-        env:
-          PYTHONPATH: ${{ github.workspace }}/interfaces/.github/scripts
-        run: python3 -m pytest -q -p steami_blocks_radio_plugin tests/test_vittascience_blocks_mock.py
+        run: python3 -m pytest -q tests/test_vittascience_blocks_mock.py
 
       - name: Upload the generated Python fixture
         if: always() && steps.extract.outcome == 'success'

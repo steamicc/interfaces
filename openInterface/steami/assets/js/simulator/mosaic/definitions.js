@@ -443,6 +443,7 @@ Simulator.Mosaic.specific = {
     onStop: function () {
         Simulator.Mosaic.pendingSteamiGesture = "NONE";
         this.stopSteamiTone?.();
+        this.stopSteamiRadio?.();
         this.stopSteamiGpio?.();
         this.restoreSteamiBuiltins?.();
         // The sliders outlive the run: callbacks of a stopped program must not fire in the next one.
