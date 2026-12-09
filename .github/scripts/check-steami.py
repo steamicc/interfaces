@@ -21,7 +21,8 @@ SHARED_JS = (
 )
 INIT = "/openInterface/steami/assets/js/constants/main/init.js"
 DAPLINK = "/openInterface/microbit/assets/js/daplink/dap.umd.js"
-FLASHER = "/openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.js"
+VERSION = "/openInterface/steami/assets/js/serial/SteamiFirmwareVersion.js"
+FLASHER = "/openInterface/steami/assets/js/serial/SteamiUsbFlasher.js"
 CONNECTION = "/openInterface/steami/assets/js/serial/SteamiInterfaceConnection.js"
 COMMUNICATION = ("definitions", "generators")
 JQUERY_BOUND = ("serial-send",)
@@ -79,7 +80,7 @@ def check_entry_point(path):
             f"{path.relative_to(ROOT)}: no inline onclick on #{', #'.join(entry.inline_onclick)}, InterfaceInit binds it"
         )
 
-    required = (INIT, DAPLINK, FLASHER, CONNECTION)
+    required = (INIT, DAPLINK, VERSION, FLASHER, CONNECTION)
     required += tuple(
         f"/openInterface/steami/assets/js/blocks/{kind}/specific/communication.js"
         for kind in COMMUNICATION
@@ -88,6 +89,8 @@ def check_entry_point(path):
         if entry.scripts.count(script) != 1:
             raise SystemExit(f"{path.relative_to(ROOT)}: expected exactly one import of {script}")
 
+    if not entry.scripts.index(INIT) < entry.scripts.index(VERSION) < entry.scripts.index(CONNECTION):
+        raise SystemExit(f"{path.relative_to(ROOT)}: incorrect firmware version script order")
     if not entry.scripts.index(INIT) < entry.scripts.index(FLASHER) < entry.scripts.index(CONNECTION):
         raise SystemExit(f"{path.relative_to(ROOT)}: incorrect firmware script order")
     if entry.scripts.index(DAPLINK) > entry.scripts.index(FLASHER):

@@ -6,7 +6,8 @@ const fs = require('fs');
 const path = require('path');
 const { test } = require('node:test');
 
-const flasher = require('./SteamiFirmwareFlasher.js');
+const firmwareVersionHelper = require('./SteamiFirmwareVersion.js');
+const usbFlasher = require('./SteamiUsbFlasher.js');
 const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
 
 const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
@@ -223,8 +224,9 @@ function createContext({
 	};
 
 	enhanceSteamiConnection(conn, {
-		flasher: {
-			...flasher,
+		firmwareVersion: firmwareVersionHelper,
+		usbFlasher: {
+			...usbFlasher,
 			isWebUsbAvailable: () => true,
 			requestSteamiUsbDevice: async () => {
 				events.push('webusb.requestDevice');

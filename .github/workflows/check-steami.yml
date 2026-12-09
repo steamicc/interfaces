@@ -53,7 +53,8 @@ jobs:
         working-directory: interfaces
         run: |
           node --test \
-            openInterface/steami/assets/js/serial/SteamiFirmwareFlasher.test.js \
+            openInterface/steami/assets/js/serial/SteamiFirmwareVersion.test.js \
+            openInterface/steami/assets/js/serial/SteamiUsbFlasher.test.js \
             openInterface/steami/assets/js/serial/SteamiInterfaceConnection.test.js \
             openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.test.js
 
