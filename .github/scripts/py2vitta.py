@@ -976,16 +976,204 @@ def _radio_canonical_args(node: ast.Call) -> None:
         node.args, node.keywords = [keywords[RADIO_POSITIONAL[method]]], []
 
 
-def _steami_constructor_class(call: ast.Call) -> str | None:
-    """`Class` of a `Class(...)`, `steami.Class(...)` or `steami_screen.Class(...)` call."""
+def _steami_import_info(tree: ast.Module) -> tuple[set[str], bool, bool]:
+    """Which STeaMi class names and modules are genuinely imported from `steami`
+    or `steami_screen` at module level and not shadowed by another binding (#175)."""
+    imported: set[str] = set()
+    has_steami = False
+    has_steami_screen = False
+    shadowed: set[str] = set()
+
+    def bind_target(target: ast.AST) -> None:
+        if isinstance(target, ast.Name):
+            shadowed.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for elt in target.elts:
+                bind_target(elt)
+        elif isinstance(target, ast.Starred):
+            bind_target(target.value)
+
+    def scan_non_steami_bindings(stmts: list[ast.stmt], *, top_level: bool) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    bound = (alias.asname or alias.name).split(".")[0]
+                    if top_level and alias.asname is None and alias.name == "steami":
+                        nonlocal has_steami
+                        has_steami = True
+                    elif top_level and alias.asname is None and alias.name == "steami_screen":
+                        nonlocal has_steami_screen
+                        has_steami_screen = True
+                    else:
+                        shadowed.add(bound)
+            elif isinstance(stmt, ast.ImportFrom):
+                if top_level and stmt.level == 0 and stmt.module == "steami":
+                    for alias in stmt.names:
+                        if alias.name == "*":
+                            imported.update(STEAMI_CLASSES)
+                        elif alias.asname is None and alias.name in STEAMI_CLASSES:
+                            imported.add(alias.name)
+                        elif alias.asname is not None:
+                            shadowed.add(alias.asname)
+                elif top_level and stmt.level == 0 and stmt.module == "steami_screen":
+                    for alias in stmt.names:
+                        if alias.name == "*" or (alias.asname is None and alias.name == "Screen"):
+                            imported.add("Screen")
+                        elif alias.asname is not None:
+                            shadowed.add(alias.asname)
+                else:
+                    for alias in stmt.names:
+                        if alias.name != "*":
+                            shadowed.add(alias.asname or alias.name)
+            elif isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                if top_level:
+                    shadowed.add(stmt.name)
+            elif isinstance(stmt, ast.Assign):
+                if top_level:
+                    for t in stmt.targets:
+                        bind_target(t)
+            elif isinstance(stmt, (ast.AugAssign, ast.AnnAssign)):
+                if top_level:
+                    bind_target(stmt.target)
+            elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                if top_level:
+                    bind_target(stmt.target)
+                scan_non_steami_bindings(stmt.body, top_level=top_level)
+                scan_non_steami_bindings(stmt.orelse, top_level=top_level)
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                if top_level:
+                    for item in stmt.items:
+                        if item.optional_vars is not None:
+                            bind_target(item.optional_vars)
+                scan_non_steami_bindings(stmt.body, top_level=top_level)
+            elif isinstance(stmt, ast.If):
+                scan_non_steami_bindings(stmt.body, top_level=top_level)
+                scan_non_steami_bindings(stmt.orelse, top_level=top_level)
+            elif isinstance(stmt, ast.While):
+                scan_non_steami_bindings(stmt.body, top_level=top_level)
+                scan_non_steami_bindings(stmt.orelse, top_level=top_level)
+            elif isinstance(stmt, ast.Try):
+                scan_non_steami_bindings(stmt.body, top_level=top_level)
+                for handler in stmt.handlers:
+                    if top_level and handler.name:
+                        shadowed.add(handler.name)
+                    scan_non_steami_bindings(handler.body, top_level=top_level)
+                scan_non_steami_bindings(stmt.orelse, top_level=top_level)
+                scan_non_steami_bindings(stmt.finalbody, top_level=top_level)
+
+    scan_non_steami_bindings(tree.body, top_level=True)
+    return imported - shadowed, has_steami and "steami" not in shadowed, has_steami_screen and "steami_screen" not in shadowed
+
+
+def _function_local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> set[str]:
+    """Names bound locally inside a function (parameters + local bindings minus `global`)."""
+    args = func.args
+    params: set[str] = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+    if args.vararg:
+        params.add(args.vararg.arg)
+    if args.kwarg:
+        params.add(args.kwarg.arg)
+    if isinstance(func, ast.Lambda):
+        return params
+
+    globals_: set[str] = set()
+    locals_: set[str] = set(params)
+
+    def add_target(target: ast.AST) -> None:
+        if isinstance(target, ast.Name):
+            locals_.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for elt in target.elts:
+                add_target(elt)
+        elif isinstance(target, ast.Starred):
+            add_target(target.value)
+
+    def walk_body(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            locals_.add(node.name)
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        if isinstance(node, ast.Global):
+            globals_.update(node.names)
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            locals_.add(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.name != "*":
+                    locals_.add((alias.asname or alias.name).split(".")[0])
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            locals_.add(node.name)
+        for child in ast.iter_child_nodes(node):
+            walk_body(child)
+
+    for stmt in func.body:
+        walk_body(stmt)
+    return (locals_ - globals_) | params
+
+
+def _rebound_module_vars(tree: ast.Module) -> set[str]:
+    """Module-level variable names bound more than once (reassigned to another object, #175)."""
+    counts: dict[str, int] = {}
+
+    def bump(name: str) -> None:
+        counts[name] = counts.get(name, 0) + 1
+
+    def walk_scope(node: ast.AST, *, globals_filter: set[str] | None) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if globals_filter is None:
+                bump(node.name)
+            fn_globals: set[str] = set()
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Global):
+                    fn_globals.update(sub.names)
+            if fn_globals:
+                for stmt in node.body:
+                    walk_scope(stmt, globals_filter=fn_globals)
+            return
+        if isinstance(node, ast.ClassDef):
+            if globals_filter is None:
+                bump(node.name)
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            if globals_filter is None or node.id in globals_filter:
+                bump(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.name != "*":
+                    name = (alias.asname or alias.name).split(".")[0]
+                    if globals_filter is None or name in globals_filter:
+                        bump(name)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            if globals_filter is None or node.name in globals_filter:
+                bump(node.name)
+        for child in ast.iter_child_nodes(node):
+            walk_scope(child, globals_filter=globals_filter)
+
+    for stmt in tree.body:
+        walk_scope(stmt, globals_filter=None)
+    return {name for name, count in counts.items() if count > 1}
+
+
+def _steami_constructor_class(
+    call: ast.Call,
+    imported_classes: set[str],
+    has_steami_mod: bool,
+    has_steami_screen_mod: bool,
+) -> str | None:
+    """`Class` of a genuine `Class(...)`, `steami.Class(...)` or `steami_screen.Screen(...)` call."""
     f = call.func
     if isinstance(f, ast.Name):
-        cls = f.id
-    elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("steami", "steami_screen"):
-        cls = f.attr
-    else:
-        return None
-    return cls if cls in STEAMI_CLASSES else None
+        return f.id if f.id in imported_classes else None
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+        if f.value.id == "steami" and has_steami_mod and f.attr in STEAMI_CLASSES:
+            return f.attr
+        if f.value.id == "steami_screen" and has_steami_screen_mod and f.attr == "Screen":
+            return "Screen"
+    return None
 
 
 def _steami_block_name(call: ast.Call, cls: str) -> str | None:
@@ -1009,21 +1197,26 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
     """Rename the object of a STeaMi class to the name the blocks give it
     (`steami_<class>`, `steami_pad_p24` for a pad).
 
-    Only when the program has exactly one object with that block name (a single
-    top-level `name = Class()`, one pad per pin, no pad on a computed pin) and the
-    target name is free; `taken` is updated.
+    Only when the class genuinely comes from `steami`/`steami_screen`, the
+    program has exactly one object with that block name (a single top-level
+    `name = Class()`, one pad per pin, no pad on a computed pin), the variable
+    is never rebound or shadowed, and the target name is free; `taken` is updated.
     """
+    imported_classes, has_steami_mod, has_steami_screen_mod = _steami_import_info(tree)
+    rebound = _rebound_module_vars(tree)
     ctor_count: dict[str, int] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            cls = _steami_constructor_class(node)
+            cls = _steami_constructor_class(node, imported_classes, has_steami_mod, has_steami_screen_mod)
             if cls is not None:
                 key = _steami_block_name(node, cls) or cls
                 ctor_count[key] = ctor_count.get(key, 0) + 1
-    # Names that a parameter or a global/nonlocal declaration could alias: ambiguous, no rename.
-    shadowing = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    # Names that a parameter, a local binding or a global/nonlocal declaration could alias: ambiguous, no rename.
+    shadowing: set[str] = set(rebound)
     for n in ast.walk(tree):
-        if isinstance(n, (ast.Global, ast.Nonlocal)):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            shadowing.update(_function_local_names(n))
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
             shadowing.update(n.names)
     for stmt in tree.body:
         if not (
@@ -1033,7 +1226,7 @@ def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
             and isinstance(stmt.value, ast.Call)
         ):
             continue
-        cls = _steami_constructor_class(stmt.value)
+        cls = _steami_constructor_class(stmt.value, imported_classes, has_steami_mod, has_steami_screen_mod)
         new = _steami_block_name(stmt.value, cls) if cls is not None else None
         # A pad on a computed pin may be any pin: no pad is renamed then.
         if new is None or ctor_count.get(new) != 1 or (cls == "Pad" and "Pad" in ctor_count):
@@ -1674,16 +1867,21 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
     return node
 
 
-def _is_steami_block_object(stmt: ast.stmt) -> bool:
+def _is_steami_block_object(
+    stmt: ast.stmt,
+    steami_vars: set[str],
+    import_info: tuple[set[str], bool, bool],
+) -> bool:
     """`steami_<class> = Class(<constants>)`, the object a block creates."""
     if not (
         isinstance(stmt, ast.Assign)
         and len(stmt.targets) == 1
         and isinstance(stmt.targets[0], ast.Name)
+        and stmt.targets[0].id in steami_vars
         and isinstance(stmt.value, ast.Call)
     ):
         return False
-    cls = _steami_constructor_class(stmt.value)
+    cls = _steami_constructor_class(stmt.value, *import_info)
     return (
         cls is not None
         and stmt.targets[0].id == _steami_block_name(stmt.value, cls)
@@ -1702,9 +1900,13 @@ def _is_block_pin_declaration(stmt: ast.stmt) -> bool:
     return pin is not None and stmt.targets[0].id == pin
 
 
-def _is_block_init(stmt: ast.stmt) -> bool:
+def _is_block_init(
+    stmt: ast.stmt,
+    steami_vars: set[str],
+    import_info: tuple[set[str], bool, bool],
+) -> bool:
     """A statement the blocks write in their initializations: a STeaMi object or a pin."""
-    return _is_steami_block_object(stmt) or _is_block_pin_declaration(stmt)
+    return _is_steami_block_object(stmt, steami_vars, import_info) or _is_block_pin_declaration(stmt)
 
 
 def _is_constant_value(node: ast.AST) -> bool:
@@ -1751,7 +1953,11 @@ def _block_generation_order(stmts: list[ast.stmt], toolbox: str) -> list[ast.stm
 
 
 def _hoist_steami_objects(
-    body: list[ast.stmt], screen_vars: set[str], steami_vars: set[str], toolbox: str = "vittascience"
+    body: list[ast.stmt],
+    screen_vars: set[str],
+    steami_vars: set[str],
+    import_info: tuple[set[str], bool, bool],
+    toolbox: str = "vittascience",
 ) -> list[ast.stmt]:
     """Move the top-level objects of the blocks (STeaMi objects, connector pins) right
     after the imports, as the blocks write them: the screen first (with its begin()),
@@ -1774,7 +1980,7 @@ def _hoist_steami_objects(
         if blocked:
             rest.append(stmt)
             continue
-        if _is_block_init(stmt) and assigned[stmt.targets[0].id] == 1:
+        if _is_block_init(stmt, steami_vars, import_info) and assigned[stmt.targets[0].id] == 1:
             objects.append(stmt)
             continue
         if (
@@ -1868,7 +2074,13 @@ def _imports_reorderable(imports: list[ast.stmt]) -> bool:
     return True
 
 
-def _sort_imports_like_blocks(body: list[ast.stmt], screen_vars: set[str], toolbox: str) -> list[ast.stmt]:
+def _sort_imports_like_blocks(
+    body: list[ast.stmt],
+    screen_vars: set[str],
+    steami_vars: set[str],
+    import_info: tuple[set[str], bool, bool],
+    toolbox: str,
+) -> list[ast.stmt]:
     """The imports at the top in the order the blocks write them: each block adds its
     import when it is generated, in the order of _block_generation_order. The object a
     block creates (with the screen's begin()) is not a use: the block that first uses
@@ -1881,7 +2093,7 @@ def _sort_imports_like_blocks(body: list[ast.stmt], screen_vars: set[str], toolb
     created: dict[str, str] = {}
     code: list[ast.stmt] = []
     for stmt in body[start:]:
-        if _is_block_init(stmt):
+        if _is_block_init(stmt, steami_vars, import_info):
             func = stmt.value.func
             while isinstance(func, ast.Attribute):
                 func = func.value
@@ -1902,7 +2114,12 @@ def _sort_imports_like_blocks(body: list[ast.stmt], screen_vars: set[str], toolb
     return sorted(body[:start], key=rank) + body[start:]
 
 
-def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.stmt]:
+def _hoist_definitions(
+    body: list[ast.stmt],
+    screen_vars: set[str],
+    steami_vars: set[str],
+    import_info: tuple[set[str], bool, bool],
+) -> list[ast.stmt]:
     """Move the functions right after the imports and the objects, where the blocks
     write them. Defining a function does nothing else, so a function moves unless
     its name is bound elsewhere, it has a decorator, or a default value is not a
@@ -1911,8 +2128,11 @@ def _hoist_definitions(body: list[ast.stmt], screen_vars: set[str]) -> list[ast.
     start = 0
     while start < len(body) and (
         isinstance(body[start], (ast.Import, ast.ImportFrom))
-        or _is_block_init(body[start])
-        or (_is_begin_statement(body[start], screen_vars) and any(_is_steami_block_object(o) for o in body[:start]))
+        or _is_block_init(body[start], steami_vars, import_info)
+        or (
+            _is_begin_statement(body[start], screen_vars)
+            and any(_is_steami_block_object(o, steami_vars, import_info) for o in body[:start])
+        )
     ):
         start += 1
     bound: dict[str, int] = {}
@@ -1993,6 +2213,10 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.dropped: list[str] = []
         # id() of the begin() statements put in place of a stripped guard.
         self._guard_begins: set[int] = set()
+        self._imported_steami_classes: set[str] = set()
+        self._has_steami_mod = False
+        self._has_steami_screen_mod = False
+        self._shadowed_stack: list[set[str]] = []
 
     def normalize(self, source: str) -> str:
         tree = ast.parse(source)
@@ -2035,14 +2259,33 @@ class SteamiNormalizer(ast.NodeTransformer):
         _canonicalize_steami_names(tree, self._all_names)
         _canonicalize_machine_pins(tree, self._all_names)
 
-        # First pass: collect STeaMi instance variables and small constant tuple tables.
+        # First pass: collect genuine, single-instance, un-rebound STeaMi variables (#175)
+        # and small constant tuple tables.
+        self._imported_steami_classes, self._has_steami_mod, self._has_steami_screen_mod = _steami_import_info(tree)
+        rebound_vars = _rebound_module_vars(tree)
+        ctor_count: dict[str, int] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                cls = _steami_constructor_class(
+                    node, self._imported_steami_classes, self._has_steami_mod, self._has_steami_screen_mod
+                )
+                if cls is not None:
+                    key = _steami_block_name(node, cls) or cls
+                    ctor_count[key] = ctor_count.get(key, 0) + 1
         for stmt in tree.body:
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
                 target = stmt.targets[0]
                 if isinstance(target, ast.Name):
                     if isinstance(stmt.value, ast.Call):
                         cls_name = self._call_class_name(stmt.value.func)
-                        if cls_name in STEAMI_CLASSES:
+                        key = _steami_block_name(stmt.value, cls_name) or cls_name if cls_name else None
+                        if (
+                            cls_name in STEAMI_CLASSES
+                            and key is not None
+                            and ctor_count.get(key) == 1
+                            and not (cls_name == "Pad" and "Pad" in ctor_count)
+                            and target.id not in rebound_vars
+                        ):
                             self.steami_vars.add(target.id)
                             if cls_name == "Screen":
                                 self.screen_vars.add(target.id)
@@ -2186,9 +2429,10 @@ class SteamiNormalizer(ast.NodeTransformer):
             insert_at += 1
         for helper in reversed(helpers):
             cleaned_body.insert(insert_at, ast.parse(helper).body[0])
-        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars, self.toolbox)
-        tree.body = _hoist_definitions(tree.body, self.screen_vars)
-        tree.body = _sort_imports_like_blocks(tree.body, self.screen_vars, self.toolbox)
+        import_info = (self._imported_steami_classes, self._has_steami_mod, self._has_steami_screen_mod)
+        tree.body = _hoist_steami_objects(cleaned_body, self.screen_vars, self.steami_vars, import_info, self.toolbox)
+        tree.body = _hoist_definitions(tree.body, self.screen_vars, self.steami_vars, import_info)
+        tree.body = _sort_imports_like_blocks(tree.body, self.screen_vars, self.steami_vars, import_info, self.toolbox)
         self._report_statements_after_loop(tree.body)
 
         _deduplicate_case_insensitive_vars(tree)
@@ -2242,11 +2486,42 @@ class SteamiNormalizer(ast.NodeTransformer):
 
     def _call_class_name(self, func: ast.AST) -> str | None:
         if isinstance(func, ast.Name):
-            return func.id
+            return func.id if func.id in self._imported_steami_classes else None
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-            if func.value.id in ("steami", "steami_screen"):
+            if func.value.id == "steami" and self._has_steami_mod and func.attr in STEAMI_CLASSES:
                 return func.attr
+            if func.value.id == "steami_screen" and self._has_steami_screen_mod and func.attr == "Screen":
+                return "Screen"
         return None
+
+    def _is_steami_var(self, name: str, group: set[str]) -> bool:
+        return name in group and not any(name in scope for scope in self._shadowed_stack)
+
+    def _active_steami_vars(self, group: set[str]) -> set[str]:
+        if not self._shadowed_stack:
+            return group
+        return {name for name in group if not any(name in scope for scope in self._shadowed_stack)}
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        self._shadowed_stack.append(_function_local_names(node))
+        try:
+            return self.generic_visit(node)
+        finally:
+            self._shadowed_stack.pop()
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+        self._shadowed_stack.append(_function_local_names(node))
+        try:
+            return self.generic_visit(node)
+        finally:
+            self._shadowed_stack.pop()
+
+    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:
+        self._shadowed_stack.append(_function_local_names(node))
+        try:
+            return self.generic_visit(node)
+        finally:
+            self._shadowed_stack.pop()
 
     def _collect_loaded_names(
         self, tree: ast.Module, *, exclude_consts: set[str] | None = None
@@ -2405,7 +2680,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             isinstance(node.value, ast.Call)
             and isinstance(node.value.func, ast.Attribute)
             and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id in self.buttons_vars
+            and self._is_steami_var(node.value.func.value.id, self.buttons_vars)
             and node.value.func.attr in ("get_presses", "was_pressed", "was_released", "is_pressed")
         ):
             return ast.Assign(
@@ -2448,16 +2723,17 @@ class SteamiNormalizer(ast.NodeTransformer):
 
     def visit_If(self, node: ast.If) -> ast.AST | list[ast.stmt] | None:
         if not self.keep_diagnostics:
-            is_guard, negated = _is_steami_begin_or_avail_test(node.test, self.steami_vars)
+            active_steami = self._active_steami_vars(self.steami_vars)
+            is_guard, negated = _is_steami_begin_or_avail_test(node.test, active_steami)
             if is_guard:
                 ok_branch = node.orelse if negated else node.body
                 fail_branch = node.body if negated else node.orelse
-                if _is_diagnostic_branch(fail_branch, self.steami_vars):
+                if _is_diagnostic_branch(fail_branch, active_steami):
                     # The guard started the sensor: its begin() stays in its place
                     # while the program reads its status (_drop_guard_begins).
                     test = node.test.operand if negated else node.test
                     kept: list[ast.stmt] = []
-                    if test.func.attr == "begin" and test.func.value.id not in self.screen_vars:
+                    if test.func.attr == "begin" and not self._is_steami_var(test.func.value.id, self.screen_vars):
                         kept.append(_begin_call(test.func.value.id))
                         self._guard_begins.add(id(kept[0]))
                     elif test.func.attr == "begin" and test.func.value.id not in self._screens_begun:
@@ -2466,7 +2742,7 @@ class SteamiNormalizer(ast.NodeTransformer):
                         kept.append(_begin_call(test.func.value.id))
                         self._screens_begun.add(test.func.value.id)
                     for stmt in ok_branch:
-                        if _is_diagnostic_print(stmt, self.steami_vars):
+                        if _is_diagnostic_print(stmt, active_steami):
                             continue
                         visited = self.visit(stmt)
                         if visited is None:
@@ -2630,7 +2906,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             and isinstance(node.target, ast.Name)
             and isinstance(node.iter, (ast.Tuple, ast.List))
             and node.iter.elts
-            and all(isinstance(e, ast.Name) and e.id in self.steami_vars for e in node.iter.elts)
+            and all(isinstance(e, ast.Name) and self._is_steami_var(e.id, self.steami_vars) for e in node.iter.elts)
             and len(node.body) == 1
             and isinstance(node.body[0], ast.Expr)
             and isinstance(node.body[0].value, ast.Call)
@@ -2942,7 +3218,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in self.microphone_vars
+            and self._is_steami_var(node.func.value.id, self.microphone_vars)
             and not node.args
             and len(node.keywords) == 1
             and (node.func.attr, node.keywords[0].arg) in MICROPHONE_THRESHOLD_KEYWORDS
@@ -2952,7 +3228,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in self.radio_vars
+            and self._is_steami_var(node.func.value.id, self.radio_vars)
         ):
             _radio_canonical_args(node)
         # `buttons.wait_for_press(timeout_ms=x)`: the block writes the timeout by
@@ -2960,7 +3236,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in self.buttons_vars
+            and self._is_steami_var(node.func.value.id, self.buttons_vars)
             and node.func.attr == "wait_for_press"
             and not node.args
             and len(node.keywords) == 1
@@ -2973,7 +3249,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in self.calibration_vars
+            and self._is_steami_var(node.func.value.id, self.calibration_vars)
             and node.func.attr == "calibrate"
             and id(node) not in self._statement_calls
         ):
@@ -2983,7 +3259,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in self.screen_vars
+            and self._is_steami_var(node.func.value.id, self.screen_vars)
         ):
             method = node.func.attr
             # `screen.u(expr)` is kept: the shape blocks write it around their
