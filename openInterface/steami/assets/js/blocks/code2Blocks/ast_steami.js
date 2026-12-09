@@ -121,7 +121,7 @@ const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', 'tone'
 // their clauses and blocks (the normalizer's scan_non_steami_bindings).
 const MODULE_SCOPE_COMPOUNDS = new Set([
 	'if_statement', 'elif_clause', 'else_clause', 'try_statement', 'except_clause',
-	'except_group_clause', 'finally_clause', 'with_statement', 'for_statement',
+	'finally_clause', 'with_statement', 'for_statement',
 	'while_statement', 'block',
 ]);
 let currentCallNode = null;
@@ -703,7 +703,7 @@ function analyzeSteamiClasses(p2b) {
 				countModuleBinding(name);
 				maybeShadow(name);
 			}
-			for (const child of node.children || []) countClassBindings(child);
+			for (const child of node.children || []) collectNestedScopes(child);
 			return;
 		}
 		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
@@ -758,26 +758,23 @@ function analyzeSteamiClasses(p2b) {
 		for (const child of node.children || []) walkModule(child, childTopLevel);
 	};
 
-	// A name bound in a class body is a class attribute, and the module's
-	// object before it: counted as a rebinding, as in the normalizer (#188).
-	// The names a class binds do not hide a STeaMi class or function.
+	// A name bound in any class body (even in a function) is a class attribute,
+	// and the module's object before it; a name written in a `match` pattern may
+	// capture it. Both count as a rebinding, as in the normalizer (#188). They
+	// do not hide a STeaMi class or function.
 	const countTargets = (targetNode) => {
 		const targets = [];
 		getTargetIdentifiers(targetNode, targets);
 		for (const t of targets) countModuleBinding(t);
 	};
-	const countClassBindings = (node) => {
+	const countClassBody = (node) => {
 		if (!node || typeof node !== 'object') return;
 		if (node.type === 'function_definition' || node.type === 'class_definition') {
 			countModuleBinding(node.children?.find((c) => c.type === 'identifier')?.text);
-			if (node.type === 'function_definition') {
-				collectNestedScopes(node);
-				return;
-			}
-		} else if (node.type === 'lambda') {
-			collectNestedScopes(node);
 			return;
-		} else if (node.type === 'import_statement' || node.type === 'import_from_statement') {
+		}
+		if (node.type === 'lambda') return;
+		if (node.type === 'import_statement' || node.type === 'import_from_statement') {
 			const hasRelative = node.children?.some((c) => c.type === 'relative_import');
 			const dotted = (node.children || []).filter((c) => c.type === 'dotted_name');
 			const importedNodes = node.type === 'import_statement' || hasRelative ? dotted : dotted.slice(1);
@@ -786,7 +783,8 @@ function analyzeSteamiClasses(p2b) {
 				if (child.type === 'aliased_import') countModuleBinding(child.children?.[child.children.length - 1]?.text);
 			}
 			return;
-		} else if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
+		}
+		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
 			countTargets(node.children?.[0]);
 		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
 			const forIdx = node.children?.findIndex((c) => c.type === 'for');
@@ -799,10 +797,29 @@ function analyzeSteamiClasses(p2b) {
 		} else if (node.type === 'delete_statement') {
 			for (const child of (node.children || []).slice(1)) countTargets(child);
 		}
-		for (const child of node.children || []) countClassBindings(child);
+		for (const child of node.children || []) countClassBody(child);
+	};
+	const countIdentifiers = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'identifier') countModuleBinding(node.text);
+		for (const child of node.children || []) countIdentifiers(child);
+	};
+	const countClassAndMatchBindings = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'class_definition') {
+			for (const child of node.children || []) {
+				if (child.type !== 'identifier') countClassBody(child);
+			}
+		} else if (node.type === 'case_clause') {
+			for (const child of node.children || []) {
+				if (child.type === 'case_pattern') countIdentifiers(child);
+			}
+		}
+		for (const child of node.children || []) countClassAndMatchBindings(child);
 	};
 
 	for (const stmt of topLevel) walkModule(stmt, true);
+	for (const stmt of topLevel) countClassAndMatchBindings(stmt);
 
 	for (const name of shadowedNames) importedClasses.delete(name);
 	if (shadowedNames.has('steami')) steamiModuleImported = false;
@@ -1823,7 +1840,8 @@ wrapPrototype('list_built_in', function (method, identifier, statementsNode) {
 // block: the meters block writes `/ 100`.
 const prevDivInterceptor = utils.binaryInterceptors._DIVIDE;
 utils.binaryInterceptors._DIVIDE = function (left, operator, right) {
-	if (left?.type === 'call' && right?.type === 'integer' && right.text === '100') {
+	// `d.cm(5) / 100`: the meters block has no argument, the call stays code.
+	if (left?.type === 'call' && callArgs(left).length === 0 && right?.type === 'integer' && right.text === '100') {
 		const attr = left.children?.find((c) => c.type === 'attribute');
 		if (attr && attr.children?.length >= 3 && attr.children[2].text === 'cm') {
 			const info = steamiClassInfo(attr.children[0].text, left);
