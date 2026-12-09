@@ -467,3 +467,17 @@ test('uploadUserCode prints gc.mem_free as a [HELP] line and _manageGraphData ig
 	assert.match(queued, /print\("\[HELP\] " \+ str\(gc\.mem_free\(\)\)\)/);
 	assert.doesNotMatch(queued, /import gc;\s*gc\.mem_free\(\)\s*$/m);
 });
+
+test('uploadUserCode deletes its temporary globals and variables_getter skips dunder names (#89)', { timeout: 5000 }, async () => {
+	const { repl, serial } = loadUploadingRepl(preparation());
+	assert.strictEqual(await prepareUpload(repl, serial), null);
+	const items = [];
+	while (!repl.Queue.isEmpty()) items.push(repl.Queue.dequeue());
+	const queued = items.join('\n');
+	assert.match(queued, /;\s*del f, s, total_bytes, used_bytes\b/);
+
+	const getterPath = path.resolve(__dirname, '../../../lib/variables_getter.py');
+	const getterSrc = fs.readFileSync(getterPath, 'utf8');
+	assert.match(getterSrc, /name\.startswith\('__'\)/);
+	assert.match(getterSrc, /'variablesGetter'/);
+});
