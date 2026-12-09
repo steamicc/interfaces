@@ -3,7 +3,8 @@
 
 The site is served at the root of a custom domain (vittascience.steami.cc), so
 the absolute /openInterface/... and /public/... paths work unchanged. The
-interface lives at /steami/; the root only redirects there. Only
+interface lives at /steami/; the root only redirects there. /multi/ shows two
+STeaMi editors side by side. Only
 the files the STeaMi entry points need are kept; the rest of the repository
 (other interfaces, website content) is left out to stay well under the 1 GB
 Pages limit. Every local asset referenced by the entry points is verified to
@@ -53,7 +54,13 @@ KEEP_FRAGMENTS = (
     "openInterface/esp32/assets/js/simulator/experience/textures",
 )
 
-ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html")
+# The multi-editor page (two STeaMi editors side by side, talking by Radio) is
+# closed source on vittascience.com: the dev site has its own, which only loads
+# open files (jQuery, url.js for $_GET, multi.js and multi.css). See the file.
+MULTI_SOURCE = ".github/pages/multi.html"
+MULTI_PATH = "multi/index.html"
+
+ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html", MULTI_PATH)
 
 # The entry points and the shared loader also request files that only exist on
 # Vittascience's production CDN (closed source). Without them the page logs
@@ -225,6 +232,8 @@ def main():
         copy_fragment(rel, output)
     shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
     (output / "index.html").write_text(ROOT_REDIRECT, encoding="utf-8")
+    (output / MULTI_PATH).parent.mkdir()
+    shutil.copy2(ROOT / MULTI_SOURCE, output / MULTI_PATH)
     # Production CDN layout: the shared tree is also served under /interfaces/.
     shutil.copytree(output / "openInterface" / "interfaces", output / INTERFACES_ALIAS)
     for rel, body in CLOSED_SOURCE_STUBS.items():
