@@ -2156,6 +2156,30 @@ pwm_p10.duty_u16(0)
     regenMustExclude: ['pyb', 'pulse_width'],
   },
   {
+    // The servo block has its own machine.PWM at 50 Hz (servo_p10), apart from
+    // the 100 Hz one of the PWM blocks: both come back as their blocks.
+    name: 'servo-angle-round-trips-next-to-a-pwm-block',
+    code: `import machine
+import utime
+
+servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)
+
+pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)
+pwm_p7.freq(int(440))
+pwm_p7.duty_u16(32768)
+for angle in range(-90, 91, 10):
+    servo_p10.duty_u16(int((1550 + min(max(angle, -90), 90) * 950 / 90) * 65535 / 20000))
+    utime.sleep(0.3)
+servo_p10.duty_u16(int((1550 + min(max(0, -90), 90) * 950 / 90) * 65535 / 20000))
+`,
+    expectTypes: ['actuators_setServoAngle', 'io_setPwm'],
+    countTypes: {actuators_setServoAngle: 2},
+    regenMustInclude: ["servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)\n",
+      "pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)\n",
+      '    servo_p10.duty_u16(int((1550 + min(max(angle, -90), 90) * 950 / 90) * 65535 / 20000))\n'],
+    regenMustExclude: ['pyb', 'setServoAngle'],
+  },
+  {
     // steamicc/interfaces#153: value() draws str(x) and x alike unless x is a
     // float out of range ('nan' against '--'): the text conversion of a call
     // stays, as it does for a name.
@@ -3511,6 +3535,14 @@ try {
         '<field name="NUM">440</field></block></value>')(null),
       include: ["pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)", 'pwm_p7.freq(int(440))\npwm_p7.duty_u16(32768)'],
       exclude: ['pyb', 'pulse_width'],
+    },
+    {
+      name: 'servo angle writes a clamped pulse of 0.6 to 2.5 ms on its own 50 Hz PWM',
+      xml: stmt('actuators_setServoAngle', `<field name="PIN">'P10'</field><value name="ANGLE"><block type="math_number">` +
+        '<field name="NUM">45</field></block></value>')(null),
+      include: ['import machine', "servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)",
+        'servo_p10.duty_u16(int((1550 + min(max(45, -90), 90) * 950 / 90) * 65535 / 20000))'],
+      exclude: ['pyb', 'pwm_p10', 'ValueError', 'def setServoAngle'],
     },
     {
       name: 'pwm stop writes a zero duty',
