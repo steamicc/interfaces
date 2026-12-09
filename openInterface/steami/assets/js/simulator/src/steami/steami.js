@@ -717,11 +717,17 @@ const $builtinmodule = function () {
         define(members, "bytes", ["self"], () => new Sk.builtin.bytes(usbData.slice(0, usbLength)));
     });
 
-    // Bluetooth between boards: the simulated board is alone. It advertises
-    // into the void and hears nobody: devices() is empty, value() and rssi()
-    // are None. The arguments are checked as on the board, so that a program
-    // the simulator accepts does not raise ValueError there.
+    // Bluetooth between boards. As the micro:bit radio of Vittascience, the
+    // simulated boards talk through the multiEditor entry of localStorage:
+    // each editor (a browser tab, or an iframe of the multi-editor page)
+    // writes its advertisement in its own entry, and listening reads the
+    // entries of the other STeaMi editors. The arguments are checked as on
+    // the board, so that a program the simulator accepts does not raise
+    // ValueError there.
     const radioFrameMax = 31;
+    const radioDefaultName = "STeaMi-0000";
+    // No distance between two tabs: every board heard has this signal.
+    const radioRssi = -60;
     function radioPayloadLength(value, size) {
         if (Sk.builtin.checkString(value)) return Math.max(3, 1 + new TextEncoder().encode(js(value)).length);
         if (!Sk.builtin.checkNumber(value)) throw new Sk.builtin.TypeError("value must be an int, a float or a text");
@@ -735,38 +741,188 @@ const $builtinmodule = function () {
         }
         return bytes;
     }
+
+    // State of the radio of this board: one Radio object per program, as on the board.
+    const air = {
+        frame: null, // {name, value} advertised, or null
+        frames: 0, // counts the frames that changed: received() of the others
+        intervalMs: 100,
+        refresh: null, // timer that keeps the advertisement young
+        listening: false,
+        maxAge: 3000,
+        table: new Map() // editor id -> {name, value, frame, at, isNew}
+    };
+    function radioEditors() {
+        try {
+            const editors = JSON.parse(localStorage.getItem("multiEditor") || "{}");
+            return editors && typeof editors === "object" ? editors : {};
+        } catch (error) {
+            return {};
+        }
+    }
+    // Read, change and write back only the entry of this editor.
+    function radioPublish() {
+        if (typeof VittaInterface === "undefined") return;
+        const editors = radioEditors();
+        const mine = (editors[INTERFACE_NAME] ??= {})[VittaInterface.id] ??= {};
+        mine.dateUpdated = Math.floor(Date.now() / 1000);
+        if (air.frame) {
+            mine.steami_radio = {...air.frame, frame: air.frames, timestamp: Date.now()};
+        } else {
+            delete mine.steami_radio;
+        }
+        try {
+            localStorage.setItem("multiEditor", JSON.stringify(editors));
+        } catch (error) {
+            // Storage full or refused: the board advertises into the void.
+        }
+    }
+    function radioRefresh() {
+        clearInterval(air.refresh);
+        air.refresh = air.frame ? setInterval(radioPublish, Math.max(100, air.intervalMs)) : null;
+        radioPublish();
+    }
+    function radioConsole(text) {
+        if (typeof InterfaceMonitor === "undefined") return;
+        const clock = new Date().toTimeString().slice(0, 8);
+        InterfaceMonitor.writeConsole(clock + " - " + text + "\n");
+    }
+    const radioFrench = () => typeof i18next !== "undefined" && i18next.language?.startsWith("fr");
+    function radioAdvertise(frame) {
+        const same = air.frame && frame && air.frame.name === frame.name && air.frame.value === frame.value;
+        if (same || (!air.frame && !frame)) return;
+        air.frame = frame;
+        if (frame) {
+            air.frames += 1;
+            const shown = frame.value === null ? "" : " = " + JSON.stringify(frame.value);
+            radioConsole((radioFrench() ? "Annonce Bluetooth : " : "Bluetooth advertisement: ") + frame.name + shown);
+        } else {
+            radioConsole(radioFrench() ? "Annonce Bluetooth arrêtée" : "Bluetooth advertisement stopped");
+        }
+        radioRefresh();
+    }
+    // Hear the advertisements of the other editors, when listening.
+    function radioHear(force = false) {
+        if (!(air.listening || force) || typeof VittaInterface === "undefined") return;
+        const now = Date.now();
+        const others = radioEditors()[INTERFACE_NAME] || {};
+        for (const [id, editor] of Object.entries(others)) {
+            const frame = editor?.steami_radio;
+            if (id === String(VittaInterface.id) || !frame || typeof frame.name !== "string") continue;
+            const at = Number(frame.timestamp);
+            if (!(now - at <= air.maxAge)) continue; // silent for max_age: not heard
+            const device = air.table.get(id);
+            if (!device || device.frame !== frame.frame || device.name !== frame.name) {
+                air.table.set(id, {name: frame.name, value: frame.value ?? null, frame: frame.frame, at, isNew: true});
+            } else if (at > device.at) {
+                device.at = at;
+            }
+        }
+    }
+    function radioFresh() {
+        const now = Date.now();
+        return [...air.table.values()].filter(device => now - device.at <= air.maxAge);
+    }
+    function radioFind(name) {
+        radioHear();
+        const wanted = js(name);
+        return radioFresh().filter(device => device.name === wanted).sort((a, b) => b.at - a.at)[0];
+    }
+    Simulator.Mosaic.specific.stopSteamiRadio = () => {
+        clearInterval(air.refresh);
+        air.refresh = null;
+        air.listening = false;
+        air.table.clear();
+        air.intervalMs = 100;
+        air.maxAge = 3000;
+        if (air.frame) {
+            air.frame = null;
+            radioPublish();
+        }
+    };
+
     classFor("Radio", (members) => {
         defineHandle(members, "STM32WB55");
-        define(members, "name", ["self"], () => py("STeaMi-0000"));
+        define(members, "name", ["self"], () => py(radioDefaultName));
         define(members, "advertise", ["self", "name", "value", "size"], (self, name, value, size) => {
             if (name !== none && !Sk.builtin.checkString(name)) {
                 throw new Sk.builtin.TypeError("name must be a text or None");
             }
-            const label = name === none ? "STeaMi-0000" : js(name);
+            const label = name === none ? radioDefaultName : js(name);
             let length = 2 + new TextEncoder().encode(String(label)).length;
             if (value !== none) length += 2 + radioPayloadLength(value, size);
             if (length > radioFrameMax) {
                 throw new Sk.builtin.ValueError(`frame of ${length} bytes, ${radioFrameMax} at most: shorten the name or the text`);
             }
+            let sent = null;
+            if (value !== none) {
+                sent = Sk.builtin.checkString(value) ? js(value) : Math.round(Number(js(value)));
+            }
+            radioAdvertise({name: String(label), value: sent});
             return none;
         }, [none, none, py(2)]);
         define(members, "set_interval", ["self", "ms"], (_, ms) => {
             if (!Sk.builtin.checkNumber(ms)) throw new Sk.builtin.TypeError("ms must be a number");
             if (js(ms) < 20) throw new Sk.builtin.ValueError(`interval of ${js(ms)} ms, 20 ms at least`);
+            air.intervalMs = Number(js(ms));
+            if (air.frame) radioRefresh();
             return none;
         }, [py(100)]);
-        define(members, "stop_advertising", ["self"], () => none);
-        define(members, "listen", ["self", "on"], () => none, [py(true)]);
+        define(members, "stop_advertising", ["self"], () => {
+            radioAdvertise(null);
+            return none;
+        });
+        define(members, "listen", ["self", "on"], (_, on) => {
+            air.listening = Sk.misceval.isTrue(on);
+            radioHear();
+            return none;
+        }, [py(true)]);
         define(members, "scan", ["self", "duration_ms"], (_, duration) => {
             if (js(duration) <= 0) throw new Sk.builtin.ValueError("duration_ms must be > 0");
-            return Simulator.sleep_ms(js(duration), 0);
+            air.table.clear();
+            return Sk.misceval.chain(Simulator.sleep_ms(js(duration), 0), () => {
+                radioHear(true);
+                // The boards heard count as heard at the end of the scan.
+                const now = Date.now();
+                for (const device of air.table.values()) device.at = now;
+                return py(air.table.size);
+            });
         });
-        define(members, "devices", ["self", "prefix"], () => new Sk.builtin.list([]), [py("")]);
-        define(members, "rssi", ["self", "name"], () => none);
-        define(members, "value", ["self", "name"], () => none);
-        define(members, "received", ["self", "name"], () => py(false));
-        define(members, "set_max_age", ["self", "ms"], () => none, [py(3000)]);
-        define(members, "end", ["self"], () => none);
+        define(members, "devices", ["self", "prefix"], (_, prefix) => {
+            radioHear();
+            const start = js(prefix);
+            return new Sk.builtin.list(radioFresh()
+                .map(device => device.name)
+                .filter(name => name.startsWith(start))
+                .map(name => py(name)));
+        }, [py("")]);
+        define(members, "rssi", ["self", "name"], (_, name) => radioFind(name) ? py(radioRssi) : none);
+        define(members, "value", ["self", "name"], (_, name) => {
+            const device = radioFind(name);
+            return device && device.value !== null ? py(device.value) : none;
+        });
+        define(members, "received", ["self", "name"], (_, name) => {
+            radioHear();
+            const wanted = js(name);
+            let heard = false;
+            for (const device of air.table.values()) {
+                if (device.isNew && device.name === wanted) {
+                    device.isNew = false;
+                    heard = true;
+                }
+            }
+            return py(heard);
+        });
+        define(members, "set_max_age", ["self", "ms"], (_, ms) => {
+            air.maxAge = Number(js(ms));
+            return none;
+        }, [py(3000)]);
+        define(members, "end", ["self"], () => {
+            radioAdvertise(null);
+            air.listening = false;
+            air.table.clear();
+            return none;
+        });
     });
 
     let buzzerContext;
