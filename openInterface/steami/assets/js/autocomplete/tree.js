@@ -350,6 +350,12 @@ function getSpecificCompleterTrees() {
             "offset()": "float", "set_volume(v)": "bool", "volume()": "int", "frequency(min_db=50)": "float",
             "readinto(buf)": "int"
         },
+        "Radio()": {
+            "name()": "str", "advertise(name=None, value=None, size=2)": null, "set_interval(ms=_INTERVAL_MS)": null,
+            "stop_advertising()": null, "listen(on=True)": null, "scan(duration_ms)": "int",
+            "devices(prefix=\"\")": "list", "rssi(name)": "int", "value(name)": null, "received(name)": "bool",
+            "set_max_age(ms=_MAX_AGE_MS)": null, "end()": null
+        },
         "Screen()": {
             "text_height(scale=1)": "int", "text_width(text, scale=1)": "int", "u(v)": "int",
             "title(text, color=GRAY)": null,
