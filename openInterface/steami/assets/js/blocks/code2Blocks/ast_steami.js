@@ -2263,8 +2263,7 @@ function keepTextOfCall(node) {
 	return node;
 }
 
-utils.callInterceptors.push((node) => {
-	if (!node.steamiKeepStr) return null;
+function strBlock(node) {
 	return {
 		type: 'variables_force_type',
 		fields: { TYPE: 'TEXT' },
@@ -2273,6 +2272,19 @@ utils.callInterceptors.push((node) => {
 		statementsNode: { VALUE: unwrapStr(node) },
 		statement: null,
 	};
+}
+
+utils.callInterceptors.push((node) => (node.steamiKeepStr ? strBlock(node) : null));
+
+// The shared translation drops the str() of a call for print(str(f())), whose
+// block writes the str() back, but it drops it everywhere: `t = str(round(x, 1))`
+// stored a number (steamicc/interfaces#187). Out of a print or a concatenation
+// (the same test as the shared translation), the str() stays.
+utils.callInterceptors.push((node, parent) => {
+	const inner = unwrapStr(node);
+	if (inner === node || unwrapParens(inner)?.type !== 'call') return null;
+	if (parent && (parent.text?.match(/print/g) || parent.type === 'binary_operator')) return null;
+	return strBlock(node);
 });
 
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
