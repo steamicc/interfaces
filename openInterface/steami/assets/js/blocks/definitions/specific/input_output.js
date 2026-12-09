@@ -835,6 +835,52 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "style": "io_blocks",
         "output": "String"
     },
+    // Configuration zone of the DAPLink chip: steami_config through Steami.config().
+    {
+        "type": "io_steami_boardName",
+        "message0": "%{BKY_IO_STEAMI_BOARDNAME_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_BOARDNAME_TOOLTIP}",
+        "style": "io_blocks",
+        "output": "String"
+    },
+    {
+        "type": "io_steami_setBoardName",
+        "message0": "%{BKY_IO_STEAMI_SETBOARDNAME_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_SETBOARDNAME_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "io_steami_calibrationStored",
+        "message0": "%{BKY_IO_STEAMI_CALIBRATIONSTORED_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_CALIBRATIONSTORED_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "SENSOR",
+                "options": [
+                    ["%{BKY_IO_STEAMI_CALIBRATION_MAGNETOMETER}", "magnetometer"],
+                    ["%{BKY_IO_STEAMI_CALIBRATION_ACCELEROMETER}", "accelerometer"],
+                    ["%{BKY_IO_STEAMI_CALIBRATION_MICROPHONE}", "microphone"],
+                    ["%{BKY_IO_STEAMI_CALIBRATION_BME280}", "bme280"],
+                    ["%{BKY_IO_STEAMI_CALIBRATION_WSEN_HIDS}", "wsen_hids"],
+                    ["%{BKY_IO_STEAMI_CALIBRATION_WSEN_PADS}", "wsen_pads"]
+                ]
+            }
+        ],
+        "inputsInline": true,
+        "output": "Boolean"
+    },
     {
         "type": "io_steami_i2cScan",
         "message0": "%{BKY_IO_STEAMI_I2CSCAN_TITLE}",

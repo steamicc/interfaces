@@ -247,6 +247,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'communication_steami_radio_devices',
                 'communication_steami_radio_scan',
                 'communication_steami_radio_name',
+                'communication_steami_thermometer',
                 'communication_BLE_SendData',
                 'communication_BLE_ReadData'
             ]
@@ -275,6 +276,9 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'io_steami_release',
                 'io_steami_boardRevision',
                 'io_steami_boardOrigin',
+                'io_steami_boardName',
+                'io_steami_setBoardName',
+                'io_steami_calibrationStored',
                 'io_steami_printInfo',
                 'io_steami_i2cScan',
                 'io_steami_padInput',

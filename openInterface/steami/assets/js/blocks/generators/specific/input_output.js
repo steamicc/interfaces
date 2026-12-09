@@ -181,6 +181,28 @@ Blockly.Python.io_steami_boardOrigin = function () {
     return ["Steami.origin()", Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+// The configuration zone of the DAPLink chip, through Steami.config() (steami_config of the library): None without
+// a zone, so each block goes through a helper function (FUNCTIONS_STEAMI) rather than call it directly.
+Blockly.Python.io_steami_boardName = function () {
+    steamiImport("Steami");
+    Blockly.Python.addFunction("steami_board_name", FUNCTIONS_STEAMI.BOARD_NAME);
+    return ["steami_board_name()", Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+// The zone is read again before the write, so that a failed read cannot erase the calibrations: load_strict()
+// raises, where load() would give an empty zone that save() writes back.
+Blockly.Python.io_steami_setBoardName = function (block) {
+    steamiImport("Steami");
+    Blockly.Python.addFunction("steami_set_board_name", FUNCTIONS_STEAMI.SET_BOARD_NAME);
+    return `steami_set_board_name(${steamiTextArg(block, "NAME")})` + NEWLINE;
+};
+
+Blockly.Python.io_steami_calibrationStored = function (block) {
+    steamiImport("Steami");
+    Blockly.Python.addFunction("steami_calibration_stored", FUNCTIONS_STEAMI.CALIBRATION_STORED);
+    return [`steami_calibration_stored('${block.getFieldValue("SENSOR")}')`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 // The addresses answering on a bus: the internal one shared with the steami
 // classes, or the external one the Grove blocks declare.
 Blockly.Python.io_steami_i2cScan = function (block) {
