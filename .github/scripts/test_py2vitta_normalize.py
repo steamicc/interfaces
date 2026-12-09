@@ -508,6 +508,20 @@ class PwmClampTests(unittest.TestCase):
                "p = 50\npwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))\n")
         self.assertIn("pwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))", normalize(src))
 
+    # steamicc/interfaces#162: max(lo, min(hi, v)) differs from min(max(v, lo), hi)
+    # on NaN and when lo > hi; do not rewrite it into min(max(...)).
+    def test_max_min_clamp_is_not_rewritten_to_min_max(self):
+        src = "x = 50\na = max(0, min(100, x))\nb = max(100, min(0, x))\nc = max(lo, min(hi, x))\n"
+        out = normalize(src)
+        self.assertNotIn("min(max(", out)
+        self.assertIn("a = max([0, min([100, x])])", out)
+        self.assertIn("b = max([100, min([0, x])])", out)
+        self.assertIn("c = max([lo, min([hi, x])])", out)
+
+    def test_min_max_clamp_stays_constrain_shape(self):
+        src = "x = 50\na = min(max(x, 0), 100)\n"
+        self.assertIn("a = min(max(x, 0), 100)", normalize(src))
+
 
 class ScreenUnitTests(unittest.TestCase):
     # steamicc/interfaces#124: the shape blocks write screen.u() around their
