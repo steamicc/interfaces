@@ -111,6 +111,13 @@ const STEAMI_STATUSES = new Set([
 	'OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY',
 ]);
 const TRIPLE_READ_CLASSES = new Set(['Accelerometer', 'Gyroscope', 'Magnetometer', 'Color']);
+const STEAMI_ALL_CLASSES = new Set([
+	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
+	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
+	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
+]);
+const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', 'tone', 'no_tone']);
+let currentCallNode = null;
 
 function callArgs(callNode) {
 	const argList = callNode?.children?.find((c) => c.type === 'argument_list');
@@ -444,6 +451,375 @@ function analyzeThreeAxisSensors(p2b) {
 	return result;
 }
 
+function collectFunctionScopeBindings(fnNode) {
+	const locals = new Set();
+	const globalNames = new Set();
+	const bodyBound = new Set();
+	if (fnNode.type === 'function_definition') {
+		const params = fnNode.children?.find((c) => c.type === 'parameters');
+		const paramNames = [];
+		getParamIdentifiers(params, paramNames);
+		for (const p of paramNames) locals.add(p);
+	} else if (fnNode.type === 'lambda') {
+		const params = fnNode.children?.find((c) => c.type === 'lambda_parameters');
+		const paramNames = [];
+		getParamIdentifiers(params, paramNames);
+		for (const p of paramNames) locals.add(p);
+		return { locals, globalBoundNames: new Set() };
+	}
+
+	const walkBody = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node !== fnNode && (node.type === 'function_definition' || node.type === 'class_definition')) {
+			const name = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (name) bodyBound.add(name);
+			return;
+		}
+		if (node !== fnNode && node.type === 'lambda') return;
+		if (node.type === 'global_statement') {
+			for (const child of node.children || []) {
+				if (child.type === 'identifier') globalNames.add(child.text);
+			}
+			return;
+		}
+		if (node.type === 'import_statement') {
+			for (const child of node.children || []) {
+				if (child.type === 'dotted_name') {
+					bodyBound.add(child.text.split('.')[0]);
+				} else if (child.type === 'aliased_import') {
+					const alias = child.children?.[child.children.length - 1]?.text;
+					if (alias) bodyBound.add(alias);
+				}
+			}
+			return;
+		}
+		if (node.type === 'import_from_statement') {
+			const hasRelative = node.children?.some((c) => c.type === 'relative_import');
+			const dotted = (node.children || []).filter((c) => c.type === 'dotted_name');
+			const importedNodes = hasRelative ? dotted : dotted.slice(1);
+			for (const child of node.children || []) {
+				if (child.type === 'aliased_import') {
+					const alias = child.children?.[child.children.length - 1]?.text;
+					if (alias) bodyBound.add(alias);
+				}
+			}
+			for (const imp of importedNodes) bodyBound.add(imp.text);
+			return;
+		}
+		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
+			const targets = [];
+			getTargetIdentifiers(node.children?.[0], targets);
+			for (const t of targets) bodyBound.add(t);
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			if (forIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[forIdx + 1], targets);
+				for (const t of targets) bodyBound.add(t);
+			}
+		} else if (node.type === 'as_pattern') {
+			const target = node.children?.find((c) => c.type === 'as_pattern_target');
+			const targets = [];
+			getTargetIdentifiers(target, targets);
+			for (const t of targets) bodyBound.add(t);
+		} else if (node.type === 'except_clause') {
+			const asIdx = node.children?.findIndex((c) => c.type === 'as');
+			if (asIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[asIdx + 1], targets);
+				for (const t of targets) bodyBound.add(t);
+			}
+		} else if (node.type === 'delete_statement') {
+			for (const child of (node.children || []).slice(1)) {
+				const targets = [];
+				getTargetIdentifiers(child, targets);
+				for (const t of targets) bodyBound.add(t);
+			}
+		}
+		for (const child of node.children || []) walkBody(child);
+	};
+
+	const body = fnNode.children?.find((c) => c.type === 'block');
+	if (body) walkBody(body);
+
+	const globalBoundNames = new Set();
+	for (const name of bodyBound) {
+		if (globalNames.has(name)) {
+			globalBoundNames.add(name);
+		} else {
+			locals.add(name);
+		}
+	}
+	return { locals, globalBoundNames };
+}
+
+function steamiInstanceKey(cls, callNode) {
+	if (cls === 'Pad') {
+		const args = callArgs(callNode);
+		const pad = args.length === 1 ? extractPadName(args[0]) : null;
+		return pad ? `Pad:${pad}` : 'Pad';
+	}
+	return cls;
+}
+
+// Track genuine STeaMi imports, module-level rebindings, per-class instance
+// counts, and function-local shadowing across the whole module (#175).
+function analyzeSteamiClasses(p2b) {
+	const importedClasses = new Set();
+	const shadowedNames = new Set();
+	const moduleBindingCounts = new Map();
+	const funcScopes = [];
+	const validVars = new Map();
+	const validInitAssigns = new Set();
+	let steamiModuleImported = false;
+	let steamiScreenModuleImported = false;
+
+	const countModuleBinding = (name) => {
+		if (!name) return;
+		moduleBindingCounts.set(name, (moduleBindingCounts.get(name) || 0) + 1);
+	};
+	const maybeShadow = (name) => {
+		if (name === 'steami' || name === 'steami_screen' || STEAMI_IMPORTABLE_NAMES.has(name)) {
+			shadowedNames.add(name);
+		}
+	};
+
+	const posGte = (a, b) => a.row > b.row || (a.row === b.row && a.column >= b.column);
+	const posLte = (a, b) => a.row < b.row || (a.row === b.row && a.column <= b.column);
+	const topLevel = p2b?._moduleChildren;
+	const isShadowed = (name, node) => {
+		if (!node?.start || !node?.end) return false;
+		for (const scope of funcScopes) {
+			if (posGte(node.start, scope.start) && posLte(node.end, scope.end) && scope.locals.has(name)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	const result = {
+		importedClasses,
+		steamiModuleImported: false,
+		steamiScreenModuleImported: false,
+		validVars,
+		validInitAssigns,
+		isShadowed,
+		isValidVar: (varName, node) => validVars.has(varName) && !isShadowed(varName, node),
+	};
+	if (!Array.isArray(topLevel)) return result;
+
+	const collectNestedScopes = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'function_definition' || node.type === 'lambda') {
+			const { locals, globalBoundNames } = collectFunctionScopeBindings(node);
+			if (node.start && node.end) {
+				funcScopes.push({ start: node.start, end: node.end, locals });
+			}
+			for (const g of globalBoundNames) {
+				countModuleBinding(g);
+				maybeShadow(g);
+			}
+		}
+		for (const child of node.children || []) collectNestedScopes(child);
+	};
+
+	const walkModule = (node, isTopLevel = false) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'import_statement') {
+			for (const child of node.children || []) {
+				if (child.type === 'dotted_name') {
+					const root = child.text.split('.')[0];
+					countModuleBinding(root);
+					if (isTopLevel && child.text === 'steami') {
+						steamiModuleImported = true;
+					} else if (isTopLevel && child.text === 'steami_screen') {
+						steamiScreenModuleImported = true;
+					} else {
+						maybeShadow(root);
+					}
+				} else if (child.type === 'aliased_import') {
+					const alias = child.children?.[child.children.length - 1]?.text;
+					countModuleBinding(alias);
+					maybeShadow(alias);
+				}
+			}
+			return;
+		}
+		if (node.type === 'import_from_statement') {
+			const hasRelative = node.children?.some((c) => c.type === 'relative_import');
+			const dotted = (node.children || []).filter((c) => c.type === 'dotted_name');
+			const moduleName = hasRelative ? null : dotted[0]?.text;
+			const importedNodes = hasRelative ? dotted : dotted.slice(1);
+			const isSteamiMod = isTopLevel && moduleName === 'steami';
+			const isSteamiScreenMod = isTopLevel && moduleName === 'steami_screen';
+			for (const child of node.children || []) {
+				if (child.type === 'wildcard_import') {
+					if (isSteamiMod) {
+						for (const cls of STEAMI_IMPORTABLE_NAMES) importedClasses.add(cls);
+					} else if (isSteamiScreenMod) {
+						importedClasses.add('Screen');
+					}
+				} else if (child.type === 'aliased_import') {
+					const alias = child.children?.[child.children.length - 1]?.text;
+					countModuleBinding(alias);
+					maybeShadow(alias);
+				}
+			}
+			for (const imp of importedNodes) {
+				const name = imp.text;
+				countModuleBinding(name);
+				if (isSteamiMod && STEAMI_IMPORTABLE_NAMES.has(name)) {
+					importedClasses.add(name);
+				} else if (isSteamiScreenMod && name === 'Screen') {
+					importedClasses.add('Screen');
+				} else {
+					maybeShadow(name);
+				}
+			}
+			return;
+		}
+		if (node.type === 'function_definition') {
+			const name = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (name) {
+				countModuleBinding(name);
+				maybeShadow(name);
+			}
+			collectNestedScopes(node);
+			return;
+		}
+		if (node.type === 'lambda') {
+			collectNestedScopes(node);
+			return;
+		}
+		if (node.type === 'class_definition') {
+			const name = node.children?.find((c) => c.type === 'identifier')?.text;
+			if (name) {
+				countModuleBinding(name);
+				maybeShadow(name);
+			}
+			for (const child of node.children || []) collectNestedScopes(child);
+			return;
+		}
+		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
+			const targets = [];
+			getTargetIdentifiers(node.children?.[0], targets);
+			for (const t of targets) {
+				countModuleBinding(t);
+				maybeShadow(t);
+			}
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			if (forIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[forIdx + 1], targets);
+				for (const t of targets) {
+					countModuleBinding(t);
+					maybeShadow(t);
+				}
+			}
+		} else if (node.type === 'as_pattern') {
+			const target = node.children?.find((c) => c.type === 'as_pattern_target');
+			const targets = [];
+			getTargetIdentifiers(target, targets);
+			for (const t of targets) {
+				countModuleBinding(t);
+				maybeShadow(t);
+			}
+		} else if (node.type === 'except_clause') {
+			const asIdx = node.children?.findIndex((c) => c.type === 'as');
+			if (asIdx >= 0) {
+				const targets = [];
+				getTargetIdentifiers(node.children[asIdx + 1], targets);
+				for (const t of targets) {
+					countModuleBinding(t);
+					maybeShadow(t);
+				}
+			}
+		} else if (node.type === 'delete_statement') {
+			for (const child of (node.children || []).slice(1)) {
+				const targets = [];
+				getTargetIdentifiers(child, targets);
+				for (const t of targets) {
+					countModuleBinding(t);
+					maybeShadow(t);
+				}
+			}
+		}
+		for (const child of node.children || []) walkModule(child, false);
+	};
+
+	for (const stmt of topLevel) walkModule(stmt, true);
+
+	for (const name of shadowedNames) importedClasses.delete(name);
+	if (shadowedNames.has('steami')) steamiModuleImported = false;
+	if (shadowedNames.has('steami_screen')) steamiScreenModuleImported = false;
+	result.steamiModuleImported = steamiModuleImported;
+	result.steamiScreenModuleImported = steamiScreenModuleImported;
+
+	const matchSteamiCtor = (callNode) => {
+		if (!callNode || callNode.type !== 'call') return null;
+		const callee = callNode.children?.[0];
+		if (callee?.type === 'identifier' && STEAMI_ALL_CLASSES.has(callee.text)
+			&& importedClasses.has(callee.text) && !isShadowed(callee.text, callNode)) {
+			return callee.text;
+		}
+		if (callee?.type === 'attribute' && callee.children?.length >= 3 && callee.children[0]?.type === 'identifier') {
+			const mod = callee.children[0].text;
+			const attr = callee.children[2].text;
+			if (mod === 'steami' && steamiModuleImported && STEAMI_ALL_CLASSES.has(attr) && !isShadowed('steami', callNode)) {
+				return attr;
+			}
+			if (mod === 'steami_screen' && steamiScreenModuleImported && attr === 'Screen' && !isShadowed('steami_screen', callNode)) {
+				return 'Screen';
+			}
+		}
+		return null;
+	};
+
+	const ctorCounts = new Map();
+	const countCtors = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'call') {
+			const cls = matchSteamiCtor(node);
+			if (cls) {
+				const key = steamiInstanceKey(cls, node);
+				ctorCounts.set(key, (ctorCounts.get(key) || 0) + 1);
+			}
+		}
+		for (const child of node.children || []) countCtors(child);
+	};
+	for (const stmt of topLevel) countCtors(stmt);
+
+	for (const stmt of topLevel) {
+		if (stmt.type !== 'expression_statement' || stmt.children?.length !== 1) continue;
+		const assign = stmt.children[0];
+		if (assign.type !== 'assignment' || assign.children?.length !== 3) continue;
+		const [lhs, eq, rhs] = assign.children;
+		if (lhs.type !== 'identifier' || eq.type !== '=' || rhs.type !== 'call') continue;
+		const cls = matchSteamiCtor(rhs);
+		if (!cls) continue;
+		const key = steamiInstanceKey(cls, rhs);
+		if (ctorCounts.get(key) !== 1 || (cls === 'Pad' && ctorCounts.has('Pad'))) continue;
+		if (moduleBindingCounts.get(lhs.text) !== 1) continue;
+		if (TRIPLE_READ_CLASSES.has(cls) && callArgs(rhs).length > 0) continue;
+		if (cls === 'Screen' && utils.rmSpaces(rhs.children?.[0]?.text || '') === 'steami_screen.Screen' && screenModuleUsedElsewhere()) {
+			continue;
+		}
+		validInitAssigns.add(assign);
+		validVars.set(lhs.text, cls);
+	}
+
+	return result;
+}
+
+function getSteamiClassAnalysis(p2b) {
+	const state = getSteamiState();
+	if (!state) return null;
+	if (!state.steamiClassAnalysis) {
+		state.steamiClassAnalysis = analyzeSteamiClasses(p2b);
+	}
+	return state.steamiClassAnalysis;
+}
+
 function getThreeAxisAnalysis(p2b) {
 	const state = getSteamiState();
 	if (!state) return null;
@@ -460,10 +836,12 @@ function normalizeClassName(className) {
 	return className;
 }
 
-function steamiClassInfo(identifier) {
+function steamiClassInfo(identifier, contextNode = null) {
 	if (!identifier || typeof identifier !== 'string') return null;
 	const info = utils.python2Blocks?._classes?.[identifier];
 	if (!info) return null;
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (analysis && !analysis.isValidVar(identifier, contextNode || currentCallNode)) return null;
 	if (info.className === 'steami_screen.Screen' && screenModuleUsedElsewhere()) return null;
 	return { ...info, shortName: normalizeClassName(info.className) };
 }
@@ -616,8 +994,9 @@ function cleanupSteamiBoilerplate(p2b) {
 	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
-		if (m && STEAMI_EXPORT_NAMES.has(m[2])) return true;
-		if (beginCallRe.test(code)) return true;
+		if (m && STEAMI_EXPORT_NAMES.has(m[2]) && state.consumedInstances.has(m[1])) return true;
+		const bm = code.match(beginCallRe);
+		if (bm && state.consumedInstances.has(bm[1])) return true;
 		if (code === 'import steami' || code === 'import steami_screen' || steamiImport(code)) return true;
 		if (code === 'import time' || code === 'import utime' || timeImport(code)) return true;
 		return false;
@@ -757,6 +1136,27 @@ function cleanupSteamiBoilerplate(p2b) {
 // the shared translation would otherwise stay in place without a word.
 function warnMissingOverride(method) {
 	console.warn(`STeaMi code-to-blocks: window.Python2Blocks.${method} is missing, the STeaMi override is not installed`);
+}
+
+// Track the active call AST node so STeaMi handlers can check lexical
+// shadowing inside enclosing functions (#175).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineCallExpressionBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineCallExpressionBlockType');
+	if (typeof generic === 'function' && !generic.steamiCallScope) {
+		const scopedCall = function (node, parent = null) {
+			const prev = currentCallNode;
+			currentCallNode = node;
+			try {
+				return generic.call(this, node, parent);
+			} finally {
+				currentCallNode = prev;
+			}
+		};
+		scopedCall.steamiCallScope = true;
+		p2b.determineCallExpressionBlockType = scopedCall;
+	}
 }
 
 function wrapPrototype(name, handler) {
@@ -1096,17 +1496,31 @@ function steamiAssignment(node, p2b) {
 	if (!node || node.children?.length !== 3 || node.children[1]?.type !== '=') return null;
 	const [left, , right] = node.children;
 
-	// `s = steami_screen.Screen(display)` when the module name is used elsewhere:
-	// the whole screen stays raw (see screenModuleUsedElsewhere).
-	if (left?.type === 'identifier' && right?.type === 'call'
-		&& utils.rmSpaces(right.children?.[0]?.text || '') === 'steami_screen.Screen' && screenModuleUsedElsewhere()) {
-		return p2b.untranslatableBlock(node);
+	// Keep STeaMi-named constructor calls raw unless the class is genuinely
+	// imported from steami/steami_screen, single-instance, top-level, and never
+	// rebound (#175). Must run before utils.js CLASS_METHODS registration.
+	const classAnalysis = getSteamiClassAnalysis(p2b);
+	if (left?.type === 'identifier' && right?.type === 'call') {
+		const callee = right.children?.[0];
+		let looksLikeSteamiCtor = false;
+		if (callee?.type === 'identifier' && STEAMI_ALL_CLASSES.has(callee.text)) {
+			looksLikeSteamiCtor = true;
+		} else if (callee?.type === 'attribute' && callee.children?.length >= 3 && callee.children[0]?.type === 'identifier') {
+			const mod = callee.children[0].text;
+			const attr = callee.children[2].text;
+			if ((mod === 'steami' && STEAMI_ALL_CLASSES.has(attr)) || (mod === 'steami_screen' && attr === 'Screen')) {
+				looksLikeSteamiCtor = true;
+			}
+		}
+		if (looksLikeSteamiCtor && (!classAnalysis || !classAnalysis.validInitAssigns.has(node))) {
+			return p2b.untranslatableBlock(node);
+		}
 	}
 
 	// `cx, cy = screen.center` unpacks the screen centre with a tuple block.
 	if (right?.type === 'attribute' && right.children?.length === 3
 		&& right.children[0]?.type === 'identifier' && right.children[2]?.text === 'center'
-		&& steamiClassInfo(right.children[0].text)?.shortName === 'Screen') {
+		&& steamiClassInfo(right.children[0].text, right)?.shortName === 'Screen') {
 		const centerTargets = parseThreeAxisUnpackTargets(node, new Set(), 2);
 		if (!centerTargets || !Blockly.Blocks.variables_set_tuple
 			|| centerTargets.some((t) => Object.hasOwn(p2b._classes, t.text))) return null;
@@ -1122,27 +1536,6 @@ function steamiAssignment(node, p2b) {
 
 	const analysis = getThreeAxisAnalysis(p2b);
 	if (!analysis) return null;
-
-	// Preserve 3-axis constructor calls that pass arguments or refer to a non-steami class.
-	if (left.type === 'identifier' && right?.type === 'call') {
-		const callee = right.children?.[0];
-		let ctorCls = null;
-		let isQualified = false;
-		if (callee?.type === 'identifier' && TRIPLE_READ_CLASSES.has(callee.text)) {
-			ctorCls = callee.text;
-		} else if (callee?.type === 'attribute'
-			&& callee.children?.[0]?.type === 'identifier' && callee.children[0].text === 'steami'
-			&& TRIPLE_READ_CLASSES.has(callee.children?.[2]?.text)) {
-			ctorCls = callee.children[2].text;
-			isQualified = true;
-		}
-		if (ctorCls) {
-			const validImport = isQualified ? analysis.steamiModuleImported : analysis.importedClasses.has(ctorCls);
-			if (!validImport || callArgs(right).length > 0) {
-				return p2b.untranslatableBlock(node);
-			}
-		}
-	}
 
 	// Unpack `x, y, z = sensor.read()` with a single `.read()` call.
 	if (!Blockly.Blocks.variables_set_tuple || right?.type !== 'call') return null;
@@ -1178,8 +1571,16 @@ utils.assignmentInterceptors.push(steamiAssignment);
 // `steami.Steami` (import steami).
 const STEAMI_BOARD_METHODS = {};
 
-function isSteamiBoard(identifier) {
-	return identifier === 'Steami' || identifier === 'steami.Steami';
+function isSteamiBoard(identifier, contextNode = null) {
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	const node = contextNode || currentCallNode;
+	if (identifier === 'Steami') {
+		return Boolean(analysis && analysis.importedClasses.has('Steami') && !analysis.isShadowed('Steami', node));
+	}
+	if (identifier === 'steami.Steami') {
+		return Boolean(analysis && analysis.steamiModuleImported && !analysis.isShadowed('steami', node));
+	}
+	return false;
 }
 
 STEAMI_BOARD_METHODS.begin = function (type, identifier, values, mutations, statementsNode, statement, parent) {
@@ -1491,8 +1892,16 @@ wrapPrototype('wait_for_press', function (type, identifier, values, mutations, s
 });
 
 // Buzzer: tone(frequency, duration_ms=0) & no_tone()
+function isSteamiToneFunction(fnName, identifier) {
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (!analysis) return false;
+	if (!identifier) return analysis.importedClasses.has(fnName) && !analysis.isShadowed(fnName, currentCallNode);
+	if (identifier === 'steami') return analysis.steamiModuleImported && !analysis.isShadowed('steami', currentCallNode);
+	return false;
+}
+
 wrapPrototype('tone', function (type, identifier, values, mutations, statementsNode) {
-	if (identifier && identifier !== 'steami') return null;
+	if (!isSteamiToneFunction('tone', identifier)) return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const kwKeys = Object.keys(kwargs);
@@ -1509,7 +1918,7 @@ wrapPrototype('tone', function (type, identifier, values, mutations, statementsN
 });
 
 wrapPrototype('no_tone', function (type, identifier) {
-	if (identifier && identifier !== 'steami') return null;
+	if (!isSteamiToneFunction('no_tone', identifier)) return null;
 	markSteamiUsed();
 	return makeBlock('io_steami_noTone');
 });
@@ -1888,7 +2297,7 @@ function steamiAttribute(node) {
 	if (node?.children?.length !== 3 || node.children[0]?.type !== 'identifier') return null;
 	const identifier = node.children[0].text;
 	const property = node.children[2]?.text;
-	if (steamiClassInfo(identifier)?.shortName !== 'Screen') return null;
+	if (steamiClassInfo(identifier, node)?.shortName !== 'Screen') return null;
 	if (STEAMI_SCREEN_DIMENSIONS.has(property)) {
 		markInstanceUsed(identifier);
 		return makeBlock('display_steami_dimension', { PROP: property });

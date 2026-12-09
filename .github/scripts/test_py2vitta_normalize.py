@@ -1527,6 +1527,76 @@ class LastSamplesTests(unittest.TestCase):
         # A calibration statement is another block, which writes no save=False.
         self.assertIn("\nsteami_compass.calibrate(10)\n", out)
 
+    def test_non_steami_import_not_treated_as_steami_class(self):
+        # steamicc/interfaces#175: bare class names from another module must stay untouched.
+        src = (
+            "from radiolib import Radio\n"
+            "r = Radio()\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("from radiolib import Radio", out)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("r.advertise('A', 200, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+        self.assertNotIn("from steami import", out)
+
+    def test_user_defined_class_not_treated_as_steami_class(self):
+        src = (
+            "class Distance:\n"
+            "    def begin(self):\n"
+            "        pass\n"
+            "    def read(self):\n"
+            "        return 1\n"
+            "d = Distance()\n"
+            "d.begin()\n"
+            "print(d.read())\n"
+        )
+        out = normalize(src)
+        self.assertIn("d = Distance()", out)
+        self.assertIn("d.begin()", out)
+        self.assertNotIn("steami_distance", out)
+
+    def test_function_shadowing_keeps_local_calls_raw(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f(r):\n"
+            "    r.advertise('A', 200, size=2)\n"
+            "r.advertise('B', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("def f(r):\n    r.advertise('A', 200, size=2)", out)
+        self.assertIn("r.advertise('B', 200)\n", out)
+
+    def test_reassigned_steami_var_stays_unrenamed_and_unrewritten(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "r = other\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("r = other", out)
+        self.assertIn("r.advertise('A', 200, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
+    def test_multiple_instances_of_same_class_stay_raw(self):
+        src = (
+            "from steami import Radio\n"
+            "a = Radio()\n"
+            "b = Radio()\n"
+            "a.advertise('A', 200, size=2)\n"
+            "b.advertise('B', 300, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("a = Radio()", out)
+        self.assertIn("b = Radio()", out)
+        self.assertIn("a.advertise('A', 200, size=2)", out)
+        self.assertIn("b.advertise('B', 300, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
 
 class ReportTests(unittest.TestCase):
     def run_main(self, results, *args):
