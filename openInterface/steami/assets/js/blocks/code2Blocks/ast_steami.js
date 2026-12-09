@@ -3107,6 +3107,26 @@ utils.translateFinallyClause = true;
 	}
 }
 
+// The procedure blocks hold plain parameter names: `def f(r, s=3):` came back
+// as `def f(r):` and a call `f(1)` that worked raised a TypeError. A function
+// with another kind of parameter (default value, annotation, *args, **kwargs,
+// a lone * or /) stays code, with its calls (steamicc/interfaces#193).
+const PLAIN_PARAMETER_TOKENS = new Set(['identifier', '(', ')', ',', 'comment']);
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineFunctionBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineFunctionBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsParameterForms) {
+		const keepsParameterForms = function (node, ...rest) {
+			const parameters = node.children?.find((child) => child.type === 'parameters');
+			const plain = (parameters?.children || []).every((child) => PLAIN_PARAMETER_TOKENS.has(child.type));
+			return plain ? generic.call(this, node, ...rest) : this.untranslatableBlock(node);
+		};
+		keepsParameterForms.steamiKeepsParameterForms = true;
+		p2b.determineFunctionBlockType = keepsParameterForms;
+	}
+}
+
 // The text of a Python string literal: each escape sequence is the character it
 // stands for, so that the text generator writes it back once (`'\n'`, not `'\\n'`).
 const PYTHON_SIMPLE_ESCAPES = { '\n': '', '\\': '\\', "'": "'", '"': '"', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
