@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: fe5d0e269529e01de1226934d6029cc3328e606e # lib v0.64.2 (the bundled firmware) + the test mocks of micropython-steami-lib#718
+          ref: fd0d90b6356603d7f6458ab07025939976d36b9b # lib v0.64.2 (the bundled firmware) + the test mocks of micropython-steami-lib#719
           path: validator
           persist-credentials: false
 
