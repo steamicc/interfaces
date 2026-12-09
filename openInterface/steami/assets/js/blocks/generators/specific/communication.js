@@ -69,3 +69,44 @@ Blockly.Python.communication_steami_usb_write = function (block) {
 Blockly.Python.communication_steami_usb_clear = () => steamiInstance("UsbFile") + ".clear()" + NEWLINE;
 
 Blockly.Python.communication_steami_usb_clearOk = () => steamiReading("UsbFile", "clear()");
+
+// Bluetooth between boards: steami.Radio, one instance steami_radio.
+// No name: advertise(value=...), the board's own name (Radio.name()). size=1
+// only from the menu: an int8; a text ignores it.
+Blockly.Python.communication_steami_radio_advertise = function (block) {
+    const radio = steamiInstance("Radio");
+    const name = steamiValue(block, "NAME", "");
+    const value = steamiValue(block, "VALUE", "");
+    const args = [];
+    if (name) args.push(name);
+    if (value) args.push(name ? value : `value=${value}`);
+    if (value && block.getFieldValue("SIZE") === "1") args.push("size=1");
+    return `${radio}.advertise(${args.join(", ")})` + NEWLINE;
+};
+
+Blockly.Python.communication_steami_radio_interval = (block) =>
+    steamiInstance("Radio") + `.set_interval(${steamiValue(block, "MS", "100")})` + NEWLINE;
+
+Blockly.Python.communication_steami_radio_stopAdvertising = () =>
+    steamiInstance("Radio") + ".stop_advertising()" + NEWLINE;
+
+Blockly.Python.communication_steami_radio_listen = (block) =>
+    steamiInstance("Radio") + (block.getFieldValue("STATE") === "STOP" ? ".listen(False)" : ".listen()") + NEWLINE;
+
+Blockly.Python.communication_steami_radio_scan = (block) =>
+    steamiInstance("Radio") + `.scan(${steamiValue(block, "MS", "1000")})` + NEWLINE;
+
+Blockly.Python.communication_steami_radio_received = (block) =>
+    steamiReading("Radio", `received(${steamiValue(block, "NAME", "''")})`);
+
+Blockly.Python.communication_steami_radio_value = (block) =>
+    steamiReading("Radio", `value(${steamiValue(block, "NAME", "''")})`);
+
+Blockly.Python.communication_steami_radio_rssi = (block) =>
+    steamiReading("Radio", `rssi(${steamiValue(block, "NAME", "''")})`);
+
+// Empty prefix: devices(), every device heard.
+Blockly.Python.communication_steami_radio_devices = (block) =>
+    steamiReading("Radio", `devices(${steamiValue(block, "PREFIX", "")})`);
+
+Blockly.Python.communication_steami_radio_name = () => steamiReading("Radio", "name()");
