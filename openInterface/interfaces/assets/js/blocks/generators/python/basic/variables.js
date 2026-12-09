@@ -42,7 +42,7 @@ Blockly.Python.variables_increment = function (block) {
 };
 
 Blockly.Python.variables_force_type = function (block) {
-  const value = Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_MEMBER) || "0",
+  const value = Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_NONE) || "0",
     type = block.getFieldValue("TYPE");
   const pythonType = Blockly.Python.getPythonType_(Blockly.Types[type]);
   return [pythonType + "(" + value + ")", Blockly.Python.ORDER_ATOMIC];
