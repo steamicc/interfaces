@@ -1,4 +1,31 @@
-const FUNCTIONS_STEAMI = {};
+// Helper functions of the blocks, written as ast.unparse prints them (4 spaces, single quotes): the translation of a
+// program back into blocks recognizes a helper by its code, and py2vitta compares the program with what the blocks
+// regenerate. No comment or docstring inside a helper: ast.unparse keeps neither.
+const FUNCTIONS_STEAMI = {
+    BOARD_NAME: `def steami_board_name():
+    config = Steami.config()
+    if not config:
+        return ''
+    return config.board_name or ''`,
+    SET_BOARD_NAME: `def steami_set_board_name(name):
+    config = Steami.config()
+    if not config:
+        raise OSError('no config zone')
+    config.load_strict()
+    config.board_name = name
+    config.save()`,
+    CALIBRATION_STORED: `def steami_calibration_stored(sensor):
+    config = Steami.config()
+    if not config:
+        return False
+    if sensor == 'magnetometer':
+        return bool(config.get_magnetometer_calibration())
+    if sensor == 'accelerometer':
+        return bool(config.get_accelerometer_calibration())
+    if sensor == 'microphone':
+        return bool(config.get_microphone_calibration())
+    return bool(config.get_temperature_calibration(sensor))`
+};
 function steamiImport(name) {
     Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));
 }

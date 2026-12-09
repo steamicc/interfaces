@@ -81,6 +81,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_steami_radio_value": this.Set.text("NAME", "STeaMi-B"),
             "communication_steami_radio_rssi": this.Set.text("NAME", "STeaMi-B"),
             "communication_steami_radio_devices": this.Set.text("PREFIX", "STeaMi"),
+            "io_steami_setBoardName": this.Set.text("NAME", "STeaMi-1"),
             // sensors - gas
             "sensors_SCD30_forcedCalibration": this.Set.number('DEFAULT', 420),
             // actuators - motors
