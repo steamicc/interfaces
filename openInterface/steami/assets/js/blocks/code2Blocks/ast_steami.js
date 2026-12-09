@@ -3090,6 +3090,23 @@ utils.translateFinallyClause = true;
 	}
 }
 
+// The shared translation moves every import to the head of the program and
+// leaves `pass` in its place: an import inside a try, an if or a with lost its
+// protection (`except ImportError` no longer caught it). An import below the
+// top level stays code, where it is (steamicc/interfaces#192).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineImportBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineImportBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsNestedImports) {
+		const keepsNestedImports = function (node, ...rest) {
+			return node.start?.column > 0 ? this.untranslatableBlock(node) : generic.call(this, node, ...rest);
+		};
+		keepsNestedImports.steamiKeepsNestedImports = true;
+		p2b.determineImportBlockType = keepsNestedImports;
+	}
+}
+
 // The text of a Python string literal: each escape sequence is the character it
 // stands for, so that the text generator writes it back once (`'\n'`, not `'\\n'`).
 const PYTHON_SIMPLE_ESCAPES = { '\n': '', '\\': '\\', "'": "'", '"': '"', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
