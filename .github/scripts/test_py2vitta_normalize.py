@@ -734,10 +734,12 @@ class CanonicalNamesGuardTests(unittest.TestCase):
         out = normalize("from steami import Led\nled = Led()\ndef f():\n    def g():\n        nonlocal led\n    led = 1\nf()\nled.on()\n")
         self.assertNotIn("steami_led", out)
 
-    def test_parameter_with_same_name_blocks_rename(self):
+    def test_parameter_with_same_name_is_skipped_by_the_rename(self):
+        # The parameter is local to f: the rename leaves f alone (#188).
         out = normalize("from steami import Screen\necran = Screen()\ndef f(ecran):\n    return ecran\nf(1)\necran.clear()\n")
-        self.assertIn("ecran = Screen()", out)
-        self.assertNotIn("steami_screen", out)
+        self.assertIn("steami_screen = Screen()", out)
+        self.assertIn("def f(ecran):\n    return ecran\n", out)
+        self.assertIn("steami_screen.clear()", out)
 
     def test_module_attribute_constructor_two_instances(self):
         out = normalize("import steami\na = steami.Screen()\nb = steami.Screen()\na.clear()\nb.clear()\n")
@@ -1567,7 +1569,8 @@ class LastSamplesTests(unittest.TestCase):
         )
         out = normalize(src)
         self.assertIn("def f(r):\n    r.advertise('A', 200, size=2)", out)
-        self.assertIn("r.advertise('B', 200)\n", out)
+        # The parameter is local to f: the module object is renamed around it (#188).
+        self.assertIn("steami_radio.advertise('B', 200)\n", out)
 
     def test_reassigned_steami_var_stays_unrenamed_and_unrewritten(self):
         src = (
@@ -1595,6 +1598,197 @@ class LastSamplesTests(unittest.TestCase):
         self.assertIn("b = Radio()", out)
         self.assertIn("a.advertise('A', 200, size=2)", out)
         self.assertIn("b.advertise('B', 300, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
+
+class ScopeAgreementTests(unittest.TestCase):
+    """steamicc/interfaces#188: the normalizer takes the decisions of code2blocks
+    (test-steami-code2blocks.mjs, cases `scope-188-*`) on STeaMi objects."""
+
+    def test_distance_meters_on_a_parameter_stays_raw(self):
+        out = normalize(
+            "from steami import Distance\n"
+            "d = Distance()\n"
+            "def f(d):\n"
+            "    x = d.cm() / 100\n"
+            "    return d.cm() / 100 + x\n"
+            "print(d.cm())\n"
+        )
+        self.assertIn("def f(d):\n    x = d.cm() / 100\n    return d.cm() / 100 + x\n", out)
+        self.assertIn("steami_distance = Distance()", out)
+        self.assertIn("print(steami_distance.cm())", out)
+
+    def test_import_in_try_is_a_steami_import(self):
+        out = normalize(
+            "try:\n"
+            "    from steami import Radio\n"
+            "except ImportError:\n"
+            "    pass\n"
+            "r = Radio()\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        self.assertIn("steami_radio = Radio()", out)
+        self.assertIn("steami_radio.advertise('A', 200)\n", out)
+
+    def test_import_steami_in_if_is_a_steami_import(self):
+        out = normalize(
+            "import sys\n"
+            "if sys.platform:\n"
+            "    import steami\n"
+            "r = steami.Radio()\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        self.assertIn("steami_radio = steami.Radio()", out)
+        self.assertIn("steami_radio.advertise('A', 200)\n", out)
+
+    def test_constructor_under_a_shadowed_name_still_counts(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f(Radio):\n"
+            "    x = Radio()\n"
+            "    return x\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("r.advertise('A', 200, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
+    def test_local_variable_of_the_same_name_does_not_block_the_rename(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f():\n"
+            "    r = 3\n"
+            "    return r\n"
+            "r.advertise('A', 200, size=2)\n"
+            "print(f())\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_radio = Radio()", out)
+        self.assertIn("def f():\n    r = 3\n    return r\n", out)
+        self.assertIn("steami_radio.advertise('A', 200)\n", out)
+
+    def test_parameter_and_default_value_after_the_rename(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f(r, s=r):\n"
+            "    return r is s\n"
+            "print(f(r))\n"
+        )
+        out = normalize(src)
+        self.assertIn("def f(r, s=steami_radio):\n    return r is s\n", out)
+        self.assertIn("print(f(steami_radio))", out)
+        self.assertNotIn("r = Radio()", out)
+
+    def test_class_body_binding_keeps_the_object_raw(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "class K:\n"
+            "    r = other\n"
+            "    r.advertise('A', 200, size=2)\n"
+            "r.advertise('B', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("class K:\n    r = other\n    r.advertise('A', 200, size=2)\n", out)
+        self.assertIn("r.advertise('B', 200, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
+    def test_class_body_reading_the_object_is_renamed(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "class K:\n"
+            "    x = r\n"
+            "    def m(self):\n"
+            "        return r\n"
+            "r.advertise('B', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("class K:\n    x = steami_radio\n\n    def m(self):\n        return steami_radio\n", out)
+        self.assertIn("steami_radio.advertise('B', 200)\n", out)
+
+    def test_lambda_parameter_does_not_block_the_rename(self):
+        out = normalize(
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "g = lambda r: r.advertise('A', 200, size=2)\n"
+            "r.advertise('B', 200, size=2)\n"
+        )
+        self.assertIn("steami_radio = Radio()", out)
+        self.assertIn("lambda r: r.advertise('A', 200, size=2)", out)
+        self.assertIn("steami_radio.advertise('B', 200)\n", out)
+
+    def test_comprehension_variable_keeps_the_object_raw(self):
+        out = normalize(
+            "from steami import Distance\n"
+            "d = Distance()\n"
+            "values = [d.cm() for d in range(3)]\n"
+            "print(d.cm())\n"
+        )
+        self.assertIn("d = Distance()", out)
+        self.assertIn("[d.cm() for d in range(3)]", out)
+        self.assertNotIn("steami_distance", out)
+
+    def test_comprehension_variable_in_a_function_blocks_the_rename(self):
+        # The comprehension has its own scope: the `r` before it is the module's.
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f():\n"
+            "    r.advertise('A', 200, size=2)\n"
+            "    return [r for r in range(3)]\n"
+            "f()\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("    r.advertise('A', 200, size=2)\n", out)
+        self.assertNotIn("steami_radio", out)
+
+    def test_global_rebinding_keeps_the_object_raw(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f():\n"
+            "    global r\n"
+            "    r = 3\n"
+            "r.advertise('A', 200, size=2)\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("global r", out)
+        self.assertIn("r.advertise('A', 200, size=2)", out)
+        self.assertNotIn("steami_radio", out)
+
+    def test_global_read_is_renamed(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "def f():\n"
+            "    global r\n"
+            "    r.advertise('A', 200, size=2)\n"
+            "f()\n"
+        )
+        out = normalize(src)
+        self.assertIn("steami_radio = Radio()", out)
+        self.assertIn("global steami_radio\n    steami_radio.advertise('A', 200)\n", out)
+        self.assertNotIn("r = Radio()", out)
+
+    def test_del_keeps_the_object_raw(self):
+        src = (
+            "from steami import Radio\n"
+            "r = Radio()\n"
+            "r.advertise('A', 200, size=2)\n"
+            "del r\n"
+        )
+        out = normalize(src)
+        self.assertIn("r = Radio()", out)
+        self.assertIn("r.advertise('A', 200, size=2)", out)
+        self.assertIn("del r", out)
         self.assertNotIn("steami_radio", out)
 
 
