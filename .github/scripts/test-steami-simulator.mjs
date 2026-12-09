@@ -822,6 +822,68 @@ async function testMagnetometerSave(revision, result) {
   }
 }
 
+async function testChipAccessorSliders(revision, result) {
+  // steamicc/interfaces#138: sensor sliders must appear for Steami's lower-case chip accessors.
+  const cases = [
+    {accessor: 'bme280', sliders: ['hts221-temp', 'hts221-hum', 'steami-pressure']},
+    {accessor: 'wsen_hids', sliders: ['hts221-temp', 'hts221-hum']},
+    {accessor: 'wsen_pads', sliders: ['hts221-temp', 'steami-pressure']},
+    {accessor: 'vl53l1x', sliders: ['vl53l1x']},
+    {accessor: 'ism330dl', sliders: ['hts221-temp', 'steami-acceleration-x', 'steami-rotation-x']},
+    {accessor: 'lis2mdl', sliders: ['hts221-temp', 'steami-magnetic-field-x']},
+    {accessor: 'bq27441', sliders: [
+      'steami-battery-percent', 'steami-battery-voltage',
+      'steami-battery-current', 'steami-battery-temperature',
+    ]},
+    {accessor: 'imp34dt05', sliders: ['steami-microphone-level', 'steami-microphone-frequency']},
+  ];
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    const snippet = accessor => [
+      'from steami import Steami',
+      `chip = Steami.${accessor}()`,
+      `print("done ${accessor}", chip is not None)`,
+      '',
+    ].join('\n');
+    for (const [index, {accessor, sliders}] of cases.entries()) {
+      const code = snippet(accessor);
+      if (index === 0) {
+        await startProgram(browser, revision, code);
+      } else {
+        await evaluate(`ace.edit("content_code").setValue(${JSON.stringify(code)}, -1)`);
+        await until('program updated for ' + accessor, () => evaluate(
+          `CodeManager.getSharedInstance().getCode().trim() === ${JSON.stringify(code.trim())}`,
+        ));
+        await evaluate('document.querySelector("#simulator_replay").click()');
+      }
+      await until('accessor ' + accessor + ' finished', async () => {
+        const state = await evaluate(`({
+          error: (() => {
+            const element = document.querySelector("#error-message");
+            return element?.getClientRects().length ? element.innerText.trim() : "";
+          })(),
+          console: document.querySelector("#console").innerText,
+        })`);
+        if (state.error) throw new Error(`${accessor}: ${state.error.slice(0, 200)}`);
+        return state.console.includes('done ' + accessor);
+      }, 30000);
+      const missing = await evaluate(`
+        ${JSON.stringify(sliders)}.filter(id => !document.getElementById(id + "_slider"))
+      `);
+      if (missing.length) {
+        throw new Error(`board.${accessor}() missing slider(s): ${missing.join(', ')}`);
+      }
+    }
+  } catch (error) {
+    const failure = revision + '-accesseurs-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function wikiInventory(root) {
   const {listerBlocs} = await import(pathToFileURL(join(root, 'scripts/blocs-micropython.mjs')));
   const pages = [];
@@ -1066,6 +1128,7 @@ if (options.wiki) {
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
       ['Panneau des variables dans le moniteur', testVariablesPanel],
+      ['Curseurs des capteurs via les accesseurs de puces de Steami', testChipAccessorSliders],
     ]) {
       const apiResult = {scenario, revision, captures: []};
       console.log(revision + ' · ' + scenario);
