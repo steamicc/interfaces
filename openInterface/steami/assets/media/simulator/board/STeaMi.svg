@@ -2,8 +2,8 @@
     <title>STeaMi</title>
     <desc>Interactive front view of the STeaMi board.</desc>
     <metadata>
-        Illustration from the STeaMi wiki (steami-render.png), licensed under CC BY-SA 4.0.
-        Source: https://github.com/steamicc/wiki_steami/tree/1421cc3/static/img/hardware
+        Vector drawing of the STeaMi V1c from the STeaMi wiki (carte-v1c-face-avant.svg), licensed under CC BY-SA 4.0.
+        Source: https://github.com/steamicc/wiki_steami/tree/5bc2150/static/img/diagrams
         Licence: https://creativecommons.org/licenses/by-sa/4.0/
     </metadata>
     <style>
@@ -50,7 +50,7 @@
     </defs>
 
     <g>
-        <image xlink:href="steami-v1c-render.png" x="-67.5" width="400" height="400"/>
+        <image xlink:href="steami-v1c-render.svg" x="-67.5" width="400" height="400"/>
         <use xlink:href="#led-red" x="131" y="287" data-led="LED_RED"/>
         <use xlink:href="#led-green" x="131" y="287" data-led="LED_GREEN"/>
         <use xlink:href="#led-blue" x="131" y="287" data-led="LED_BLUE"/>
