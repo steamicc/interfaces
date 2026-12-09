@@ -440,17 +440,14 @@ async function testBleBytes(revision, result) {
       '    print("ble read", uart.read(), uart.read())',
       '',
     ].join('\n'));
-    // The STeaMi page does not register itself in the multi-editor storage
-    // the BLE UART goes through: register it, then run the program again.
-    await evaluate(`
-      (() => {
-        const multiEditor = JSON.parse(localStorage.getItem("multiEditor") || "{}");
-        multiEditor[INTERFACE_NAME] = {[VittaInterface.id]: {}};
-        localStorage.setItem("multiEditor", JSON.stringify(multiEditor));
-        document.querySelector("#console").innerHTML = "";
-        document.querySelector("#simulator_replay").click();
-      })()
+    // steamicc/interfaces#68: the STeaMi page registers itself in the
+    // multiEditor storage on init so simulated BLE UART works on the first run.
+    const registered = await evaluate(`
+      Boolean(JSON.parse(localStorage.getItem("multiEditor") || "{}")[INTERFACE_NAME]?.[VittaInterface.id])
     `);
+    if (!registered) {
+      throw new Error('STeaMi page did not register in multiEditor localStorage');
+    }
     const consoleText = () => evaluate('document.querySelector("#console").innerText');
     await until('UART_BLE reads back the bytes it wrote', async () => {
       const text = await consoleText();
