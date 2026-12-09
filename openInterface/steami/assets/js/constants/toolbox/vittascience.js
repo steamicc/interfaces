@@ -562,6 +562,16 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
+                        'communication_steami_radio_advertise',
+                        'communication_steami_radio_interval',
+                        'communication_steami_radio_stopAdvertising',
+                        'communication_steami_radio_listen',
+                        'communication_steami_radio_received',
+                        'communication_steami_radio_value',
+                        'communication_steami_radio_rssi',
+                        'communication_steami_radio_devices',
+                        'communication_steami_radio_scan',
+                        'communication_steami_radio_name',
                         'communication_BLE_SendData',
                         'communication_BLE_ReadData'
                     ]

@@ -440,17 +440,14 @@ async function testBleBytes(revision, result) {
       '    print("ble read", uart.read(), uart.read())',
       '',
     ].join('\n'));
-    // The STeaMi page does not register itself in the multi-editor storage
-    // the BLE UART goes through: register it, then run the program again.
-    await evaluate(`
-      (() => {
-        const multiEditor = JSON.parse(localStorage.getItem("multiEditor") || "{}");
-        multiEditor[INTERFACE_NAME] = {[VittaInterface.id]: {}};
-        localStorage.setItem("multiEditor", JSON.stringify(multiEditor));
-        document.querySelector("#console").innerHTML = "";
-        document.querySelector("#simulator_replay").click();
-      })()
+    // steamicc/interfaces#68: the STeaMi page registers itself in the
+    // multiEditor storage on init so simulated BLE UART works on the first run.
+    const registered = await evaluate(`
+      Boolean(JSON.parse(localStorage.getItem("multiEditor") || "{}")[INTERFACE_NAME]?.[VittaInterface.id])
     `);
+    if (!registered) {
+      throw new Error('STeaMi page did not register in multiEditor localStorage');
+    }
     const consoleText = () => evaluate('document.querySelector("#console").innerText');
     await until('UART_BLE reads back the bytes it wrote', async () => {
       const text = await consoleText();
@@ -690,7 +687,7 @@ async function testLibraryApi(revision, result) {
       'import ssd1327',
       'import steami_config',
       'from mcp23009e import MCP23009E',
-      'from steami import Chip, Microphone, Release, Screen, Steami, Temperature',
+      'from steami import Chip, Microphone, Radio, Release, Screen, Steami, Temperature',
       'from steami_config import SteamiConfig',
       'from steami_screen import FACES, GC9A01Display, LIGHT, SSD1327Display',
       'from steami_screen import Screen as WidgetScreen',
@@ -757,6 +754,35 @@ async function testLibraryApi(revision, result) {
       'buffer = framebuf.FrameBuffer(bytearray(8), 8, 8, framebuf.MONO_HLSB)',
       'buffer.ellipse(3.5, 3.2, 2.0, 1.0, 1)',
       'check("SSD1327.fill_rect", hasattr(ssd1327.SSD1327, "fill_rect"))',
+      // The simulated board is alone on the air: Radio runs and hears nobody.
+      'radio = Radio()',
+      'check("Radio.begin", radio.begin() and radio.chip() == "STM32WB55" and radio.name() == "STeaMi-0000")',
+      'radio.set_interval(200)',
+      'radio.listen()',
+      'radio.advertise("STeaMi-A", 12)',
+      'radio.advertise(value="hello", size=1)',
+      'radio.advertise(value=-100, size=1)',
+      'check("Radio hears nobody", radio.devices() == [] and radio.value("STeaMi-B") is None',
+      '      and radio.rssi("STeaMi-B") is None and not radio.received("STeaMi-B"))',
+      'check("Radio.scan", radio.scan(50) == 0)',
+      'for args in ((200, 1), (40000, 2), ("a" * 16, 2)):',
+      '    try:',
+      '        radio.advertise(None, args[0], args[1])',
+      '        check("Radio refuses " + str(args), False)',
+      '    except ValueError:',
+      '        pass',
+      // As on the board: size=True is size=1; a name that is not a text and
+      // an interval that is not a number raise TypeError.
+      'radio.advertise("STeaMi-A", 3, size=True)',
+      'for call in (lambda: radio.advertise(5, 3), lambda: radio.set_interval("x")):',
+      '    try:',
+      '        call()',
+      '        check("Radio TypeError", False)',
+      '    except TypeError:',
+      '        pass',
+      'radio.stop_advertising()',
+      'radio.listen(False)',
+      'radio.end()',
       'print("done")',
       '',
     ].join('\n'));
@@ -817,6 +843,68 @@ async function testMagnetometerSave(revision, result) {
     await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
     result.error = error.message + ' | console: ' + String(await evaluate(
       'document.querySelector("#console").innerText').catch(() => '')).slice(-200);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testChipAccessorSliders(revision, result) {
+  // steamicc/interfaces#138: sensor sliders must appear for Steami's lower-case chip accessors.
+  const cases = [
+    {accessor: 'bme280', sliders: ['hts221-temp', 'hts221-hum', 'steami-pressure']},
+    {accessor: 'wsen_hids', sliders: ['hts221-temp', 'hts221-hum']},
+    {accessor: 'wsen_pads', sliders: ['hts221-temp', 'steami-pressure']},
+    {accessor: 'vl53l1x', sliders: ['vl53l1x']},
+    {accessor: 'ism330dl', sliders: ['hts221-temp', 'steami-acceleration-x', 'steami-rotation-x']},
+    {accessor: 'lis2mdl', sliders: ['hts221-temp', 'steami-magnetic-field-x']},
+    {accessor: 'bq27441', sliders: [
+      'steami-battery-percent', 'steami-battery-voltage',
+      'steami-battery-current', 'steami-battery-temperature',
+    ]},
+    {accessor: 'imp34dt05', sliders: ['steami-microphone-level', 'steami-microphone-frequency']},
+  ];
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    const snippet = accessor => [
+      'from steami import Steami',
+      `chip = Steami.${accessor}()`,
+      `print("done ${accessor}", chip is not None)`,
+      '',
+    ].join('\n');
+    for (const [index, {accessor, sliders}] of cases.entries()) {
+      const code = snippet(accessor);
+      if (index === 0) {
+        await startProgram(browser, revision, code);
+      } else {
+        await evaluate(`ace.edit("content_code").setValue(${JSON.stringify(code)}, -1)`);
+        await until('program updated for ' + accessor, () => evaluate(
+          `CodeManager.getSharedInstance().getCode().trim() === ${JSON.stringify(code.trim())}`,
+        ));
+        await evaluate('document.querySelector("#simulator_replay").click()');
+      }
+      await until('accessor ' + accessor + ' finished', async () => {
+        const state = await evaluate(`({
+          error: (() => {
+            const element = document.querySelector("#error-message");
+            return element?.getClientRects().length ? element.innerText.trim() : "";
+          })(),
+          console: document.querySelector("#console").innerText,
+        })`);
+        if (state.error) throw new Error(`${accessor}: ${state.error.slice(0, 200)}`);
+        return state.console.includes('done ' + accessor);
+      }, 30000);
+      const missing = await evaluate(`
+        ${JSON.stringify(sliders)}.filter(id => !document.getElementById(id + "_slider"))
+      `);
+      if (missing.length) {
+        throw new Error(`board.${accessor}() missing slider(s): ${missing.join(', ')}`);
+      }
+    }
+  } catch (error) {
+    const failure = revision + '-accesseurs-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
   } finally {
     await browser.close();
   }
@@ -1066,6 +1154,7 @@ if (options.wiki) {
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],
       ['Panneau des variables dans le moniteur', testVariablesPanel],
+      ['Curseurs des capteurs via les accesseurs de puces de Steami', testChipAccessorSliders],
     ]) {
       const apiResult = {scenario, revision, captures: []};
       console.log(revision + ' · ' + scenario);

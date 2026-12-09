@@ -57,6 +57,7 @@ STEAMI_CLASSES = {
     "Led",
     "UsbFile",
     "Pad",
+    "Radio",
 }
 
 STEAMI_SCREEN_COLORS = {
@@ -805,14 +806,6 @@ def _strip_string_statements(tree: ast.AST) -> None:
                 setattr(parent, field, kept)
 
 
-def _is_num_const(node: ast.AST) -> bool:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-        return True
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-        return _is_num_const(node.operand)
-    return False
-
-
 def _is_const_expr(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant):
         return True
@@ -901,6 +894,86 @@ class _RenameName(ast.NodeTransformer):
 
 
 STEAMI_PADS = {"PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29"}
+
+
+# Radio methods whose block writes its one parameter by position.
+RADIO_POSITIONAL = {
+    "set_interval": "ms",
+    "scan": "duration_ms",
+    "received": "name",
+    "value": "name",
+    "rssi": "name",
+    "devices": "prefix",
+}
+
+
+def _is_none(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _is_pure_arg(node: ast.AST | None) -> bool:
+    """An argument whose evaluation has no effect: a constant, a name or a dotted name."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, (ast.Constant, ast.Name))
+
+
+def _radio_canonical_args(node: ast.Call) -> None:
+    """Write a Radio call as its Bluetooth block does, with the same meaning.
+
+    advertise(name, value): name and value by position, value= alone without a
+    name (the board's name), None left out, size=1 only with a value, the default
+    size=2 left out. listen(): listen() or listen(False). One parameter: by position.
+    Any other form (a splat, a size that is not 1 or 2) stays as written.
+    """
+    method = node.func.attr
+    keywords = {k.arg: k.value for k in node.keywords}
+    if None in keywords:
+        return
+    if method == "advertise":
+        params = ("name", "value", "size")
+        if len(node.args) > len(params) or any(isinstance(a, ast.Starred) for a in node.args):
+            return
+        bound = dict(zip(params, node.args))
+        if set(bound) & set(keywords) or not set(keywords) <= set(params):
+            return
+        bound.update(keywords)
+        name, value, size = (bound.get(p) for p in params)
+        # The block writes name then value: value=f(), name=g() calls f() first.
+        order = [k.arg for k in node.keywords]
+        if (
+            "name" in order
+            and "value" in order
+            and order.index("value") < order.index("name")
+            and not (_is_pure_arg(name) or _is_pure_arg(value))
+        ):
+            return
+        name = None if _is_none(name) else name
+        value = None if _is_none(value) else value
+        if size is not None:
+            if not (isinstance(size, ast.Constant) and type(size.value) is int and size.value in (1, 2)):
+                return
+            if value is None:
+                return  # the block keeps no size without a value
+            size = None if size.value == 2 else size
+        args = [name] if name is not None else []
+        kws = []
+        if value is not None:
+            if name is not None:
+                args.append(value)
+            else:
+                kws.append(ast.keyword(arg="value", value=value))
+        if size is not None:
+            kws.append(ast.keyword(arg="size", value=size))
+        node.args, node.keywords = args, kws
+    elif method == "listen":
+        on = node.args[0] if len(node.args) == 1 and not keywords else keywords.get("on")
+        if len(node.args) + len(keywords) == 1 and isinstance(on, ast.Constant) and type(on.value) is bool:
+            node.args, node.keywords = ([] if on.value else [on]), []
+    elif method in RADIO_POSITIONAL and not node.args and list(keywords) == [RADIO_POSITIONAL[method]]:
+        node.args, node.keywords = [keywords[RADIO_POSITIONAL[method]]], []
 
 
 def _steami_constructor_class(call: ast.Call) -> str | None:
@@ -1888,6 +1961,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         self.steami_vars: set[str] = set()
         self.screen_vars: set[str] = set()
         self.buttons_vars: set[str] = set()
+        self.radio_vars: set[str] = set()
         self.microphone_vars: set[str] = set()
         # Compass and Magnetometer objects, whose calibrate() has blocks.
         self.calibration_vars: set[str] = set()
@@ -1974,6 +2048,8 @@ class SteamiNormalizer(ast.NodeTransformer):
                                 self.screen_vars.add(target.id)
                             elif cls_name == "Buttons":
                                 self.buttons_vars.add(target.id)
+                            elif cls_name == "Radio":
+                                self.radio_vars.add(target.id)
                             elif cls_name == "Microphone":
                                 self.microphone_vars.add(target.id)
                             elif cls_name in ("Compass", "Magnetometer"):
@@ -2240,21 +2316,6 @@ class SteamiNormalizer(ast.NodeTransformer):
         return self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign) -> ast.AST | list[ast.stmt]:
-        # `cx, cy = screen.center` -> `cx = 64; cy = 64`
-        if (
-            len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Tuple)
-            and len(node.targets[0].elts) == 2
-            and isinstance(node.value, ast.Attribute)
-            and isinstance(node.value.value, ast.Name)
-            and node.value.value.id in self.screen_vars
-            and node.value.attr == "center"
-        ):
-            t0, t1 = node.targets[0].elts
-            return [
-                ast.Assign(targets=[t0], value=ast.Constant(value=64)),
-                ast.Assign(targets=[t1], value=ast.Constant(value=64)),
-            ]
         # `a, b = v1, v2` (tuple literal unpacking) -> separate assignments
         if (
             len(node.targets) == 1
@@ -2560,14 +2621,6 @@ class SteamiNormalizer(ast.NodeTransformer):
             and node.attr in ("NONE", "UP", "DOWN", "LEFT", "RIGHT", "NEAR", "FAR")
         ):
             return ast.Constant(value=node.attr)
-        # Screen geometry properties -> 128-px normalized values (blocks apply screen.u() automatically)
-        if isinstance(node.value, ast.Name) and node.value.id in self.screen_vars:
-            if node.attr == "radius":
-                return ast.Constant(value=64)
-            if node.attr in ("width", "height"):
-                return ast.Constant(value=128)
-            if node.attr == "k":
-                return ast.Constant(value=1)
         return self.generic_visit(node)
 
     def visit_For(self, node: ast.For) -> ast.AST | list[ast.stmt] | None:
@@ -2895,6 +2948,13 @@ class SteamiNormalizer(ast.NodeTransformer):
             and (node.func.attr, node.keywords[0].arg) in MICROPHONE_THRESHOLD_KEYWORDS
         ):
             node.args, node.keywords = [node.keywords[0].value], []
+        # Radio: the arguments as the Bluetooth blocks write them.
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.radio_vars
+        ):
+            _radio_canonical_args(node)
         # `buttons.wait_for_press(timeout_ms=x)`: the block writes the timeout by
         # position (#164).
         if (
@@ -2963,8 +3023,9 @@ class SteamiNormalizer(ast.NodeTransformer):
                 )
                 return node
 
-        # Keep `min(max(val, lo), hi)` intact and normalize `max(lo, min(hi, val))` -> `min(max(val, lo), hi)`
-        # so code2Blocks maps clamp patterns to native `math_constrain`.
+        # Keep `min(max(val, lo), hi)` intact so code2Blocks maps it to native
+        # `math_constrain`. Leave `max(lo, min(hi, val))` as written: the two
+        # forms differ when `val` is NaN or when `lo > hi` (steamicc/interfaces#162).
         if isinstance(node.func, ast.Name) and not node.keywords and len(node.args) == 2:
             if (
                 node.func.id == "min"
@@ -2989,35 +3050,6 @@ class SteamiNormalizer(ast.NodeTransformer):
                     ],
                     keywords=[],
                 )
-            if node.func.id == "max":
-                for min_idx in (0, 1):
-                    other_idx = 1 - min_idx
-                    cand = node.args[min_idx]
-                    if (
-                        isinstance(cand, ast.Call)
-                        and isinstance(cand.func, ast.Name)
-                        and cand.func.id == "min"
-                        and len(cand.args) == 2
-                        and not cand.keywords
-                    ):
-                        lo = self.visit(node.args[other_idx])
-                        m0, m1 = self.visit(cand.args[0]), self.visit(cand.args[1])
-                        if _is_num_const(m0) and not _is_num_const(m1):
-                            val, hi = m1, m0
-                        else:
-                            val, hi = m0, m1
-                        return ast.Call(
-                            func=ast.Name(id="min", ctx=ast.Load()),
-                            args=[
-                                ast.Call(
-                                    func=ast.Name(id="max", ctx=ast.Load()),
-                                    args=[val, lo],
-                                    keywords=[],
-                                ),
-                                hi,
-                            ],
-                            keywords=[],
-                        )
 
         if isinstance(node.func, ast.Name) and node.func.id in SEQUENCE_FUNCS:
             node.args = [self._tuple_to_list(a) if isinstance(a, ast.Tuple) else a for a in node.args]

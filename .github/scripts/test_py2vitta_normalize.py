@@ -501,12 +501,70 @@ class MicrophoneKeywordTests(unittest.TestCase):
         self.assertIn("c.frequency(min_db=55)", normalize(src))
 
 
+class RadioArgumentTests(unittest.TestCase):
+    # The Bluetooth blocks: Radio calls written as the blocks write them, same meaning.
+    def normalized(self, *calls):
+        src = "from steami import Radio\nr = Radio()\n" + "".join(c + "\n" for c in calls)
+        return normalize(src)
+
+    def test_advertise_is_written_as_its_block(self):
+        out = self.normalized(
+            "r.advertise(name='A', value=3)",
+            "r.advertise(None, 'texte')",
+            "r.advertise('A', None)",
+            "r.advertise('A', 7, size=2)",
+            "r.advertise(value=-5, size=1)",
+            "r.advertise(name=None)",
+        )
+        for call in ("steami_radio.advertise('A', 3)", "steami_radio.advertise(value='texte')",
+                     "steami_radio.advertise('A')\n", "steami_radio.advertise('A', 7)\n",
+                     "steami_radio.advertise(value=-5, size=1)", "steami_radio.advertise()\n"):
+            self.assertIn(call, out)
+
+    def test_advertise_keeps_what_its_block_cannot_write(self):
+        out = self.normalized("r.advertise('A', 3, size=n)", "r.advertise('A', size=1)", "r.advertise(*args)")
+        for call in ("steami_radio.advertise('A', 3, size=n)", "steami_radio.advertise('A', size=1)",
+                     "steami_radio.advertise(*args)"):
+            self.assertIn(call, out)
+
+    def test_advertise_keeps_the_order_of_two_calls(self):
+        # value=f(), name=g(): f() runs first; the block would call g() first.
+        out = self.normalized("r.advertise(value=f(), name=g())", "r.advertise(value=3, name=g())",
+                              "r.advertise(value=f(), name=NOM)")
+        self.assertIn("steami_radio.advertise(value=f(), name=g())", out)
+        self.assertIn("steami_radio.advertise(g(), 3)", out)
+        self.assertIn("steami_radio.advertise(NOM, f())", out)
+
+    def test_listen_and_one_parameter_methods(self):
+        out = self.normalized(
+            "r.listen(True)", "r.listen(on=False)", "r.listen(x)",
+            "r.scan(duration_ms=500)", "print(r.value(name='B'))", "print(r.devices(prefix='S'))",
+        )
+        for call in ("steami_radio.listen()\n", "steami_radio.listen(False)", "steami_radio.listen(x)",
+                     "steami_radio.scan(500)", "steami_radio.value('B')", "steami_radio.devices('S')"):
+            self.assertIn(call, out)
+
+
 class PwmClampTests(unittest.TestCase):
     # steamicc/interfaces#156: the clamp the PWM block writes is kept as written.
     def test_pwm_clamp_is_kept(self):
         src = ("import machine\npwm_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)\n"
                "p = 50\npwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))\n")
         self.assertIn("pwm_p10.duty_u16(int(min(max(p, 0), 100) * 65535 / 100))", normalize(src))
+
+    # steamicc/interfaces#162: max(lo, min(hi, v)) differs from min(max(v, lo), hi)
+    # on NaN and when lo > hi; do not rewrite it into min(max(...)).
+    def test_max_min_clamp_is_not_rewritten_to_min_max(self):
+        src = "x = 50\na = max(0, min(100, x))\nb = max(100, min(0, x))\nc = max(lo, min(hi, x))\n"
+        out = normalize(src)
+        self.assertNotIn("min(max(", out)
+        self.assertIn("a = max([0, min([100, x])])", out)
+        self.assertIn("b = max([100, min([0, x])])", out)
+        self.assertIn("c = max([lo, min([hi, x])])", out)
+
+    def test_min_max_clamp_stays_constrain_shape(self):
+        src = "x = 50\na = min(max(x, 0), 100)\n"
+        self.assertIn("a = min(max(x, 0), 100)", normalize(src))
 
 
 class ScreenUnitTests(unittest.TestCase):
@@ -525,6 +583,25 @@ class ScreenUnitTests(unittest.TestCase):
     def test_screen_u_is_kept_as_a_value(self):
         out = normalize("from steami import Screen\nsteami_screen = Screen()\nm = steami_screen.u(10)\n")
         self.assertIn("m = steami_screen.u(10)", out)
+
+    # steamicc/interfaces#152: screen.center, width, height, radius and k depend
+    # on the board revision (128 px on V1a/V1b, 240 px on V1c); do not rewrite
+    # them into 128-px constants.
+    def test_screen_geometry_properties_are_kept(self):
+        out = normalize(
+            "from steami import Screen\n"
+            "s = Screen()\n"
+            "cx, cy = s.center\n"
+            "w = s.width\n"
+            "h = s.height\n"
+            "r = s.radius\n"
+            "k = s.k\n"
+        )
+        self.assertIn("cx, cy = steami_screen.center", out)
+        self.assertIn("w = steami_screen.width", out)
+        self.assertIn("h = steami_screen.height", out)
+        self.assertIn("r = steami_screen.radius", out)
+        self.assertIn("k = steami_screen.k", out)
 
 
 class EqualityTests(unittest.TestCase):

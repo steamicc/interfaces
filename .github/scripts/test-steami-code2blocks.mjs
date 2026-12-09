@@ -862,7 +862,7 @@ while True:
     s.circle(s.u(64), s.u(64), s.u(20))
     s.rect(s.u(10), s.u(10), s.u(30), s.u(20))
     s.triangle(s.u(10), s.u(10), s.u(20), s.u(30), s.u(40), s.u(10), fill=True)
-    s.arc(64, 64, 30, 0, 180, width=3)
+    s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=s.u(3))
     s.show()
 `,
     expectTypes: [
@@ -980,7 +980,7 @@ print(nom)
     code: `from steami import Screen
 
 s = Screen()
-s.arc(120, 120, 50, 0, 90)
+s.arc(s.u(64), s.u(64), s.u(30), 0, 90)
 s.arc(120, 120, 50, 0, 90, s.RED, 3)
 `,
     expectTypes: ['display_steami_arc'],
@@ -2159,6 +2159,96 @@ print(str(len(interne)) + ' ' + str(len(externe)))
       'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)\n'],
   },
   {
+    // The Bluetooth blocks: every Radio method with a block.
+    name: 'radio-bluetooth-blocks',
+    code: `from steami import Radio
+radio = Radio()
+print(radio.name())
+radio.set_interval(200)
+radio.listen()
+radio.advertise('STeaMi-A', 12)
+radio.scan(1000)
+if radio.received('STeaMi-B'):
+    print(str(radio.value('STeaMi-B')) + ' ' + str(radio.rssi('STeaMi-B')))
+cartes = radio.devices('STeaMi')
+radio.stop_advertising()
+radio.listen(False)
+`,
+    expectTypes: ['communication_steami_radio_name', 'communication_steami_radio_interval',
+      'communication_steami_radio_listen', 'communication_steami_radio_advertise', 'communication_steami_radio_scan',
+      'communication_steami_radio_received', 'communication_steami_radio_value', 'communication_steami_radio_rssi',
+      'communication_steami_radio_devices', 'communication_steami_radio_stopAdvertising'],
+    countTypes: {communication_steami_radio_listen: 2},
+    regenMustInclude: ['from steami import Radio\n', 'steami_radio = Radio()\n', 'steami_radio.set_interval(200)\n',
+      'steami_radio.listen()\n', "steami_radio.advertise('STeaMi-A', 12)\n", 'steami_radio.scan(1000)\n',
+      "if steami_radio.received('STeaMi-B'):\n", "steami_radio.value('STeaMi-B')", "steami_radio.rssi('STeaMi-B')",
+      "cartes = steami_radio.devices('STeaMi')\n", 'steami_radio.stop_advertising()\n', 'steami_radio.listen(False)\n'],
+  },
+  {
+    // advertise(): no name is the board's name, None is no argument, size=1
+    // only with a value; listen(True) and keyword arguments by position.
+    name: 'radio-advertise-forms',
+    code: `from steami import Radio
+radio = Radio()
+radio.advertise(value=3)
+radio.advertise(None, 'bonjour')
+radio.advertise('STeaMi-A')
+radio.advertise()
+radio.advertise(name='STeaMi-A', value=-5, size=1)
+radio.advertise('STeaMi-A', 7, size=2)
+radio.listen(on=True)
+print(radio.devices())
+print(radio.value(name='STeaMi-B'))
+`,
+    expectTypes: ['communication_steami_radio_advertise', 'communication_steami_radio_listen',
+      'communication_steami_radio_devices', 'communication_steami_radio_value'],
+    countTypes: {communication_steami_radio_advertise: 6},
+    regenMustInclude: ['steami_radio.advertise(value=3)\n', "steami_radio.advertise(value='bonjour')\n",
+      "steami_radio.advertise('STeaMi-A')\n", 'steami_radio.advertise()\n',
+      "steami_radio.advertise('STeaMi-A', -5, size=1)\n", "steami_radio.advertise('STeaMi-A', 7)\n",
+      'steami_radio.listen()\n', 'steami_radio.devices()', "steami_radio.value('STeaMi-B')"],
+  },
+  {
+    // value= before name=: the block writes name then value. Reordered only
+    // when one of them has no effect; two calls keep their order as code.
+    name: 'radio-advertise-keyword-order',
+    code: `from steami import Radio
+def nom():
+    return 'STeaMi-A'
+def mesure():
+    return 3
+radio = Radio()
+radio.advertise(value=5, name=nom())
+radio.advertise(value=mesure(), name='STeaMi-B')
+radio.advertise(value=mesure(), name=nom())
+`,
+    expectTypes: ['communication_steami_radio_advertise'],
+    countTypes: {communication_steami_radio_advertise: 2},
+    allowGeneric: true,
+    regenMustInclude: ['steami_radio.advertise(nom(), 5)\n', "steami_radio.advertise('STeaMi-B', mesure())\n",
+      'radio.advertise(value=mesure(), name=nom())'],
+  },
+  {
+    // What a Radio block cannot hold stays code: a computed size, a size
+    // without value, a computed listen(), the count of scan().
+    name: 'radio-calls-kept-as-code',
+    code: `from steami import Radio
+radio = Radio()
+taille = 1
+radio.advertise('STeaMi-A', 3, size=taille)
+radio.advertise('STeaMi-A', size=1)
+radio.listen(taille == 1)
+n = radio.scan(500)
+print(n)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_radio_advertise', 'communication_steami_radio_listen',
+      'communication_steami_radio_scan'],
+    regenMustInclude: ["radio.advertise('STeaMi-A', 3, size=taille)", "radio.advertise('STeaMi-A', size=1)",
+      'radio.listen(taille == 1)', 'n = radio.scan(500)', 'radio = Radio()'],
+  },
+  {
     // steamicc/interfaces#157: a buffer of samples filled by the microphone.
     name: 'microphone-samples-into-a-buffer',
     code: `from array import array
@@ -2399,6 +2489,71 @@ print(t)
     expectTypes: ['text_join_simple', 'display_steami_subtitle'],
     forbiddenTypes: ['text_newline'],
     regenMustInclude: ["t = str(a) + '\\n' + str(b)\n", "steami_screen.subtitle(*str(str(a) + '\\n' + str(b)).split('\\n'))\n"],
+  },
+  {
+    // steamicc/interfaces#137: tone() and is_near() accept only the library's
+    // keyword names (frequency, duration_ms, threshold_mm).
+    name: 'tone-and-is-near-library-keywords',
+    code: `from steami import Proximity, tone
+
+p = Proximity()
+print(p.is_near(threshold_mm=80))
+tone(frequency=440, duration_ms=200)
+`,
+    expectTypes: ['sensors_steami_isNear', 'io_steami_tone'],
+    regenMustInclude: ['steami_proximity.is_near(80)', 'tone(int(440), int(200))'],
+  },
+  {
+    // steamicc/interfaces#137: keyword names the library rejects stay raw code.
+    name: 'tone-and-is-near-invalid-keywords-stay-raw',
+    code: `from steami import Proximity, tone
+
+p = Proximity()
+print(p.is_near(threshold=80))
+tone(freq=440, duration=200)
+tone(440, duration=200)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['sensors_steami_isNear', 'io_steami_tone'],
+    regenMustInclude: ['is_near(threshold=80)', 'tone(freq=440, duration=200)', 'tone(440, duration=200)'],
+  },
+  {
+    // steamicc/interfaces#154: arc() and pixel() convert to 128-grid blocks
+    // when their coordinates (and arc width) are in screen.u().
+    name: 'arc-and-pixel-in-screen-units',
+    code: `from steami import Screen
+
+s = Screen()
+s.pixel(s.u(10), s.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))
+s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=s.u(2))
+s.show()
+`,
+    expectTypes: ['display_steami_setOledPixel', 'display_steami_arc', 'display_steami_show'],
+    regenMustInclude: [
+      'steami_screen.pixel(steami_screen.u(10), steami_screen.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))',
+      'steami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(30), 0, 180, width=steami_screen.u(2))',
+    ],
+  },
+  {
+    // steamicc/interfaces#154: arc() and pixel() in raw pixel coordinates stay raw code.
+    name: 'arc-and-pixel-raw-pixels-stay-raw',
+    code: `from steami import Screen
+
+s = Screen()
+s.pixel(10, 20)
+s.pixel(10, 20, ((255, 255, 255) if (1) else (0, 0, 0)))
+s.arc(64, 64, 30, 0, 180)
+s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_setOledPixel', 'display_steami_arc'],
+    regenMustInclude: [
+      's.pixel(10, 20)',
+      's.arc(64, 64, 30, 0, 180)',
+      'width=3)',
+    ],
   },
 ];
 
