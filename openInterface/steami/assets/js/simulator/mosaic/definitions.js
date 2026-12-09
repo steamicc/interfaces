@@ -326,15 +326,15 @@ Simulator.Mosaic.groveRegex = {
 
 const steamiAnalogInputs = {
     "steami-battery-percent": {
-        regex: /\b(?:Battery|BQ27441)\s*\(/, title: () => i18next.t("code.simulator.modules.batteryLevel"),
+        regex: /\b(?:Battery|BQ27441)\s*\(|\.bq27441\s*\(/, title: () => i18next.t("code.simulator.modules.batteryLevel"),
         unit: "%", min: 0, max: 100, value: 75, step: 1
     },
     "steami-battery-voltage": {
-        regex: /\b(?:Battery|BQ27441)\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_BATTERY_VOLTAGE,
+        regex: /\b(?:Battery|BQ27441)\s*\(|\.bq27441\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_BATTERY_VOLTAGE,
         unit: "V", min: 3, max: 4.3, value: 3.8, step: 0.01
     },
     "steami-battery-current": {
-        regex: /\b(?:Battery|BQ27441)\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_BATTERY_CURRENT,
+        regex: /\b(?:Battery|BQ27441)\s*\(|\.bq27441\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_BATTERY_CURRENT,
         unit: "mA", min: -500, max: 500, value: -80, step: 1
     },
     "steami-battery-capacity": {
@@ -350,15 +350,15 @@ const steamiAnalogInputs = {
         unit: "%", min: 0, max: 100, value: 95, step: 1
     },
     "steami-battery-temperature": {
-        regex: /\b(?:Battery|BQ27441)\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_BATTERY_TEMPERATURE,
+        regex: /\b(?:Battery|BQ27441)\s*\(|\.bq27441\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_BATTERY_TEMPERATURE,
         unit: "°C", min: -20, max: 70, value: 24, step: 0.1
     },
     "steami-microphone-level": {
-        regex: /\b(?:Microphone|IMP34DT05)\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_MICROPHONELEVEL_TITLE,
+        regex: /\b(?:Microphone|IMP34DT05)\s*\(|\.imp34dt05\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_MICROPHONELEVEL_TITLE,
         unit: "dB SPL", min: 30, max: 100, value: 55, step: 1, microphone: true
     },
     "steami-microphone-frequency": {
-        regex: /\b(?:Microphone|IMP34DT05)\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_MICROPHONEFREQUENCY_TITLE,
+        regex: /\b(?:Microphone|IMP34DT05)\s*\(|\.imp34dt05\s*\(/, title: () => Blockly.Msg.SENSORS_STEAMI_MICROPHONEFREQUENCY_TITLE,
         unit: "Hz", min: 30, max: 8000, value: 440, step: 1, microphone: true
     }
 };
@@ -403,15 +403,15 @@ for (const pad of ["P24", "P25", "P28", "P29"]) {
 const steamiAxes = ["x", "y", "z"];
 for (const {id, label, regex, unit, min, max, step, defaults, picture} of [
     {
-        id: "acceleration", label: "accelerometer", regex: /\b(?:Accelerometer|ISM330DL)\s*\(|\.heading_tilt_compensated\s*\(/,
+        id: "acceleration", label: "accelerometer", regex: /\b(?:Accelerometer|ISM330DL)\s*\(|\.(?:ism330dl|heading_tilt_compensated)\s*\(/,
         unit: "g", min: -8, max: 8, step: 0.1, defaults: [0, 0, -1], picture: "Accélerateur.png"
     },
     {
-        id: "rotation", label: "gyroscope", regex: /\b(?:Gyroscope|ISM330DL)\s*\(/,
+        id: "rotation", label: "gyroscope", regex: /\b(?:Gyroscope|ISM330DL)\s*\(|\.ism330dl\s*\(/,
         unit: "°/s", min: -500, max: 500, step: 1, defaults: [0, 0, 0], picture: "gyroscope.png"
     },
     {
-        id: "magnetic-field", label: "magneticField", regex: /\b(?:Magnetometer|Compass|LIS2MDL)\s*\(/,
+        id: "magnetic-field", label: "magneticField", regex: /\b(?:Magnetometer|Compass|LIS2MDL)\s*\(|\.lis2mdl\s*\(/,
         unit: "µT", min: -100, max: 100, step: 1, defaults: [0, 40, 0], picture: "Champ-magnetique.png"
     }
 ]) {
@@ -745,7 +745,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /\b(?:Temperature|WSEN_HIDS|WSEN_PADS|BME280|ISM330DL|LIS2MDL)\s*\(|\.dew_point\s*\(/,
+            regex: /\b(?:Temperature|WSEN_HIDS|WSEN_PADS|BME280|ISM330DL|LIS2MDL)\s*\(|\.(?:wsen_hids|wsen_pads|bme280|ism330dl|lis2mdl|dew_point)\s*\(/,
             id: "hts221-temp",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.temperature') },
@@ -766,7 +766,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /\b(?:Humidity|WSEN_HIDS|BME280)\s*\(/,
+            regex: /\b(?:Humidity|WSEN_HIDS|BME280)\s*\(|\.(?:wsen_hids|bme280)\s*\(/,
             id: "hts221-hum",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.humidity') },
@@ -787,7 +787,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: new RegExp(/vl53l1x\.read\(\)|\b(?:Distance|VL53L1X)\s*\(/.source + "|" + steamiProximityPattern.source),
+            regex: new RegExp(/vl53l1x\.read\(\)|\b(?:Distance|VL53L1X)\s*\(|\.vl53l1x\s*\(/.source + "|" + steamiProximityPattern.source),
             id: "vl53l1x",
             builtin: true,
             get title() { return i18next.t('code.simulator.modules.distance') },
@@ -808,7 +808,7 @@ Simulator.Mosaic.specific = {
             }
         },
         {
-            regex: /(?:\b(?:Pressure|WSEN_PADS|BME280)\s*\(|steami_pressure\.(?:read|altitude)\s*\()/,
+            regex: /(?:\b(?:Pressure|WSEN_PADS|BME280)\s*\(|\.(?:wsen_pads|bme280)\s*\(|steami_pressure\.(?:read|altitude)\s*\()/,
             id: "steami-pressure",
             get title() { return i18next.t('code.simulator.modules.pressure') },
             pin: 'STeaMi',
