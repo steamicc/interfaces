@@ -890,7 +890,8 @@ const $builtinmodule = function () {
     }
 
     // The key of the kit, "(n, e)": parsed by hand, nothing is evaluated (steami/keys.py).
-    const keySpace = "[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+    // MicroPython's strip() and split() know the ASCII whitespace only.
+    const keySpace = "[\\t-\\r ]";
     define(module, "key_from_text", ["text"], text => {
         const fail = () => new Sk.builtin.ValueError(
             "a key is two integers, such as '(n, e)': " + Sk.misceval.objectRepr(text).v);

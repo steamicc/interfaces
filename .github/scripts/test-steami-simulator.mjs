@@ -948,6 +948,9 @@ async function testRadioMessages(revision, result) {
       'check("key big", key_from_text("(18446744073709551617, 65537)") == (18446744073709551617, 65537))',
       'for text in ("__import__(\'os\')", "(1, 2, 3)", "(1)", "", "-1 2", "+1 2", "1.5 2", "(1; 2)", "1 2)", 5, None):',
       '    refused("key refuses " + repr(text), lambda: key_from_text(text))',
+      // MicroPython strips and splits on ASCII whitespace only.
+      'for text in ("3233\\xa017", "3233\\u300017", "\\xa0(3233, 17)", "(3233, 17)\\xa0"):',
+      '    refused("key refuses " + repr(text), lambda: key_from_text(text))',
       'screen.clear()',
       'screen.face("skull")',
       'screen.show()',
