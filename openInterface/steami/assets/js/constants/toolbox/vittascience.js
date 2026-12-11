@@ -326,6 +326,16 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
                 "icon": "icon_blockly fas fa-dice"
             },
             "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "math_encryption",
+            "name": "%{BKY_SUBCATEGORY_ENCRYPTION}",
+            "style": "math_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-lock"
+            },
+            "contents": []
         }
     ],
     "text": [
@@ -490,7 +500,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_steami_padInput',
                         'io_steami_padOutput',
                         'io_steami_padRead',
-                        'io_steami_padWrite'
+                        'io_steami_padWrite',
+                        'io_steami_exec'
                     ]
                 }
             ]
@@ -573,6 +584,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'communication_steami_radio_onNumberReceived',
                         'communication_steami_radio_onValueReceived',
                         'communication_steami_radio_showActivity',
+                        'communication_steami_keyFromText',
                         'communication_steami_radio_advertise',
                         'communication_steami_radio_interval',
                         'communication_steami_radio_stopAdvertising',
@@ -778,6 +790,16 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 "blocks": [
                     'math_random_int',
                     'math_random_float'
+                ]
+            }]
+        },
+        {
+            "subCategoryId": "math_encryption",
+            "contents": [{
+                "blocks": [
+                    'math_RSA_generate_keys',
+                    'math_RSA_cipher_message',
+                    'math_RSA_decipher_message'
                 ]
             }]
         }

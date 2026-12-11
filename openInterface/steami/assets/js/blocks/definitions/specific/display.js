@@ -649,6 +649,10 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
                     [
                         "%{BKY_DISPLAY_STEAMI_FACE_LOVE}",
                         "love"
+                    ],
+                    [
+                        "%{BKY_DISPLAY_STEAMI_FACE_SKULL}",
+                        "skull"
                     ]
                 ]
             },

@@ -79,6 +79,8 @@ const BOARD_CONFIG_PROGRAM = await fixtureProgram('carte-nom-etalonnage.py');
 const BLE_THERMOMETER_PROGRAM = await fixtureProgram('thermometre-bluetooth.py');
 const RADIO_MESSAGES_PROGRAM = await fixtureProgram('radio-messages.py');
 const KIT_CH04_CLIENT_PROGRAM = await fixtureProgram('kit-ch04-client.py');
+const KIT_CH11_ATTACKER_PROGRAM = await fixtureProgram('kit-ch11-malveillante.py');
+const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
 
 const CASES = [
   {
@@ -2324,6 +2326,74 @@ while True:
     regenMustExclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(1)'],
   },
   {
+    // The attacker of the kit's chapter 11: a calculation text that carries a second line, sent to the group 1. The text
+    // holds apostrophes and a line break, which the blocks write as a Python text (not as raw code).
+    name: 'radio-kit-ch11-attacker',
+    code: KIT_CH11_ATTACKER_PROGRAM,
+    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue', 'variables_set'],
+    regenMustInclude: ['steami_radio.set_group(1)\n', "steami_radio.send_value('CALCUL', calcul)\n",
+      String.raw`calcul = "1+1\nsteami_screen.face('skull')"` + '\n'],
+    fieldsMustInclude: ["text.TEXT=1+1\nsteami_screen.face('skull')"],
+  },
+  {
+    // RSA with 8-bit primes, a message enciphered character by character, deciphered, and a key received as a text.
+    name: 'rsa-kit-program',
+    code: KIT_RSA_PROGRAM,
+    expectTypes: ['math_RSA_generate_keys', 'math_RSA_cipher_message', 'math_RSA_decipher_message',
+      'communication_steami_keyFromText'],
+    countTypes: {math_RSA_generate_keys: 1, math_RSA_cipher_message: 2, math_RSA_decipher_message: 2,
+      communication_steami_keyFromText: 1},
+    regenMustInclude: ['from steami import key_from_text\n', 'def math_RSA_generate_keys(bits):\n',
+      'math_RSA_generate_keys(8)', 'math_RSA_cipher_message(', 'math_RSA_decipher_message(', 'key_from_text('],
+    // The modular power helper is written once for the two blocks that use it.
+    regenMustMatch: [String.raw`^(?![\s\S]*def math_mod_pow[\s\S]*def math_mod_pow)[\s\S]*def math_mod_pow`],
+  },
+  {
+    name: 'exec-of-a-text',
+    code: `exec("steami_screen.face('skull')")
+`,
+    expectTypes: ['io_steami_exec'],
+    regenMustInclude: [`exec("steami_screen.face('skull')")\n`],
+  },
+  {
+    // The text holds apostrophes, quotation marks, a backslash and a line break: it comes back as the same text.
+    name: 'exec-of-a-text-with-quotes-and-a-line-break',
+    code: String.raw`exec('print(\'a\\n\')\nprint("b")')` + '\n',
+    expectTypes: ['io_steami_exec'],
+    fieldsMustInclude: ['text.TEXT=print(\'a\\n\')\nprint("b")'],
+    regenMustInclude: [String.raw`exec('print(\'a\\n\')\nprint("b")')` + '\n'],
+  },
+  {
+    name: 'exec-of-a-variable',
+    code: `calcul = 'x'
+exec(calcul)
+`,
+    expectTypes: ['io_steami_exec'],
+    regenMustInclude: ['exec(calcul)\n'],
+  },
+  {
+    name: 'key-from-text',
+    code: `from steami import key_from_text
+cle = key_from_text('(3233, 17)')
+`,
+    expectTypes: ['communication_steami_keyFromText'],
+    regenMustInclude: ['from steami import key_from_text\n', "cle = key_from_text('(3233, 17)')\n"],
+  },
+  {
+    name: 'skull-face',
+    code: `from steami import Screen
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.clear()
+steami_screen.face('skull', compact=False)
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_face'],
+    forbiddenTypes: ['display_steami_faceCustom'],
+    fieldsMustInclude: ['display_steami_face.EXPRESSION=skull'],
+    regenMustInclude: ["steami_screen.face('skull', compact=False)\n"],
+  },
+  {
     // steamicc/interfaces#157: the addresses answering on each I2C bus.
     name: 'i2c-scan-of-both-buses',
     code: `import machine
@@ -3756,6 +3826,72 @@ try {
       xml: seq(clear, stmt('communication_steami_radio_sendString', `<value name="STR">${textXml('a')}</value>`), show),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_radio.send('a')"],
     },
+    // « exécuter le code python » (io_steami_exec): the text is written as a Python text, whatever it holds.
+    {
+      name: 'exec runs a text written as a Python text',
+      xml: stmt('io_steami_exec', `<value name="CODE">${textXml('print(1)')}</value>`)(null),
+      include: ["exec('print(1)')\n"],
+    },
+    {
+      name: 'exec of a text with an apostrophe is written between quotation marks',
+      xml: stmt('io_steami_exec', `<value name="CODE">${textXml("steami_screen.face('skull')")}</value>`)(null),
+      include: [`exec("steami_screen.face('skull')")\n`],
+    },
+    {
+      name: 'exec of a text with a line break and both quotes escapes them',
+      xml: stmt('io_steami_exec', `<value name="CODE">${textXml(`1+1\nprint('a')\nprint("b")`)}</value>`)(null),
+      include: [String.raw`exec('1+1\nprint(\'a\')\nprint("b")')` + '\n'],
+    },
+    {
+      name: 'exec of a variable gives the variable',
+      xml: stmt('io_steami_exec', `<value name="CODE">${cond('calcul')}</value>`)(null),
+      include: ['exec(calcul)\n'],
+    },
+    {
+      name: 'exec leaves no flag for the next text of the program',
+      xml: seq(stmt('io_steami_exec', `<value name="CODE">${cond('calcul')}</value>`),
+        stmt('communication_serialWrite', `<value name="TEXT">${textXml("l'ecran")}</value>`)),
+      include: ['exec(calcul)\n', `print("l'ecran")\n`],
+    },
+    {
+      name: 'a clear before exec is shown first, as exec can wait',
+      xml: seq(clear, stmt('io_steami_exec', `<value name="CODE">${cond('calcul')}</value>`)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nexec(calcul)\n'],
+    },
+    {
+      name: 'convert text to key calls key_from_text of the library',
+      xml: stmt('variables_set', '<field name="VAR">cle</field><value name="VALUE">' +
+        `<block type="communication_steami_keyFromText"><value name="TEXT">${textXml('(3233, 17)')}</value></block></value>`)(null),
+      include: ['from steami import key_from_text\n', "cle = key_from_text('(3233, 17)')\n"],
+    },
+    {
+      name: 'convert text to key with an empty input gives the example key, which the library accepts',
+      xml: stmt('variables_set', '<field name="VAR">cle</field><value name="VALUE">' +
+        '<block type="communication_steami_keyFromText"></block></value>')(null),
+      include: ["cle = key_from_text('(3233, 17)')\n"],
+    },
+    {
+      name: 'exec with an empty input runs nothing',
+      xml: stmt('io_steami_exec')(null),
+      include: ["exec('')\n"],
+    },
+    {
+      name: 'convert text to key of a variable',
+      xml: stmt('variables_set', '<field name="VAR">cle</field><value name="VALUE">' +
+        `<block type="communication_steami_keyFromText"><value name="TEXT">${cond('recu')}</value></block></value>`)(null),
+      include: ['cle = key_from_text(recu)\n'],
+    },
+    {
+      name: 'the skull face',
+      xml: stmt('display_steami_face', '<field name="EXPRESSION">skull</field><field name="SIZE">False</field>')(null),
+      include: ["steami_screen.face('skull', compact=False)\n"],
+    },
+    {
+      name: 'RSA keys of 8 bits from the toolbox default',
+      xml: stmt('variables_set', '<field name="VAR">cles</field><value name="VALUE">' +
+        `<block type="math_RSA_generate_keys"><value name="PRIME_LENGTH">${numXml(8)}</value></block></value>`)(null),
+      include: ['cles = math_RSA_generate_keys(8)\n', 'def math_RSA_generate_keys(bits):\n', 'import random\n', 'import math\n'],
+    },
     {
       name: 'samples read into an empty input use a buffer of 1600 samples',
       xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
@@ -3932,6 +4068,154 @@ try {
     if (!ok) {
       failed += 1;
       console.log(run ? `${run.stdout}${run.stderr}` : code);
+    }
+  }
+
+  // The blocks that run a text (Review Focus 3): the program generated for « exécuter le code python » runs exactly the
+  // text of the block, quotes, backslashes and line breaks included. exec is replaced by a recorder, then the injection of
+  // the kit's chapter 11 runs for real against a screen that records its faces.
+  const generateProgram = async xml => tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    ws.clear();
+    try {
+      Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+        '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(xml)} + '</statement></block></xml>'), ws);
+      return Blockly.Python.workspaceToCode(ws);
+    } catch (e) {
+      return 'ERR: ' + e.message;
+    }
+  })()`);
+  const EXEC_TEXTS = [
+    "1+1\nsteami_screen.face('skull')",
+    `print('a')\nprint("b")\nprint('c\\n')`,
+    'x = "it\'s"\ty = \'\'\'q\'\'\'',
+    'back\\slash \\\\ \\x41 and a line break\r\nthen a tab\t.',
+    "l'écran \u2603 \u0001 end",
+    '',
+  ];
+  for (const text of EXEC_TEXTS) {
+    const code = await generateProgram(stmt('io_steami_exec',
+      // A carriage return and a control character only reach the field as character references.
+      `<value name="CODE">${textXml(text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/[\r\u0001]/g, c => `&#${c.charCodeAt(0)};`))}</value>`)(null));
+    // The recorder is installed before the program, which then holds exec(<the text>): what it recorded is the text.
+    const preamble = 'import builtins, json, sys\nbuiltins.exec = lambda code: sys.stdout.buffer.write(json.dumps(code, ensure_ascii=False).encode())\n';
+    const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', preamble + code], {encoding: 'utf8', timeout: 20000});
+    const ok = run !== null && run.status === 0 && run.stdout === JSON.stringify(text);
+    console.log(`${ok ? 'PASS' : 'FAIL'} exec runs the text of the block exactly: ${JSON.stringify(text).slice(0, 40)}`);
+    if (!ok) {
+      failed += 1;
+      console.log(run ? `${run.stdout}${run.stderr}` : code);
+      console.log(code);
+    }
+  }
+  {
+    // The injection of the kit's chapter 11, run for real: the second line of the calculation draws the skull.
+    const code = await generateProgram(stmt('io_steami_exec',
+      `<value name="CODE">${textXml("1+1\nsteami_screen.face('skull')")}</value>`)(null));
+    const preamble = [
+      'class Screen:',
+      '    def face(self, name, compact=False):',
+      '        print("face", name)',
+      'steami_screen = Screen()',
+      '',
+    ].join('\n');
+    const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', preamble + code], {encoding: 'utf8', timeout: 20000});
+    const ok = run !== null && run.status === 0 && run.stdout === 'face skull\n';
+    console.log(`${ok ? 'PASS' : 'FAIL'} exec of the injection text of the kit draws the skull`);
+    if (!ok) {
+      failed += 1;
+      console.log(run ? `${run.stdout}${run.stderr}` : code);
+    }
+  }
+
+  // The fixtures of the kit run under CPython with a fake steami module: the attacker sends the injection text with
+  // its line break, and the RSA program deciphers what it enciphered, with the key it read back from a text.
+  const runWithFakeSteami = (program, extra = '') => spawnSync('python3', ['-I', '-c', [
+    'import sys, types',
+    'steami = types.ModuleType("steami")',
+    'class Radio:',
+    '    def set_group(self, group):',
+    '        print("group", group)',
+    '    def send_value(self, name, value):',
+    '        print("send_value", repr(name), repr(value))',
+    'steami.Radio = Radio',
+    'def key_from_text(text):',
+    '    n, e = text.strip("()").split(",")',
+    '    return (int(n), int(e))',
+    'steami.key_from_text = key_from_text',
+    'sys.modules["steami"] = steami',
+    extra,
+    program,
+  ].join('\n')], {encoding: 'utf8', timeout: 30000});
+  {
+    const run = runWithFakeSteami(KIT_CH11_ATTACKER_PROGRAM);
+    const ok = run.status === 0 && run.stdout === 'group 1\n' + "send_value 'CALCUL' \"1+1\\nsteami_screen.face('skull')\"\n";
+    console.log(`${ok ? 'PASS' : 'FAIL'} kit fixture: the attacker of the chapter 11 sends the calculation with its second line`);
+    if (!ok) {
+      failed += 1;
+      console.log(run.stdout + run.stderr);
+    }
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const run = runWithFakeSteami(KIT_RSA_PROGRAM);
+    const ok = run.status === 0 && run.stdout === 'Bonjour\nSalut\n';
+    console.log(`${ok ? 'PASS' : 'FAIL'} kit fixture: the RSA program with keys of 8 bits deciphers what it enciphered (run ${attempt + 1})`);
+    if (!ok) {
+      failed += 1;
+      console.log(run.stdout + run.stderr);
+    }
+  }
+
+  // Toolboxes: the RSA blocks, « exécuter le code python » and « convertir le texte en clé » are in both, with the same
+  // STeaMi blocks in each (the library extractor refuses toolboxes that differ), and the toolbox default for the length
+  // of the primes is 8 bits.
+  const toolboxes = await tab.evaluate(`(() => {
+    const types = (toolbox) => [...new Set(JSON.stringify(toolbox).match(/(?<=["'])[a-z0-9_]+(?=["'])/gi))];
+    const steami = (toolbox) => types(toolbox).filter(t => /^(display|io|sensors|communication)_steami_/.test(t)).sort();
+    const rsa = ['math_RSA_generate_keys', 'math_RSA_cipher_message', 'math_RSA_decipher_message'];
+    const mine = ['io_steami_exec', 'communication_steami_keyFromText', ...rsa];
+    return {
+      missing: [TOOLBOX_VITTASCIENCE_CONTENT, TOOLBOX_SCRATCH_CONTENT].map(t => mine.filter(b => !types(t).includes(b))),
+      differ: JSON.stringify(steami(TOOLBOX_VITTASCIENCE_CONTENT)) !== JSON.stringify(steami(TOOLBOX_SCRATCH_CONTENT)),
+      noBlock: mine.filter(b => !Blockly.Blocks[b]),
+      rsaCategory: JSON.stringify(TOOLBOX_VITTASCIENCE_SUBCATEGORIES).includes('"toolboxitemid":"math_encryption"'),
+      rsaContents: JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.math).includes('"subCategoryId":"math_encryption"'),
+      primes: ToolboxManager.DB_.get()['math_RSA_generate_keys'] || '',
+      exec: ToolboxManager.DB_.get()['io_steami_exec'] || '',
+    };
+  })()`);
+  const toolboxesOk = toolboxes.missing.every(m => m.length === 0) && !toolboxes.differ && toolboxes.noBlock.length === 0
+    && toolboxes.rsaCategory && toolboxes.rsaContents
+    && /name=.PRIME_LENGTH.[\s\S]*<field name=.NUM.>8</.test(toolboxes.primes) && /CODE/.test(toolboxes.exec);
+  console.log(`${toolboxesOk ? 'PASS' : 'FAIL'} toolbox: RSA, exec and key from text in both toolboxes, primes of 8 bits by default`);
+  if (!toolboxesOk) {
+    failed += 1;
+    console.log(JSON.stringify(toolboxes, null, 1));
+  }
+
+  // Messages: each new block has its title and tooltip in English and in French, and the French has no long dash.
+  {
+    const keys = ['IO_STEAMI_EXEC', 'COMMUNICATION_STEAMI_KEYFROMTEXT'].flatMap(k => [k + '_TITLE', k + '_TOOLTIP'])
+      .concat(['DISPLAY_STEAMI_FACE_SKULL']);
+    const expected = {
+      en: {IO_STEAMI_EXEC_TITLE: 'execute python code %1', COMMUNICATION_STEAMI_KEYFROMTEXT_TITLE: 'convert text %1 to key',
+        DISPLAY_STEAMI_FACE_SKULL: 'skull'},
+      fr: {IO_STEAMI_EXEC_TITLE: 'exécuter le code python %1', COMMUNICATION_STEAMI_KEYFROMTEXT_TITLE: 'convertir le texte %1 en clé',
+        DISPLAY_STEAMI_FACE_SKULL: 'tête de mort'},
+    };
+    for (const lang of ['en', 'fr']) {
+      const messages = await readFile(new URL(`../../openInterface/steami/assets/js/blocks/msg/blocks/js/${lang}.js`, import.meta.url), 'utf8');
+      const value = key => messages.match(new RegExp(`Blockly\\.Msg\\["${key}"\\] = "(.*)";`))?.[1];
+      const missing = keys.filter(k => !value(k));
+      const wrong = Object.entries(expected[lang]).filter(([k, v]) => value(k) !== v);
+      const longDash = lang === 'fr' && keys.some(k => value(k)?.includes('—'));
+      const ok = missing.length === 0 && wrong.length === 0 && !longDash;
+      console.log(`${ok ? 'PASS' : 'FAIL'} messages (${lang}): title and tooltip of the exec and key from text blocks, the skull`);
+      if (!ok) {
+        failed += 1;
+        console.log({missing, wrong, longDash});
+      }
     }
   }
 

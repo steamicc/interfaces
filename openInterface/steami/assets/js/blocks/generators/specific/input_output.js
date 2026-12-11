@@ -214,3 +214,12 @@ Blockly.Python.io_steami_i2cScan = function (block) {
     steamiImport("Steami");
     return ["Steami.i2c().scan()", Blockly.Python.ORDER_FUNCTION_CALL];
 };
+
+// Runs a text as Python code. A text typed in the block goes through the usual text writer, which escapes its quotes,
+// backslashes and line breaks (the kit's injection text has an apostrophe and a line break) and uses quotation marks
+// when the text holds apostrophes. The micro:bit block raises a global flag instead, which writes the text between
+// quotation marks without any escape and stays raised when the code is not a typed text.
+Blockly.Python.io_steami_exec = function (block) {
+    const code = Blockly.Python.valueToCode(block, "CODE", Blockly.Python.ORDER_NONE) || "''";
+    return `exec(${code})` + NEWLINE;
+};

@@ -897,5 +897,21 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
             }
         ],
         "output": "Array"
+    },
+    // Runs a text as Python code (the kit's chapter 11 shows why a received text must not go there).
+    {
+        "type": "io_steami_exec",
+        "message0": "%{BKY_IO_STEAMI_EXEC_TITLE}",
+        "tooltip": "%{BKY_IO_STEAMI_EXEC_TOOLTIP}",
+        "style": "io_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "CODE",
+                "check": "String"
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
