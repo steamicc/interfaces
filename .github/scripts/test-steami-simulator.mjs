@@ -886,6 +886,10 @@ async function testLibraryApi(revision, result) {
   }
 }
 
+// The helper of the three "if received" blocks, as the blocks write it (the fixture of the Python to blocks tests).
+const RADIO_TAKE_HELPER = (await readFile(new URL('fixtures/py2vitta-equal/radio-messages.py', import.meta.url), 'utf8'))
+  .match(/^def steami_radio_take[\s\S]*?^steami_radio_asked = \[\]\n/m)[0].trimEnd().split('\n');
+
 async function testRadioMessages(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -951,6 +955,12 @@ async function testRadioMessages(revision, result) {
       // MicroPython strips and splits on ASCII whitespace only.
       'for text in ("3233\\xa017", "3233\\u300017", "\\xa0(3233, 17)", "(3233, 17)\\xa0"):',
       '    refused("key refuses " + repr(text), lambda: key_from_text(text))',
+      // The helper of the "if received" blocks runs on the simulator's radio, which hears nobody.
+      'steami_radio = radio',
+      ...RADIO_TAKE_HELPER,
+      'steami_radio_asked.append(0)',
+      'steami_radio_asked.append(2)',
+      'check("take hears nobody", steami_radio_take(0) is None and steami_radio_take(2) == (None, None))',
       'screen.clear()',
       'screen.face("skull")',
       'screen.show()',

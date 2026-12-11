@@ -1,5 +1,6 @@
 // Run via: .github/scripts/with-steami-browser.sh . node .github/scripts/test-steami-code2blocks.mjs
 // Optional argument: path to a micropython-steami-lib checkout for the raw-example diagnostic.
+import {spawnSync} from 'node:child_process';
 import {readdir, readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -76,6 +77,8 @@ async function openTab() {
 const fixtureProgram = (name) => readFile(new URL(`fixtures/py2vitta-equal/${name}`, import.meta.url), 'utf8');
 const BOARD_CONFIG_PROGRAM = await fixtureProgram('carte-nom-etalonnage.py');
 const BLE_THERMOMETER_PROGRAM = await fixtureProgram('thermometre-bluetooth.py');
+const RADIO_MESSAGES_PROGRAM = await fixtureProgram('radio-messages.py');
+const KIT_CH04_CLIENT_PROGRAM = await fixtureProgram('kit-ch04-client.py');
 
 const CASES = [
   {
@@ -2290,6 +2293,37 @@ while True:
       'steami_ble_publish = steami_ble_thermometer()\n'],
   },
   {
+    // The 8 radio message blocks, shaped like the micro:bit ones: the helper of the three "if received" blocks and the
+    // registrations of their kinds come back with the blocks.
+    name: 'radio-message-blocks',
+    code: RADIO_MESSAGES_PROGRAM,
+    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendString',
+      'communication_steami_radio_sendNumber', 'communication_steami_radio_sendValue',
+      'communication_steami_radio_onStringReceived', 'communication_steami_radio_onNumberReceived',
+      'communication_steami_radio_onValueReceived', 'communication_steami_radio_showActivity'],
+    countTypes: {communication_steami_radio_config: 1, communication_steami_radio_sendString: 2,
+      communication_steami_radio_sendNumber: 1, communication_steami_radio_sendValue: 1,
+      communication_steami_radio_onStringReceived: 1, communication_steami_radio_onNumberReceived: 1,
+      communication_steami_radio_onValueReceived: 1, communication_steami_radio_showActivity: 1},
+    regenMustInclude: ['def steami_radio_take(want):\n', 'steami_radio_asked.append(0)\n', 'steami_radio_asked.append(1)\n',
+      'steami_radio_asked.append(2)\n', 'steami_radio.set_group(3)\n', "steami_radio.send('salut')\n",
+      'steami_radio.send(str(n))\n', "steami_radio.send_value('', n)\n", "steami_radio.send_value('compteur', n)\n",
+      'steami_radio.show_activity(steami_screen)\n', '    stringData = steami_radio_take(0)\n    if stringData != None:\n',
+      '    numberData = steami_radio_take(1)\n    if numberData != None:\n',
+      '    name, value = steami_radio_take(2)\n    if name != None:\n'],
+  },
+  {
+    // The client of the kit's chapter 4: group 1, button A asks for the balance, the answer is shown.
+    name: 'radio-kit-ch04-client',
+    code: KIT_CH04_CLIENT_PROGRAM,
+    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue',
+      'communication_steami_radio_onValueReceived', 'io_steami_buttonWasPressed'],
+    countTypes: {communication_steami_radio_onValueReceived: 1, communication_steami_radio_sendValue: 1},
+    regenMustInclude: ['steami_radio.set_group(1)\n', "steami_radio.send_value('demande_solde', 1025)\n",
+      'steami_radio_asked.append(2)\n', "if name == 'reponse_solde':\n", 'steami_screen.title(str(value))\n'],
+    regenMustExclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(1)'],
+  },
+  {
     // steamicc/interfaces#157: the addresses answering on each I2C bus.
     name: 'i2c-scan-of-both-buses',
     code: `import machine
@@ -3305,6 +3339,16 @@ try {
   const loop = (type, body) => stmt(type, type === 'controls_repeat'
     ? `<value name="TIMES"><block type="math_number"><field name="NUM">3</field></block></value><statement name="DO">${body}</statement>`
     : `<field name="MODE">WHILE</field><value name="BOOL">${cond('c')}</value><statement name="DO">${body}</statement>`);
+  const numXml = n => `<block type="math_number"><field name="NUM">${n}</field></block>`;
+  const print = name => stmt('communication_serialWrite', `<value name="TEXT">${cond(name)}</value>`);
+  // « [Radio] si une chaîne / un nombre / une valeur est reçu(e) » around the blocks of `body` (a chain of XML).
+  const radioReceive = (kind, variable, body, attrs = '') => {
+    const fields = kind === 'onValue'
+      ? '<field name="VAR_NAME">name</field><field name="VAR_VALUE">value</field>'
+      : `<field name="VAR">${variable}</field>`;
+    const chain = typeof body === 'function' ? body(null) : body;
+    return stmt(`communication_steami_radio_${kind}Received`, `${fields}<statement name="DO">${chain}</statement>`, attrs);
+  };
   // The clear() of the blocks followed by a show(), at any indentation.
   const CLEAR_THEN_SHOW = /steami_screen\.clear\([^)]*\)\n\s*steami_screen\.show\(\)/;
 
@@ -3625,6 +3669,93 @@ try {
         '<block type="sensors_steami_microphoneFrequency"></block></value>')(null),
       include: ['f = steami_microphone.frequency()\n'],
     },
+    // Radio messages (steami.Radio), shaped like the micro:bit radio blocks.
+    {
+      name: 'radio config sets the group',
+      xml: stmt('communication_steami_radio_config', '<value name="GROUP">' + numXml(7) + '</value>')(null),
+      include: ['from steami import Radio', 'steami_radio = Radio()', 'steami_radio.set_group(7)\n'],
+    },
+    {
+      name: 'radio send string writes a text as it is and wraps anything else in str()',
+      xml: seq(stmt('communication_steami_radio_sendString', `<value name="STR">${textXml('salut')}</value>`),
+        stmt('communication_steami_radio_sendString', `<value name="STR">${cond('x')}</value>`)),
+      include: ["steami_radio.send('salut')\n", 'steami_radio.send(str(x))\n'],
+    },
+    {
+      name: 'radio send number sends a value without a name',
+      xml: stmt('communication_steami_radio_sendNumber', '<value name="N">' + numXml(1025) + '</value>')(null),
+      include: ["steami_radio.send_value('', 1025)\n"],
+    },
+    {
+      name: 'radio send value sends a name and its value',
+      xml: stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('demande_solde')}</value>` +
+        '<value name="VALUE">' + numXml(1025) + '</value>')(null),
+      include: ["steami_radio.send_value('demande_solde', 1025)\n"],
+    },
+    {
+      name: 'radio show activity gives the screen of the blocks to the radio',
+      xml: stmt('communication_steami_radio_showActivity')(null),
+      include: ['from steami import Screen', 'steami_screen.begin()', 'steami_radio.show_activity(steami_screen)\n'],
+    },
+    {
+      name: 'radio on string received polls the shared helper for the kind 0 and registers it',
+      xml: radioReceive('onString', 'stringData', seq(print('stringData')))(null),
+      include: ['def steami_radio_take(want):\n', 'steami_radio_asked.append(0)\n',
+        'stringData = steami_radio_take(0)\nif stringData != None:\n    print(str(stringData))'],
+      exclude: ['steami_radio_asked.append(1)', 'steami_radio_asked.append(2)'],
+    },
+    {
+      name: 'radio on number received polls the shared helper for the kind 1 and registers it',
+      xml: radioReceive('onNumber', 'numberData', seq(print('numberData')))(null),
+      include: ['steami_radio_asked.append(1)\n', 'numberData = steami_radio_take(1)\nif numberData != None:\n'],
+      exclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(2)'],
+    },
+    {
+      name: 'radio on value received unpacks the name and the value',
+      xml: radioReceive('onValue', null, seq(print('name'), print('value')))(null),
+      include: ['steami_radio_asked.append(2)\n',
+        'name, value = steami_radio_take(2)\nif name != None:\n    print(str(name))\n    print(str(value))'],
+      exclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(1)'],
+    },
+    {
+      name: 'radio receive blocks write the helper once and register each kind once',
+      xml: seq(radioReceive('onString', 'stringData', print('stringData')),
+        radioReceive('onString', 'stringData', print('stringData')),
+        radioReceive('onValue', null, print('value'))),
+      include: ['steami_radio_asked.append(0)\n', 'steami_radio_asked.append(2)\n'],
+      exclude: ['steami_radio_asked.append(1)', /def steami_radio_take[\s\S]*def steami_radio_take/,
+        /steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)/],
+    },
+    {
+      name: 'a disabled radio receive block does not register its kind',
+      xml: seq(radioReceive('onString', 'stringData', print('stringData')),
+        radioReceive('onNumber', 'numberData', print('numberData'), ' disabled="true"')),
+      include: ['steami_radio_asked.append(0)\n'],
+      exclude: ['steami_radio_asked.append(1)', 'numberData'],
+    },
+    // The show analysis (display.js): the radio receive blocks run their branch like a button state.
+    {
+      name: 'clear shows when the only show is under a radio receive block',
+      xml: seq(clear, radioReceive('onString', 'stringData', seq(title('A'), show))),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nstringData = steami_radio_take(0)'],
+    },
+    {
+      name: 'clear leaves the show to a show after a radio receive block',
+      xml: seq(clear, radioReceive('onValue', null, title('A')(null)), show),
+      include: ['steami_screen.clear()\nname, value = steami_radio_take(2)'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a radio receive block inside an if before the show',
+      xml: seq(clear, ifBlock([radioReceive('onNumber', 'numberData', title('A')(null))(null)]), show),
+      include: ['steami_screen.clear()\nif c0:\n    numberData = steami_radio_take(1)'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear shows before a radio send, which waits for the air to be quiet',
+      xml: seq(clear, stmt('communication_steami_radio_sendString', `<value name="STR">${textXml('a')}</value>`), show),
+      include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_radio.send('a')"],
+    },
     {
       name: 'samples read into an empty input use a buffer of 1600 samples',
       xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
@@ -3649,6 +3780,97 @@ try {
     console.log(`${ok ? 'PASS' : 'FAIL'} generated: ${gc.name}`);
     if (!ok) {
       failed += 1;
+      console.log(code);
+    }
+  }
+
+  // Radio messages shared between the "if received" blocks (Review Focus 1): the generated program runs under CPython
+  // with a fake steami.Radio whose receive() gives the queue, one message per call, then None.
+  const turns = (count, body) => stmt('controls_repeat',
+    `<value name="TIMES">${numXml(count)}</value><statement name="DO">${body}</statement>`);
+  const onString = radioReceive('onString', 'stringData', print('stringData'));
+  const onNumber = radioReceive('onNumber', 'numberData', print('numberData'));
+  const onValue = radioReceive('onValue', null, seq(print('name'), print('value')));
+  const queue = (...messages) => messages;
+  const string = text => [0, null, text, 'AAAA'];
+  const number = n => [Number.isInteger(n) ? 1 : 2, '', n, 'AAAA'];
+  const named = (name, value) => [typeof value === 'string' ? 3 : (Number.isInteger(value) ? 1 : 2), name, value, 'AAAA'];
+  const RADIO_DISTRIBUTION = [
+    {
+      name: 'each receive block gets its own kind, whatever the polling order',
+      blocks: [onString, onNumber, onValue], count: 3,
+      queue: queue(named('n', 5), string('hi'), number(7)),
+      printed: ['n', '5', 'hi', '7'],
+    },
+    {
+      name: 'the same queue in the reverse polling order',
+      blocks: [onValue, onNumber, onString], count: 3,
+      queue: queue(named('n', 5), string('hi'), number(7)),
+      printed: ['n', '5', 'hi', '7'],
+    },
+    {
+      name: 'three strings with the string block only arrive in three turns',
+      blocks: [onString], count: 3, queue: queue(string('a'), string('b'), string('c')),
+      printed: ['a', 'b', 'c'],
+    },
+    {
+      name: 'a number with no number block in the program is dropped and does not block the strings',
+      blocks: [onString], count: 4, queue: queue(number(7), string('s1'), string('s2'), string('s3')),
+      printed: ['s1', 's2', 's3'],
+    },
+    {
+      name: 'a named value with no value block is dropped too',
+      blocks: [onString, onNumber], count: 4, queue: queue(named('n', 5), string('s1'), number(2.5), string('s2')),
+      printed: ['s1', '2.5', 's2'],
+    },
+    {
+      name: 'the value is a number for the kinds 1 and 2 and a text for the kind 3',
+      blocks: [onValue], count: 3, queue: queue(named('t', 'hello'), named('x', 2.5), named('k', 3)),
+      printed: ['t', 'hello', 'x', '2.5', 'k', '3'],
+    },
+    {
+      name: 'a text value without a name has no block and is dropped',
+      blocks: [onString, onValue], count: 3, queue: queue(named('', 'z'), string('a'), named('v', 1)),
+      printed: ['a', 'v', '1'],
+    },
+    {
+      name: 'an empty string is a string',
+      blocks: [onString], count: 2, queue: queue(string(''), string('x')),
+      printed: ['', 'x'],
+    },
+  ];
+  for (const rd of RADIO_DISTRIBUTION) {
+    const xml = turns(rd.count, seq(...rd.blocks))(null);
+    const code = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(xml)} + '</statement></block></xml>'), ws);
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const preamble = [
+      'import json, sys, types',
+      `QUEUE = json.loads(${JSON.stringify(JSON.stringify(rd.queue))})`,
+      'class Radio:',
+      '    def receive(self):',
+      '        return tuple(QUEUE.pop(0)) if QUEUE else None',
+      "steami = types.ModuleType('steami')",
+      'steami.Radio = Radio',
+      "sys.modules['steami'] = steami",
+      '',
+    ].join('\n');
+    const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', preamble + code], {encoding: 'utf8', timeout: 20000});
+    const printed = run && run.status === 0 ? run.stdout.split('\n').slice(0, -1) : null;
+    const ok = printed !== null && JSON.stringify(printed) === JSON.stringify(rd.printed);
+    console.log(`${ok ? 'PASS' : 'FAIL'} radio distribution: ${rd.name}`);
+    if (!ok) {
+      failed += 1;
+      console.log(run ? `${run.stdout}${run.stderr}` : code);
+      console.log('expected', rd.printed, 'got', printed);
       console.log(code);
     }
   }

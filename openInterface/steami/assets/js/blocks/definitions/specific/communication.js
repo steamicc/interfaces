@@ -324,6 +324,152 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "style": "communication_blocks",
         "output": "String"
     },
+    // Radio messages between boards (steami.Radio send, send_value, receive), shaped like the micro:bit radio blocks.
+    {
+        "type": "communication_steami_radio_config",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_CONFIG_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_CONFIG_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "GROUP",
+                "check": "Number"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_sendString",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_SENDSTRING_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_SENDSTRING_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "STR",
+                "check": "String"
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_sendNumber",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_SENDNUMBER_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_SENDNUMBER_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "N",
+                "check": ["Number", "Boolean"]
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_sendValue",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_SENDVALUE_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_SENDVALUE_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "NAME",
+                "check": "String"
+            },
+            {
+                "type": "input_value",
+                "name": "VALUE"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_onStringReceived",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_ONSTRINGRECEIVED_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_ONSTRINGRECEIVED_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "field_variable",
+                "name": "VAR",
+                "variable": "stringData"
+            }
+        ],
+        "message1": "%1",
+        "args1": [
+            {
+                "type": "input_statement",
+                "name": "DO"
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_onNumberReceived",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_ONNUMBERRECEIVED_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_ONNUMBERRECEIVED_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "field_variable",
+                "name": "VAR",
+                "variable": "numberData"
+            }
+        ],
+        "message1": "%1",
+        "args1": [
+            {
+                "type": "input_statement",
+                "name": "DO"
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_onValueReceived",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_ONVALUERECEIVED_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_ONVALUERECEIVED_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "field_variable",
+                "name": "VAR_NAME",
+                "variable": "name"
+            },
+            {
+                "type": "field_variable",
+                "name": "VAR_VALUE",
+                "variable": "value"
+            }
+        ],
+        "message1": "%1",
+        "args1": [
+            {
+                "type": "input_statement",
+                "name": "DO"
+            }
+        ],
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
+        "type": "communication_steami_radio_showActivity",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_RADIO_SHOWACTIVITY_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_RADIO_SHOWACTIVITY_TOOLTIP}",
+        "style": "communication_blocks",
+        "previousStatement": null,
+        "nextStatement": null
+    },
     // Standard Bluetooth thermometer (Environmental Sensing, Temperature), read by a phone.
     {
         "type": "communication_steami_thermometer",
