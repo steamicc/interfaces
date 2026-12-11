@@ -79,6 +79,10 @@ const BOARD_CONFIG_PROGRAM = await fixtureProgram('carte-nom-etalonnage.py');
 const BLE_THERMOMETER_PROGRAM = await fixtureProgram('thermometre-bluetooth.py');
 const RADIO_MESSAGES_PROGRAM = await fixtureProgram('radio-messages.py');
 const KIT_CH04_CLIENT_PROGRAM = await fixtureProgram('kit-ch04-client.py');
+const KIT_CH04_CLIENT_FULL_PROGRAM = await fixtureProgram('kit-ch04-client-complet.py');
+const KIT_CH04_SERVER_PROGRAM = await fixtureProgram('kit-ch04-serveur.py');
+const KIT_CH10_CLIENT_PROGRAM = await fixtureProgram('kit-ch10-client.py');
+const KIT_CH10_SERVER_PROGRAM = await fixtureProgram('kit-ch10-serveur.py');
 const KIT_CH11_ATTACKER_PROGRAM = await fixtureProgram('kit-ch11-malveillante.py');
 const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
 
@@ -2347,6 +2351,214 @@ while True:
       'math_RSA_generate_keys(8)', 'math_RSA_cipher_message(', 'math_RSA_decipher_message(', 'key_from_text('],
     // The modular power helper is written once for the two blocks that use it.
     regenMustMatch: [String.raw`^(?![\s\S]*def math_mod_pow[\s\S]*def math_mod_pow)[\s\S]*def math_mod_pow`],
+  },
+  {
+    // steamicc/interfaces#224: the radio activity block generates the screen init, which the learned translation
+    // used to ignore: the screen blocks next to it stayed code.
+    name: 'radio-activity-keeps-screen-blocks',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+
+steami_radio.set_group(1)
+steami_screen.clear()
+steami_screen.title('Client')
+steami_screen.show()
+steami_radio.show_activity(steami_screen)
+`,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+    regenMustInclude: ["steami_screen.title('Client')\n", 'steami_radio.show_activity(steami_screen)\n'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch04-client-full',
+    code: KIT_CH04_CLIENT_FULL_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch04-server',
+    code: KIT_CH04_SERVER_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch10-client',
+    code: KIT_CH10_CLIENT_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+    // One screen and one radio, each created and begun once, as the program wrote them.
+    regenMustInclude: ['steami_radio.show_activity(steami_screen)\n'],
+    regenMustMatch: [String.raw`^(?![\s\S]*steami_screen = Screen\(\)[\s\S]*steami_screen = Screen\(\))[\s\S]*steami_screen = Screen\(\)`,
+      String.raw`^(?![\s\S]*steami_radio = Radio\(\)[\s\S]*steami_radio = Radio\(\))[\s\S]*steami_radio = Radio\(\)`,
+      String.raw`^(?![\s\S]*steami_screen\.begin\(\)[\s\S]*steami_screen\.begin\(\))[\s\S]*steami_screen\.begin\(\)`],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch10-server',
+    code: KIT_CH10_SERVER_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+  },
+  {
+    // steamicc/interfaces#224: the screen blocks that take values, a text, a shape or a face next to the activity block.
+    name: 'radio-activity-next-to-every-screen-block',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_screen.clear()
+steami_screen.value(5, unit='')
+steami_screen.text('a', at='CENTER')
+steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(40))
+steami_screen.face('happy', compact=False)
+steami_screen.show()
+steami_radio.show_activity(steami_screen)
+`,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_value',
+      'display_steami_textAt', 'display_steami_circle', 'display_steami_face', 'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+    regenMustInclude: ["steami_screen.value(5, unit='')\n", "steami_screen.face('happy', compact=False)\n"],
+  },
+  {
+    // The radio is used by code that stays raw: its init does not come back as `steami_radio = steami_radio`, nor twice.
+    name: 'radio-activity-with-raw-radio-code',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.mystery(1)
+steami_screen.title('x')
+steami_radio.show_activity(steami_screen)
+`,
+    allowGeneric: true,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_title'],
+    regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.mystery(1)\n'],
+    regenMustExclude: ['steami_radio = steami_radio'],
+    regenMustMatch: [String.raw`^(?![\s\S]*steami_radio = Radio\(\)[\s\S]*steami_radio = Radio\(\))[\s\S]*steami_radio = Radio\(\)`],
+  },
+  {
+    // Two Radio() constructors: the radio is no valid instance, the name steami_radio still gives the block; the other one stays code.
+    name: 'radio-activity-two-radio-constructors',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_radio2 = Radio()
+steami_screen.title('x')
+steami_radio.show_activity(steami_screen)
+`,
+    allowGeneric: true,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_title'],
+    genericMustInclude: ['untranslatable_block:steami_radio2 = Radio()'],
+    regenMustInclude: ['steami_radio2 = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
+  },
+  {
+    // steami_radio without any init (a NameError in the program): the block writes its own init.
+    name: 'radio-activity-no-radio-init',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.title('x')
+steami_radio.show_activity(steami_screen)
+`,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_title'],
+    regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
+  },
+  {
+    // Another name for the radio: no block writes it, the call is not the activity block.
+    name: 'radio-activity-other-radio-name',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+radio = Radio()
+radio.set_group(1)
+steami_screen.title('x')
+radio.show_activity(steami_screen)
+`,
+    allowGeneric: true,
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    regenMustInclude: ['radio.show_activity(steami_screen)\n'],
+  },
+  {
+    // An argument that is not the screen: the call stays code.
+    name: 'radio-activity-not-a-screen-argument',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_screen.title('x')
+steami_radio.show_activity(5)
+`,
+    allowGeneric: true,
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    genericMustInclude: ['call_expression:steami_radio'],
+    regenMustInclude: ['steami_radio.show_activity(5)\n'],
+  },
+  {
+    // The block has no "on" input: a second argument keeps the call as code.
+    name: 'radio-activity-two-arguments',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_screen.title('x')
+steami_radio.show_activity(steami_screen, False)
+`,
+    allowGeneric: true,
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    genericMustInclude: ['call_expression:steami_radio'],
+    regenMustInclude: ['steami_radio.show_activity(steami_screen, False)\n'],
+  },
+  {
+    // The activity call as a value is not a statement: it stays code.
+    name: 'radio-activity-in-an-expression',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_screen.title('x')
+x = steami_radio.show_activity(steami_screen)
+`,
+    allowGeneric: true,
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    regenMustInclude: ['x = steami_radio.show_activity(steami_screen)\n'],
   },
   {
     name: 'exec-of-a-text',
