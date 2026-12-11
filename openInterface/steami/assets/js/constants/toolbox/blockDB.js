@@ -17,6 +17,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "display_steami_circle": this.Set.number("X", 0) + this.Set.number("Y", 0) + this.Set.number("RADIUS", 10),
             "display_steami_rectangle": this.Set.number("X", 0) + this.Set.number("Y", 0) + this.Set.number("WIDTH", 20) + this.Set.number("HEIGHT", 10),
             "display_steami_title": this.Set.text("TEXT"),
+            "display_steami_scroll": this.Set.text("TEXT", "Bonjour !"),
             "display_steami_value": this.Set.number("VALUE", 0) + this.Set.text("UNIT"),
             "display_steami_gauge": this.Set.number("VALUE", 0) + this.Set.number("MIN", 0) + this.Set.number("MAX", 100),
             "display_steami_subtitle": this.Set.text("TEXT"),

@@ -2462,6 +2462,38 @@ steami_radio.show_activity(steami_screen)
     regenMustInclude: ["steami_screen.value(5, unit='')\n", "steami_screen.face('happy', compact=False)\n"],
   },
   {
+    // steamicc/interfaces#228: Screen.scroll(text) is the « faire défiler le texte » block, a delay or a colour keep the call as code.
+    name: 'scroll-text-block',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+n = 0
+steami_screen.scroll('Bonjour !')
+steami_screen.scroll(str(n))
+steami_screen.scroll(text='a')
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_scroll', 'display_steami_show'],
+    countTypes: {display_steami_scroll: 3},
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+    regenMustInclude: ["steami_screen.scroll('Bonjour !')\n", 'steami_screen.scroll(str(n))\n', "steami_screen.scroll('a')\n"],
+  },
+  {
+    name: 'scroll-text-with-a-delay-or-a-colour-stays-code',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.scroll('a', 40)
+steami_screen.scroll('b', color=(255, 0, 0))
+`,
+    allowGeneric: true,
+    expectTypes: [],
+    forbiddenTypes: ['display_steami_scroll'],
+    regenMustInclude: ["steami_screen.scroll('a', 40)\n", "steami_screen.scroll('b', color=(255, 0, 0))\n"],
+  },
+  {
     // The radio is used by code that stays raw: its init does not come back as `steami_radio = steami_radio`, nor twice.
     name: 'radio-activity-with-raw-radio-code',
     code: `from steami import Radio
@@ -4064,6 +4096,30 @@ try {
       name: 'clear shows before a radio send, which waits for the air to be quiet',
       xml: seq(clear, stmt('communication_steami_radio_sendString', `<value name="STR">${textXml('a')}</value>`), show),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_radio.send('a')"],
+    },
+    // « faire défiler le texte » (display_steami_scroll): scroll() flushes its own band and waits for the text to pass.
+    {
+      name: 'scroll writes a text as it is and wraps anything else in str()',
+      xml: seq(stmt('display_steami_scroll', `<value name="TEXT">${textXml('Bonjour !')}</value>`),
+        stmt('display_steami_scroll', `<value name="TEXT">${cond('x')}</value>`)),
+      include: ['from steami import Screen', "steami_screen.scroll('Bonjour !')\n", 'steami_screen.scroll(str(x))\n'],
+      exclude: ['.show()'],
+    },
+    {
+      name: 'clear shows before a scroll, which only flushes the middle band and takes time',
+      xml: seq(clear, stmt('display_steami_scroll', `<value name="TEXT">${textXml('a')}</value>`), show),
+      include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\nsteami_screen.show()"],
+    },
+    {
+      name: 'a title before a scroll gets no show of its own and the scroll adds none',
+      xml: seq(title('A'), stmt('display_steami_scroll', `<value name="TEXT">${textXml('a')}</value>`)),
+      include: ["steami_screen.title('A')\nsteami_screen.scroll('a')\n"],
+      exclude: ['.show()'],
+    },
+    {
+      name: 'a scroll after a clear and a show does not change the show of the clear',
+      xml: seq(clear, show, stmt('display_steami_scroll', `<value name="TEXT">${textXml('a')}</value>`)),
+      include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\n"],
     },
     // « exécuter le code python » (io_steami_exec): the text is written as a Python text, whatever it holds.
     {

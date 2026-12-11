@@ -1014,6 +1014,80 @@ async function testRadioMessages(revision, result) {
   }
 }
 
+// Screen.scroll of the library (v0.70.0): the text slides across the middle band, which stays black once it has
+// passed; the rest of the frame is kept; a text only, as len() would ask.
+async function testScreenScroll(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    await startProgram(browser, revision, [
+      'from steami import Screen',
+      '',
+      'def check(name, ok):',
+      '    print(("ok " if ok else "FAIL ") + name)',
+      '',
+      'screen = Screen()',
+      'screen.clear()',
+      'screen.rect(0, 0, 128, 8, (255, 255, 255), True)',
+      'print("start")',
+      'screen.scroll("MMMMMMMM", 20)',
+      'print("scrolled")',
+      'screen.scroll("", 0)',
+      'screen.scroll("a", 0, (255, 0, 0))',
+      'screen.scroll("b", delay_ms=0, color=None)',
+      'try:',
+      '    screen.scroll(5, 0)',
+      '    check("scroll refuses a number", False)',
+      'except TypeError:',
+      '    check("scroll refuses a number", True)',
+      'try:',
+      '    screen.scroll(None)',
+      '    check("scroll refuses None", False)',
+      'except TypeError:',
+      '    check("scroll refuses None", True)',
+      'print("done")',
+      '',
+    ].join('\n'));
+    // The band of the middle: rows 60 to 67 of the 128 grid, scaled to the panel.
+    const band = `(() => {
+      const screen = document.querySelector(".canvas-steami-screen");
+      const context = screen.getContext("2d");
+      const top = Math.floor(screen.height / 2) - 4 * Math.max(1, Math.floor(screen.height / 128));
+      const rows = context.getImageData(0, top, screen.width, 8).data;
+      let lit = 0;
+      for (let i = 0; i < rows.length; i += 4) if (rows[i] > 100 || rows[i + 1] > 100 || rows[i + 2] > 100) lit++;
+      const corner = Array.from(context.getImageData(1, 1, 1, 1).data);
+      return {lit, corner};
+    })()`;
+    // While it scrolls, the text is on the band.
+    await until('the text on the band while it scrolls', async () => (await evaluate(band)).lit > 20, 15000);
+    const state = await until('scroll checks', async () => {
+      const state = await evaluate(`({
+        error: (() => {
+          const element = document.querySelector("#error-message");
+          return element?.getClientRects().length ? element.innerText.trim() : "";
+        })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^done$/m.test(state.console) && state.console;
+    }, 30000);
+    const failures = state.split('\n').filter(line => line.startsWith('FAIL '));
+    if (failures.length) throw new Error(failures.join(', '));
+    const end = await evaluate(band);
+    if (end.lit) throw new Error('The band is not black after the scroll: ' + end.lit + ' lit pixels');
+    if (!(end.corner[0] > 200 && end.corner[1] > 200)) {
+      throw new Error('The rest of the frame was not kept: ' + JSON.stringify(end.corner));
+    }
+  } catch (error) {
+    const failure = revision + '-defilement-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 // The kit's RSA program (the fixture of the Python to blocks tests: the helpers of the RSA blocks and a program that
 // uses them), the key read back from a text, and the injection text of the chapter 11 run by exec.
 const KIT_RSA_FIXTURE = await readFile(new URL('fixtures/py2vitta-equal/kit-rsa.py', import.meta.url), 'utf8');
@@ -1519,6 +1593,7 @@ if (options.wiki) {
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
+      ['Texte défilant de Screen.scroll au milieu de l’écran', testScreenScroll],
       ['RSA, exécuter du code et texte en clé : le programme du kit tourne', testKitRsaExecKey],
       ['Thermomètre Bluetooth : le programme du bloc se charge et tourne', testBluetoothThermometer],
       ['Blocs de la zone de configuration : nom de la carte et étalonnages', testBoardConfigBlocks],
