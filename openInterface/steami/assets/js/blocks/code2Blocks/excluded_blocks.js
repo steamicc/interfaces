@@ -141,6 +141,9 @@ const AUTHORIZED_BLOCKS_COMMUNICATION = [
     "communication_steami_radio_rssi",
     "communication_steami_radio_devices",
     "communication_steami_radio_name",
+    // Its generator writes the screen init: a learned (not authorized) block would make the translation ignore that
+    // init, and the screen blocks of the program would stay code (steamicc/interfaces#224).
+    "communication_steami_radio_showActivity",
     "communication_steami_thermometer",
 ];
 
