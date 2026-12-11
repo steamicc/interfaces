@@ -175,7 +175,54 @@ steami_radio_seen = []`,
         c = int(c_str)
         m = math_mod_pow(c, exp, n)
         message_chars.append(chr(m))
-    return ''.join(message_chars)`
+    return ''.join(message_chars)`,
+    // The helpers of the common Caesar cipher blocks (generators/specific/communication.js takes them in place of the
+    // common ones), with the same results (steamicc/interfaces#230). Written in the form the translation of a program back
+    // into blocks recognizes: as ast.unparse prints them, and as py2vitta leaves them (no `+=` on a text, no format()
+    // with a width, which it rewrites; no `_` variable, which it renames). A function with a default value stays code,
+    // so the brute force one has no `lang` parameter: the block always calls the common helper with one argument, which
+    // means French (the common generator ignores the language field of the block).
+    CAESAR_CIPHER: `def caesar_cipher(text, shift, mode):
+    result = ''
+    for c in text:
+        if c.isalpha():
+            decalage = shift % 26
+            if mode == 'DECODE':
+                decalage = -decalage
+            base = ord('A') if c.isupper() else ord('a')
+            result = result + chr((ord(c) - base + decalage) % 26 + base)
+        else:
+            result = result + c
+    return result`,
+    CAESAR_CIPHER_BRUTE_FORCE: `def caesar_cipher_brute_force(text):
+    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']
+    best_results = []
+    best_score = 0
+    print('Message à décrypter : ' + str(text))
+    print('Tentatives de déchiffrement (force brute) :')
+    for key in range(1, 26):
+        attempt = caesar_cipher(text, key, 'DECODE')
+        score = 0
+        lower_text = attempt.lower()
+        for word in known_words:
+            if word in lower_text:
+                score = score + 1
+        key_text = str(key)
+        if key < 10:
+            key_text = ' ' + str(key_text)
+        print('Clé ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')
+        if score > best_score:
+            best_results = [(key, attempt)]
+            best_score = score
+        elif score == best_score:
+            best_results.append((key, attempt))
+    print('\\nMeilleure(s) correspondance(s) :')
+    for best in best_results:
+        key_text = str(best[0])
+        if best[0] < 10:
+            key_text = ' ' + str(key_text)
+        print('>> Clé ' + str(key_text) + ' : ' + str(best[1]))
+    return [best[1] for best in best_results]`
 };
 function steamiImport(name) {
     Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));
