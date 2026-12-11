@@ -469,6 +469,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'text_includesSubstr',
                 'text_indexOf',
                 'text_charAt',
+                'text_steami_ord',
                 'text_getSubstring',
                 'text_count_characters',
                 'text_changeCase',

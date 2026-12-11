@@ -88,6 +88,10 @@ const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
 const KIT_CH13_PROGRAM = await fixtureProgram('kit-ch13-chiffre.py');
 const KIT_CH06_CLIENT_PROGRAM = await fixtureProgram('kit-ch06-client.py');
 const KIT_CH06_SERVER_PROGRAM = await fixtureProgram('kit-ch06-serveur.py');
+const KIT_CH07_SAFE_PROGRAM = await fixtureProgram('kit-ch07-coffre-fort.py');
+const KIT_CH09_SAFE_PROGRAM = await fixtureProgram('kit-ch09-coffre-fort.py');
+const KIT_CH09_SAFE_START_PROGRAM = await fixtureProgram('kit-ch09-coffre-fort-depart.py');
+const KIT_CH09_TRANSMITTER_PROGRAM = await fixtureProgram('kit-ch09-emettrice.py');
 
 // The helper of the Caesar cipher block, in the form the STeaMi blocks write it (steamicc/interfaces#230).
 const CAESAR_CIPHER_HELPER = `def caesar_cipher(text, shift, mode):
@@ -2494,6 +2498,69 @@ print(caesar_cipher('abc', 1, 'ENCODE'))
     regenMustExclude: ['untranslatable'],
   },
   {
+    // steamicc/interfaces#231: the servo of the safe comes back as its block next to a function of the program and the
+    // radio helper (py2vitta used to move the functions above the servo object).
+    name: 'servo-kit-ch07-safe',
+    code: KIT_CH07_SAFE_PROGRAM,
+    expectTypes: ['actuators_setServoAngle', 'communication_steami_radio_onStringReceived', 'procedures_defnoreturn'],
+    countTypes: {actuators_setServoAngle: 2},
+    regenMustInclude: ["servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)\n\ndef steami_radio_take(want):\n"],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    name: 'servo-kit-ch09-safe',
+    code: KIT_CH09_SAFE_PROGRAM,
+    expectTypes: ['actuators_setServoAngle', 'communication_steami_radio_onStringReceived'],
+    countTypes: {actuators_setServoAngle: 2},
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    name: 'servo-kit-ch09-safe-start',
+    code: KIT_CH09_SAFE_START_PROGRAM,
+    expectTypes: ['actuators_setServoAngle', 'communication_steami_radio_onStringReceived'],
+    countTypes: {actuators_setServoAngle: 2},
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    // steamicc/interfaces#231: ord(c), the code of a character, is a block of the text category.
+    name: 'ord-block',
+    code: `lettre = 'A'
+print(ord(lettre) + ord('b'))
+`,
+    expectTypes: ['text_steami_ord'],
+    countTypes: {text_steami_ord: 2},
+    regenMustInclude: ["print(str(ord(lettre) + ord('b')))\n"],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    // An ord of the program (a function, or a name given another value) is not the block.
+    name: 'ord-function-of-the-program-stays-code',
+    code: `def ord(c):
+    return 1
+
+print(ord('a'))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['text_steami_ord'],
+  },
+  {
+    name: 'ord-with-two-arguments-stays-code',
+    code: `print(ord('a', 'b'))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['text_steami_ord'],
+  },
+  {
+    name: 'ord-kit-ch09-transmitter',
+    code: KIT_CH09_TRANSMITTER_PROGRAM,
+    expectTypes: ['text_steami_ord', 'procedures_defreturn'],
+    countTypes: {text_steami_ord: 1},
+    regenMustInclude: ["        h = h + ord(c)\n"],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
     // steamicc/interfaces#224: the radio activity block generates the screen init, which the learned translation
     // used to ignore: the screen blocks next to it stayed code.
     name: 'radio-activity-keeps-screen-blocks',
@@ -4595,6 +4662,47 @@ try {
         console.log(code);
       }
     }
+  }
+
+  // The block « code of the character » (steamicc/interfaces#231): the program runs and gives the code of the character,
+  // a lone block with nothing in its input gives the code of 'a', and every toolbox and message holds the block.
+  {
+    const ord = text => `<block type="text_steami_ord"><value name="CHAR">${text}</value></block>`;
+    const write = value => stmt('communication_serialWrite', `<value name="TEXT">${value}</value>`);
+    const ORD_PROGRAMS = [
+      {name: 'the code of A is 65', xml: write(ord(textXml('A')))(null), printed: '65\n'},
+      {name: 'the code of an accented character', xml: write(ord(textXml('é')))(null), printed: '233\n'},
+      {name: 'an empty input gives the code of a', xml: write(ord(''))(null), printed: '97\n'},
+    ];
+    for (const op of ORD_PROGRAMS) {
+      const code = await tab.evaluate(`(() => {
+        const ws = Blockly.getMainWorkspace();
+        ws.clear();
+        try {
+          Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+            '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(op.xml)} + '</statement></block></xml>'), ws);
+          return Blockly.Python.workspaceToCode(ws);
+        } catch (e) {
+          return 'ERR: ' + e.message;
+        }
+      })()`);
+      const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', code], {encoding: 'utf8', timeout: 20000});
+      const ok = run !== null && run.status === 0 && run.stdout === op.printed;
+      console.log(`${ok ? 'PASS' : 'FAIL'} Ord block: ${op.name}`);
+      if (!ok) {
+        failed += 1;
+        console.log(run ? `${run.stdout}${run.stderr}` : code);
+        console.log(code);
+      }
+    }
+    const messages = await tab.evaluate(`['TEXT_STEAMI_ORD_TITLE', 'TEXT_STEAMI_ORD_TOOLTIP'].map(k => !!Blockly.Msg[k])`);
+    const okMessages = messages.every(Boolean);
+    console.log(`${okMessages ? 'PASS' : 'FAIL'} Ord block: its messages are defined`);
+    if (!okMessages) failed += 1;
+    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_ord'))`);
+    const okToolboxes = inToolboxes.every(Boolean);
+    console.log(`${okToolboxes ? 'PASS' : 'FAIL'} Ord block: it is in the Vittascience and Scratch toolboxes`);
+    if (!okToolboxes) failed += 1;
   }
 
   // The blocks that run a text (Review Focus 3): the program generated for « exécuter le code python » runs exactly the

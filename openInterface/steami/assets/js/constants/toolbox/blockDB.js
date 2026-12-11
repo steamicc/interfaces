@@ -147,6 +147,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "text_replace": this.Set.text('FROM', 'a') + this.Set.text('TO', 'b') + this.Set.text('TEXT', 'abc'),
             "text_reverse": this.Set.text('TEXT', 'abc'),
             "text_random_string": this.Set.number('LENGTH', 6),
+            "text_steami_ord": this.Set.text('CHAR', 'A'),
             "text_caesar_cipher": this.Set.text('TEXT', '{hello}') + this.Set.number('SHIFT', 3),
             "text_caesar_cipher_brute_force": this.Set.text('TEXT', 'Erqmrxu hw elhqyhqxh vxu Ylwwdvflhqfh'),
             // list
