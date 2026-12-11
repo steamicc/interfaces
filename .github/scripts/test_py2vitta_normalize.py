@@ -697,6 +697,31 @@ class CanonicalNamesTests(unittest.TestCase):
         self.assertEqual(out.count("import utime"), 1)
 
 
+class RadioHelperListsTests(unittest.TestCase):
+    """The lists of the radio helper stay right after it when another function is hoisted (steamicc/interfaces#230)."""
+
+    HELPER = (
+        "def steami_radio_take(want):\n    return None\n\n"
+        "steami_radio_pending = []\nsteami_radio_asked = []\nsteami_radio_seen = []\n"
+    )
+
+    def test_lists_stay_between_the_helper_and_the_next_function(self):
+        out = normalize(
+            "from steami import Radio\nsteami_radio = Radio()\n" + self.HELPER
+            + "def double(x):\n    return x * 2\n\nsteami_radio_asked.append(2)\nprint(double(2))\n"
+        )
+        lines = out.splitlines()
+        self.assertLess(lines.index("steami_radio_seen = []"), lines.index("def double(x):"))
+        self.assertLess(lines.index("def steami_radio_take(want):"), lines.index("steami_radio_pending = []"))
+
+    def test_lists_written_elsewhere_are_left_alone(self):
+        out = normalize(
+            "def double(x):\n    return x * 2\n\nsteami_radio_pending = []\nprint(double(2))\n"
+        )
+        lines = out.splitlines()
+        self.assertLess(lines.index("def double(x):"), lines.index("steami_radio_pending = []"))
+
+
 class PadNameTests(unittest.TestCase):
     """The pad blocks name their object after the pin: `steami_pad_p24` (steamicc/interfaces#130)."""
 

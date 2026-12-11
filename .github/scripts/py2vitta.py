@@ -2233,6 +2233,18 @@ def _sort_imports_like_blocks(
     return sorted(body[:start], key=rank) + body[start:]
 
 
+def _is_radio_helper_list(stmt: ast.stmt) -> bool:
+    """`steami_radio_pending = []` and the two lists written after the helper of the radio messages."""
+    return (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and stmt.targets[0].id in ("steami_radio_pending", "steami_radio_asked", "steami_radio_seen")
+        and isinstance(stmt.value, ast.List)
+        and not stmt.value.elts
+    )
+
+
 def _hoist_definitions(
     body: list[ast.stmt],
     screen_vars: set[str],
@@ -2277,7 +2289,21 @@ def _hoist_definitions(
     functions = [stmt for stmt in body[start:] if movable(stmt)]
     if not functions:
         return body
-    return body[:start] + functions + [stmt for stmt in body[start:] if not movable(stmt)]
+    rest = [stmt for stmt in body[start:] if not movable(stmt)]
+    # The helper of the radio messages is written with its three lists right after it, before the next function
+    # (the blocks write a function of the program after it, #230): they follow it where they were written.
+    take = next((i for i, stmt in enumerate(body) if isinstance(stmt, ast.FunctionDef) and stmt.name == "steami_radio_take"), None)
+    if take is not None and body[take] in functions:
+        lists = []
+        for stmt in body[take + 1 :]:
+            if not _is_radio_helper_list(stmt):
+                break
+            lists.append(stmt)
+        if lists:
+            rest = [stmt for stmt in rest if not any(stmt is item for item in lists)]
+            at = next(i for i, stmt in enumerate(functions) if stmt is body[take])
+            functions = functions[: at + 1] + lists + functions[at + 1 :]
+    return body[:start] + functions + rest
 
 
 class _SubstituteNames(ast.NodeTransformer):
