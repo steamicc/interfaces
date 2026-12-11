@@ -2675,8 +2675,10 @@ wrapPrototype('name', function (type, identifier, values, mutations, statementsN
 // The radio activity block: `steami_radio.show_activity(screen)`, written as the block writes it. Its generator also
 // writes the screen init, so it has its own translation (and is an authorized block): the learned translation of a
 // block ignores the inits of the block in the next pass, and the screen blocks of the program would stay code
-// (steamicc/interfaces#224). The radio is not checked as an instance: its own init is ignored the same way by the
-// learned blocks of the radio (config, send...).
+// (steamicc/interfaces#224). The radio is checked by its name only, not as an instance: the learned blocks of the
+// radio (config, send...) make the next pass ignore the radio's own init, so `steami_radio` is not an instance in
+// that pass (requiring it brings back the learned translation of radio-message-blocks). The block writes its own
+// radio init; the tests pin the odd cases (no init, two constructors, raw code using the radio).
 wrapPrototype('show_activity', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	if (!isStatementContext(parent) || identifier !== 'steami_radio') return null;
 	const args = allCallArgs(statementsNode);
