@@ -888,7 +888,7 @@ async function testLibraryApi(revision, result) {
 
 // The helper of the three "if received" blocks, as the blocks write it (the fixture of the Python to blocks tests).
 const RADIO_TAKE_HELPER = (await readFile(new URL('fixtures/py2vitta-equal/radio-messages.py', import.meta.url), 'utf8'))
-  .match(/^def steami_radio_take[\s\S]*?^steami_radio_asked = \[\]\n/m)[0].trimEnd().split('\n');
+  .match(/^def steami_radio_take[\s\S]*?^steami_radio_seen = \[\]\n/m)[0].trimEnd().split('\n');
 
 // The skull of the library: 8x8 bitmap, the top row 0x3C (left cell off), the third row 0xDB (an eye socket off), the
 // last row 0x5A, drawn in yellow.

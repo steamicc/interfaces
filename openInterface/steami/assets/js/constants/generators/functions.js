@@ -48,6 +48,7 @@ const FUNCTIONS_STEAMI = {
         heard = steami_radio.receive()
         if heard != None:
             steami_radio_pending.append(heard)
+            steami_radio_seen.clear()
     if not steami_radio_pending:
         return None if want < 2 else (None, None)
     message = steami_radio_pending[0]
@@ -62,12 +63,15 @@ const FUNCTIONS_STEAMI = {
     if kind == want:
         steami_radio_pending.pop(0)
         return message[2] if want < 2 else (message[1], message[2])
-    if kind not in steami_radio_asked:
+    if kind not in steami_radio_asked or len([w for w in steami_radio_seen if w == want]) >= len([k for k in steami_radio_asked if k == want]):
         steami_radio_pending.pop(0)
+    else:
+        steami_radio_seen.append(want)
     return None if want < 2 else (None, None)
 
 steami_radio_pending = []
-steami_radio_asked = []`,
+steami_radio_asked = []
+steami_radio_seen = []`,
     // The helpers of the common RSA blocks (generators/specific/communication.js takes them in place of the common ones),
     // with the same results (the blocks always give the length of the primes). Written in the form the translation of a
     // program back into blocks recognizes: as ast.unparse prints them, with plain parameters (a function with a default

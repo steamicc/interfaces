@@ -10,7 +10,10 @@ Blockly.Python.addReservedWords([
     ...STEAMI_CLASSES,
     ...STEAMI_CLASSES.map((name) => "steami_" + name.toLowerCase()),
     "Steami", "Function", "Chip", "Status", "tone", "no_tone", "Pad", "PAD_P24", "PAD_P25", "PAD_P28", "PAD_P29",
-    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
+    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c",
+    // The radio instance and the helper of the radio messages (generators/specific/communication.js): a variable of
+    // the program must not take their names.
+    "Radio", "steami_radio", "steami_radio_take", "steami_radio_pending", "steami_radio_asked", "steami_radio_seen"
 ].join(","));
 
 // The instances the blocks create are reserved names: a variable block naming
@@ -18,7 +21,7 @@ Blockly.Python.addReservedWords([
 // instance, instead of a new variable renamed `steami_screen2`.
 const STEAMI_INSTANCE_NAMES = new Set([
     ...STEAMI_CLASSES.map((name) => "steami_" + name.toLowerCase()),
-    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c"
+    "steami_pad_p24", "steami_pad_p25", "steami_pad_p28", "steami_pad_p29", "steami_external_i2c", "steami_radio"
 ]);
 const genericVariablesGet = Blockly.Python.variables_get;
 Blockly.Python.variables_get = function (block) {

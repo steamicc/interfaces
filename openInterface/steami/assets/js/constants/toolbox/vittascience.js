@@ -213,6 +213,16 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
         },
         {
             "kind": "category",
+            "toolboxitemid": "communication_radio",
+            "name": "%{BKY_SUBCATEGORY_INTEGRATED_RADIO}",
+            "style": "communication_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-tower-broadcast"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
             "toolboxitemid": "communication_bluetooth_ble",
             "name": "%{BKY_SUBCATEGORY_SHORT_BLUETOOTH}",
             "style": "communication_category",
@@ -572,7 +582,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             ]
         },
         {
-            "subCategoryId": "communication_bluetooth_ble",
+            "subCategoryId": "communication_radio",
             "contents": [
                 {
                     "blocks": [
@@ -583,8 +593,16 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'communication_steami_radio_onStringReceived',
                         'communication_steami_radio_onNumberReceived',
                         'communication_steami_radio_onValueReceived',
-                        'communication_steami_radio_showActivity',
-                        'communication_steami_keyFromText',
+                        'communication_steami_radio_showActivity'
+                    ]
+                }
+            ]
+        },
+        {
+            "subCategoryId": "communication_bluetooth_ble",
+            "contents": [
+                {
+                    "blocks": [
                         'communication_steami_radio_advertise',
                         'communication_steami_radio_interval',
                         'communication_steami_radio_stopAdvertising',
@@ -799,7 +817,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 "blocks": [
                     'math_RSA_generate_keys',
                     'math_RSA_cipher_message',
-                    'math_RSA_decipher_message'
+                    'math_RSA_decipher_message',
+                    'communication_steami_keyFromText'
                 ]
             }]
         }
