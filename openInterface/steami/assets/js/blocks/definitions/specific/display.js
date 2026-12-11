@@ -846,6 +846,23 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "tooltip": "%{BKY_MATH_STEAMI_INTDIVIDE_TOOLTIP}"
     },
 
+    // The code of a character (Python `ord`), for the hash of the kit's chapter 9 (steamicc/interfaces#231).
+    {
+        "type": "text_steami_ord",
+        "message0": "%{BKY_TEXT_STEAMI_ORD_TITLE}",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "CHAR",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Number",
+        "style": "text_blocks",
+        "tooltip": "%{BKY_TEXT_STEAMI_ORD_TOOLTIP}"
+    },
+
     {
         "type": "display_steami_triangle",
         "message0": "%{BKY_DISPLAY_STEAMI_TRIANGLE_TITLE}",
