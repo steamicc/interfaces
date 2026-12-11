@@ -85,6 +85,7 @@ const KIT_CH10_CLIENT_PROGRAM = await fixtureProgram('kit-ch10-client.py');
 const KIT_CH10_SERVER_PROGRAM = await fixtureProgram('kit-ch10-serveur.py');
 const KIT_CH11_ATTACKER_PROGRAM = await fixtureProgram('kit-ch11-malveillante.py');
 const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
+const KIT_CH13_PROGRAM = await fixtureProgram('kit-ch13-chiffre.py');
 
 const CASES = [
   {
@@ -2338,6 +2339,32 @@ while True:
     regenMustInclude: ['steami_radio.set_group(1)\n', "steami_radio.send_value('CALCUL', calcul)\n",
       String.raw`calcul = "1+1\nsteami_screen.face('skull')"` + '\n'],
     fieldsMustInclude: ["text.TEXT=1+1\nsteami_screen.face('skull')"],
+  },
+  {
+    // The chapter 13 of the kit: ciphers in both sockets of the value block and in the text block. They are read by the
+    // hand-written translations of the send blocks (a learned translation left the call generic: interfaces#226).
+    name: 'radio-kit-ch13-ciphers-in-the-send-blocks',
+    code: KIT_CH13_PROGRAM,
+    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue',
+      'communication_steami_radio_sendString', 'math_RSA_cipher_message'],
+    countTypes: {communication_steami_radio_sendValue: 2, communication_steami_radio_sendString: 1,
+      math_RSA_cipher_message: 4},
+    regenMustInclude: ["steami_radio.send_value(math_RSA_cipher_message('MDP_SET', cle_serveur), math_RSA_cipher_message(mdp, cle_serveur))\n",
+      'steami_radio.send(math_RSA_cipher_message(mdp, cle_serveur))\n', "steami_radio.send_value('CLE', str(cle_serveur))\n"],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    // A text in the number block would not fit its socket: a name left empty with a text value stays a value block.
+    name: 'radio-send-value-with-an-empty-name-and-a-text',
+    code: `from steami import Radio
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_radio.send_value('', 'abc')
+steami_radio.send_value('', 3)
+`,
+    expectTypes: ['communication_steami_radio_sendValue', 'communication_steami_radio_sendNumber'],
+    countTypes: {communication_steami_radio_sendValue: 1, communication_steami_radio_sendNumber: 1},
+    regenMustInclude: ["steami_radio.send_value('', 'abc')\n", "steami_radio.send_value('', 3)\n"],
   },
   {
     // RSA with 8-bit primes, a message enciphered character by character, deciphered, and a key received as a text.

@@ -2690,6 +2690,59 @@ wrapPrototype('show_activity', function (type, identifier, values, mutations, st
 	return makeBlock('communication_steami_radio_showActivity');
 });
 
+// The radio message blocks (send, send_value). Their generators take any expression in each socket (a cipher of a
+// text, the text of a key...), which a learned translation cannot read back: it would leave the call generic, and drag
+// the radio's import and init into generic code (steamicc/interfaces#226). Like show_activity, the radio is checked by
+// the name the block writes as well as by its class: after the learned blocks of the radio (config...) the next pass
+// ignores the radio's own init.
+function isRadioMessageReceiver(identifier) {
+	return identifier === 'steami_radio' || steamiClassInfo(identifier, currentCallNode)?.shortName === 'Radio';
+}
+
+// A value that is certainly a text (a text, a join, a cipher or a str() call): the block of a number does not hold it.
+function looksTextual(node) {
+	const n = unwrapParens(node);
+	if (!n) return false;
+	if (n.type === 'string' || n.type === 'concatenated_string') return true;
+	if (n.type === 'binary_operator') return (n.children || []).some((c) => looksTextual(c));
+	if (n.type === 'call') {
+		const fn = n.children?.find((c) => c.type === 'identifier' || c.type === 'attribute')?.text || '';
+		return fn === 'str' || /^math_RSA_(cipher|decipher)_message$/.test(fn);
+	}
+	return false;
+}
+
+function isEmptyText(node) {
+	const n = unwrapParens(node);
+	return n?.type === 'string' && /^(''|"")$/.test(n.text || '');
+}
+
+function radioMessageArgs(identifier, statementsNode, parent, params) {
+	if (!isStatementContext(parent) || !isRadioMessageReceiver(identifier) || lostArguments(statementsNode)) return null;
+	return bindArgs(statementsNode, params);
+}
+
+wrapPrototype('send', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const a = radioMessageArgs(identifier, statementsNode, parent, ['message']);
+	if (!a) return null;
+	markInstanceUsed(identifier);
+	// The block wraps what it holds in str() unless it is a text: str(x) comes back as x.
+	return makeBlock('communication_steami_radio_sendString', {}, { STR: unwrapStr(a.message) });
+});
+
+wrapPrototype('send_value', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const a = radioMessageArgs(identifier, statementsNode, parent, ['name', 'value']);
+	if (!a) return null;
+	// The block writes the name then the value: value=f(), name=g() would call g() first.
+	if (sourceOrder(a.value) < sourceOrder(a.name) && !isPureArgument(a.name) && !isPureArgument(a.value)) return null;
+	markInstanceUsed(identifier);
+	// A number has no name: the block of a number writes send_value('', n).
+	if (isEmptyText(a.name) && !looksTextual(a.value)) {
+		return makeBlock('communication_steami_radio_sendNumber', {}, { N: a.value });
+	}
+	return makeBlock('communication_steami_radio_sendValue', {}, { NAME: a.name, VALUE: a.value });
+});
+
 function parseConvertibleWithOpen(node) {
 	const [keyword, clause, colon, body] = node?.children || [];
 	if (keyword?.type !== 'with' || clause?.type !== 'with_clause'
