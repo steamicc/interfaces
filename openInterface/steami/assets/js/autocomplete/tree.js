@@ -352,7 +352,9 @@ function getSpecificCompleterTrees() {
         },
         "Radio()": {
             "name()": "str", "advertise(name=None, value=None, size=2)": null, "set_interval(ms=_INTERVAL_MS)": null,
-            "stop_advertising()": null, "listen(on=True)": null, "scan(duration_ms)": "int",
+            "stop_advertising()": null, "set_group(group)": null, "send(text)": null,
+            "send_value(name, value)": null, "show_activity(screen, on=True)": null, "sending()": "bool",
+            "receive()": "tuple", "listen(on=True)": null, "scan(duration_ms)": "int",
             "devices(prefix=\"\")": "list", "rssi(name)": "int", "value(name)": null, "received(name)": "bool",
             "set_max_age(ms=_MAX_AGE_MS)": null, "end()": null
         },
@@ -364,7 +366,7 @@ function getSpecificCompleterTrees() {
             "gauge(val, min_val=0, max_val=100, color=LIGHT, arc_width=None)": null,
             "graph(data, min_val=0, max_val=100, color=LIGHT)": null, "menu(items, selected=0, color=WHITE)": null,
             "compass(heading, color=LIGHT)": null, "watch(hours, minutes, seconds=0, color=LIGHT)": null,
-            "face(expression, compact=False, color=LIGHT)": null, "text(text, at=\"CENTER\", color=WHITE, scale=1)": null,
+            "face(expression, compact=False, color=(255, 255, 0))": null, "text(text, at=\"CENTER\", color=WHITE, scale=1)": null,
             "line(x1, y1, x2, y2, color=WHITE)": null, "circle(x, y, r, color=WHITE, fill=False)": null,
             "rect(x, y, w, h, color=WHITE, fill=False)": null,
             "triangle(x0, y0, x1, y1, x2, y2, color=WHITE, fill=False)": null,
@@ -411,6 +413,7 @@ function getSpecificCompleterTrees() {
     tree.steami = [
         fn("tone(frequency, duration_ms=0)", null),
         fn("no_tone()", null),
+        fn("key_from_text(text)", "tuple"),
         { value: "Steami", meta: "steami", returns: "Steami" },
         ...["P24", "P25", "P28", "P29"].map((pad) => attr("PAD_" + pad, "int")),
         ...cls("Vector(x, y, z)", "steami"),
