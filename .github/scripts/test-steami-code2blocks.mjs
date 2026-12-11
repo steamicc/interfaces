@@ -85,6 +85,7 @@ const KIT_CH10_CLIENT_PROGRAM = await fixtureProgram('kit-ch10-client.py');
 const KIT_CH10_SERVER_PROGRAM = await fixtureProgram('kit-ch10-serveur.py');
 const KIT_CH11_ATTACKER_PROGRAM = await fixtureProgram('kit-ch11-malveillante.py');
 const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
+const KIT_CH13_PROGRAM = await fixtureProgram('kit-ch13-chiffre.py');
 
 const CASES = [
   {
@@ -2340,6 +2341,32 @@ while True:
     fieldsMustInclude: ["text.TEXT=1+1\nsteami_screen.face('skull')"],
   },
   {
+    // The chapter 13 of the kit: ciphers in both sockets of the value block and in the text block. They are read by the
+    // hand-written translations of the send blocks (a learned translation left the call generic: interfaces#226).
+    name: 'radio-kit-ch13-ciphers-in-the-send-blocks',
+    code: KIT_CH13_PROGRAM,
+    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue',
+      'communication_steami_radio_sendString', 'math_RSA_cipher_message'],
+    countTypes: {communication_steami_radio_sendValue: 2, communication_steami_radio_sendString: 1,
+      math_RSA_cipher_message: 4},
+    regenMustInclude: ["steami_radio.send_value(math_RSA_cipher_message('MDP_SET', cle_serveur), math_RSA_cipher_message(mdp, cle_serveur))\n",
+      'steami_radio.send(math_RSA_cipher_message(mdp, cle_serveur))\n', "steami_radio.send_value('CLE', str(cle_serveur))\n"],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    // A text in the number block would not fit its socket: a name left empty with a text value stays a value block.
+    name: 'radio-send-value-with-an-empty-name-and-a-text',
+    code: `from steami import Radio
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_radio.send_value('', 'abc')
+steami_radio.send_value('', 3)
+`,
+    expectTypes: ['communication_steami_radio_sendValue', 'communication_steami_radio_sendNumber'],
+    countTypes: {communication_steami_radio_sendValue: 1, communication_steami_radio_sendNumber: 1},
+    regenMustInclude: ["steami_radio.send_value('', 'abc')\n", "steami_radio.send_value('', 3)\n"],
+  },
+  {
     // RSA with 8-bit primes, a message enciphered character by character, deciphered, and a key received as a text.
     name: 'rsa-kit-program',
     code: KIT_RSA_PROGRAM,
@@ -4000,13 +4027,13 @@ try {
       exclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(1)'],
     },
     {
-      name: 'radio receive blocks write the helper once and register each kind once',
+      name: 'radio receive blocks write the helper once and register each block (the helper counts the blocks of a kind)',
       xml: seq(radioReceive('onString', 'stringData', print('stringData')),
         radioReceive('onString', 'stringData', print('stringData')),
         radioReceive('onValue', null, print('value'))),
       include: ['steami_radio_asked.append(0)\n', 'steami_radio_asked.append(2)\n'],
       exclude: ['steami_radio_asked.append(1)', /def steami_radio_take[\s\S]*def steami_radio_take/,
-        /steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)/],
+        /steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)/],
     },
     {
       name: 'a disabled radio receive block does not register its kind',
@@ -4069,6 +4096,34 @@ try {
       name: 'a clear before exec is shown first, as exec can wait',
       xml: seq(clear, stmt('io_steami_exec', `<value name="CODE">${cond('calcul')}</value>`)),
       include: ['steami_screen.clear()\nsteami_screen.show()\nexec(calcul)\n'],
+    },
+    // send_value: a value that is neither a number, a text nor a boolean (a list, a certificate) goes as text.
+    {
+      name: 'send_value of a list goes as text',
+      xml: stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('cle')}</value><value name="VALUE">` +
+        `<block type="lists_create_with"><mutation items="2"></mutation><value name="ADD0">${numXml(3233)}</value>` +
+        `<value name="ADD1">${numXml(17)}</value></block></value>`)(null),
+      include: ["steami_radio.send_value('cle', str([3233, 17]))\n"],
+    },
+    {
+      name: 'send_value of a number, a text, a boolean and a variable stays as it is',
+      xml: seq(
+        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('a')}</value><value name="VALUE">${numXml(5)}</value>`),
+        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('b')}</value><value name="VALUE">${textXml('x')}</value>`),
+        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('c')}</value><value name="VALUE">` +
+          '<block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>'),
+        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('d')}</value><value name="VALUE">${cond('v')}</value>`)),
+      include: ["steami_radio.send_value('a', 5)\n", "steami_radio.send_value('b', 'x')\n",
+        "steami_radio.send_value('c', True)\n", "steami_radio.send_value('d', v)\n"],
+      exclude: ['str('],
+    },
+    // The helper of the radio messages and the radio instance are reserved names: a variable of the program is renamed.
+    {
+      name: 'a variable named like a name of the radio helper is renamed',
+      xml: seq(...[['steami_radio_pending', 1], ['steami_radio_take', 2], ['steami_radio_seen', 3]].map(([name, n]) =>
+        stmt('variables_set', `<field name="VAR">${name}</field><value name="VALUE">${numXml(n)}</value>`)),
+        radioReceive('onString', 'stringData', print('stringData'))),
+      include: ['steami_radio_pending2 = 1\n', 'steami_radio_take2 = 2\n', 'steami_radio_seen2 = 3\n', 'steami_radio_pending = []\n'],
     },
     {
       name: 'convert text to key calls key_from_text of the library',
@@ -4180,6 +4235,39 @@ try {
       name: 'a text value without a name has no block and is dropped',
       blocks: [onString, onValue], count: 3, queue: queue(named('', 'z'), string('a'), named('v', 1)),
       printed: ['a', 'v', '1'],
+    },
+    {
+      // The value is asked by a block that is never reached (an if that is never true): the string block sees the value
+      // twice, one full turn apart, and drops it, so that the strings behind it are not stalled.
+      name: 'a value pending while the value block sits in a never-taken if no longer stalls the strings',
+      blocks: [onString, stmt('controls_if', '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field>' +
+        `</block></value><statement name="DO0">${onValue(null)}</statement>`)],
+      count: 4, queue: queue(named('n', 5), string('a'), string('b')),
+      printed: ['a', 'b'],
+    },
+    {
+      name: 'two blocks of the same kind share one message: it goes to one of them',
+      blocks: [onString, radioReceive('onString', 'stringData', print('stringData'))], count: 2, queue: queue(string('a')),
+      printed: ['a'],
+    },
+    {
+      name: 'two blocks of one kind before the block of the message: the message is not dropped within the turn',
+      blocks: [onString, radioReceive('onString', 'stringData', print('stringData')), onNumber], count: 1, queue: queue(number(7)),
+      printed: ['7'],
+    },
+    {
+      // The value block is never reached: the string block sees the value once, a full turn later it is dropped, and the
+      // string behind it arrives.
+      name: 'a value dropped after one full turn, then the string arrives',
+      blocks: [stmt('controls_if', '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field>' +
+        `</block></value><statement name="DO0">${onValue(null)}</statement>`), onString],
+      count: 3, queue: queue(named('n', 5), string('a')),
+      printed: ['a'],
+    },
+    {
+      name: 'a message whose block is reached later in the same turn is not dropped',
+      blocks: [onString, onNumber], count: 2, queue: queue(number(7), string('s')),
+      printed: ['7', 's'],
     },
     {
       name: 'an empty string is a string',
@@ -4393,12 +4481,40 @@ try {
       noBlock: mine.filter(b => !Blockly.Blocks[b]),
       rsaCategory: JSON.stringify(TOOLBOX_VITTASCIENCE_SUBCATEGORIES).includes('"toolboxitemid":"math_encryption"'),
       rsaContents: JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.math).includes('"subCategoryId":"math_encryption"'),
+      radio: (() => {
+        const eight = ['config', 'sendString', 'sendNumber', 'sendValue', 'onStringReceived', 'onNumberReceived',
+          'onValueReceived', 'showActivity'].map(b => 'communication_steami_radio_' + b);
+        const blocksOf = (list) => (list || []).flatMap(g => g.contents ? g.contents.flatMap(c => c.blocks || []) : (g.blocks || []));
+        const vitta = TOOLBOX_VITTASCIENCE_CONTENT.communication.find(g => g.subCategoryId === 'communication_radio');
+        const scratch = TOOLBOX_SCRATCH_CONTENT.communication.find(g => g.label === '%{BKY_SUBCATEGORY_INTEGRATED_RADIO}');
+        const category = TOOLBOX_VITTASCIENCE_SUBCATEGORIES.communication.find(c => c.toolboxitemid === 'communication_radio');
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const inBlueTooth = [TOOLBOX_VITTASCIENCE_CONTENT, TOOLBOX_SCRATCH_CONTENT].map(t => t.communication
+          .filter(g => g.subCategoryId !== 'communication_radio' && g.label !== '%{BKY_SUBCATEGORY_INTEGRATED_RADIO}')
+          .flatMap(g => g.contents ? g.contents.flatMap(c => c.blocks || []) : g.blocks).filter(b => eight.includes(b)));
+        const key = 'communication_steami_keyFromText';
+        const rsaGroupScratch = TOOLBOX_SCRATCH_CONTENT.math.find(g => g.label === '%{BKY_SUBCATEGORY_ENCRYPTION}');
+        const rsaGroupVitta = TOOLBOX_VITTASCIENCE_CONTENT.math.find(g => g.subCategoryId === 'math_encryption');
+        return {
+          vitta: vitta && same(blocksOf([vitta]), eight), scratch: scratch && same(scratch.blocks, eight),
+          name: category?.name === '%{BKY_SUBCATEGORY_INTEGRATED_RADIO}', duplicated: inBlueTooth.map(l => l.length),
+          keyInRsa: [blocksOf([rsaGroupVitta]).includes(key), (rsaGroupScratch?.blocks || []).includes(key)],
+          keyInRadio: JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.communication).includes(key)
+            || JSON.stringify(TOOLBOX_SCRATCH_CONTENT.communication).includes(key),
+          rsaLabelScratch: Boolean(rsaGroupScratch) && ['math_RSA_generate_keys', 'math_RSA_cipher_message',
+            'math_RSA_decipher_message'].every(b => rsaGroupScratch.blocks.includes(b)),
+          group: ToolboxManager.DB_.get()['communication_steami_radio_config'] || '',
+        };
+      })(),
       primes: ToolboxManager.DB_.get()['math_RSA_generate_keys'] || '',
       exec: ToolboxManager.DB_.get()['io_steami_exec'] || '',
     };
   })()`);
   const toolboxesOk = toolboxes.missing.every(m => m.length === 0) && !toolboxes.differ && toolboxes.noBlock.length === 0
     && toolboxes.rsaCategory && toolboxes.rsaContents
+    && toolboxes.radio.vitta && toolboxes.radio.scratch && toolboxes.radio.name
+    && toolboxes.radio.duplicated.every(n => n === 0) && toolboxes.radio.keyInRsa.every(Boolean) && !toolboxes.radio.keyInRadio
+    && toolboxes.radio.rsaLabelScratch && /name=.GROUP.[\s\S]*<field name=.NUM.>0</.test(toolboxes.radio.group)
     && /name=.PRIME_LENGTH.[\s\S]*<field name=.NUM.>8</.test(toolboxes.primes) && /CODE/.test(toolboxes.exec);
   console.log(`${toolboxesOk ? 'PASS' : 'FAIL'} toolbox: RSA, exec and key from text in both toolboxes, primes of 8 bits by default`);
   if (!toolboxesOk) {
@@ -4428,6 +4544,24 @@ try {
         failed += 1;
         console.log({missing, wrong, longDash});
       }
+    }
+  }
+
+  // Tooltips of the receive blocks (one message goes to one block of its kind, a message nobody takes in a turn is
+  // dropped) and of the key block (an empty socket gives the example key), in English and in French, without a long dash.
+  for (const lang of ['en', 'fr']) {
+    const messages = await readFile(new URL(`../../openInterface/steami/assets/js/blocks/msg/blocks/js/${lang}.js`, import.meta.url), 'utf8');
+    const tooltip = key => messages.match(new RegExp(`Blockly\\.Msg\\["${key}"\\] = "(.*)";`))?.[1] || '';
+    const receive = lang === 'en' ? /one block of its kind[\s\S]*nobody takes during a loop turn is dropped/
+      : /un seul bloc de son type[\s\S]*personne ne prend pendant un tour de boucle est jeté/;
+    const empty = lang === 'en' ? /empty text gives the example key \(3233, 17\)/ : /texte vide donne la clé d’exemple \(3233, 17\)/;
+    const received = ['ONSTRINGRECEIVED', 'ONNUMBERRECEIVED', 'ONVALUERECEIVED'].map(k => tooltip(`COMMUNICATION_STEAMI_RADIO_${k}_TOOLTIP`));
+    const key = tooltip('COMMUNICATION_STEAMI_KEYFROMTEXT_TOOLTIP');
+    const ok = received.every(t => receive.test(t) && !t.includes('—')) && empty.test(key) && !key.includes('—');
+    console.log(`${ok ? 'PASS' : 'FAIL'} tooltips (${lang}): receive blocks and key from text explain the rules of the radio`);
+    if (!ok) {
+      failed += 1;
+      console.log({received, key});
     }
   }
 
