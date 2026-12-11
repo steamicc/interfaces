@@ -610,6 +610,8 @@ function analyzeSteamiClasses(p2b) {
 		validVars,
 		validInitAssigns,
 		isShadowed,
+		// True when the module binds the name itself (a function, a variable, an import, a loop variable...).
+		isModuleBound: (name) => moduleBindingCounts.has(name),
 		isValidVar: (varName, node) => validVars.has(varName) && !isShadowed(varName, node),
 	};
 	if (!Array.isArray(topLevel)) return result;
@@ -2028,6 +2030,17 @@ wrapPrototype('caesar_cipher_brute_force', function (type, identifier, values, m
 	const a = bindArgs(statementsNode, ['text']);
 	if (!a) return null;
 	return makeBlock('text_caesar_cipher_brute_force', { LANG: 'fr' }, { TEXT: a.text });
+});
+
+// The block « code of the character »: ord(c) (steamicc/interfaces#231). The call is the block unless the program gives
+// `ord` another meaning (a function or a variable of that name).
+wrapPrototype('ord', function (type, identifier, values, mutations, statementsNode) {
+	if (identifier || lostArguments(statementsNode)) return null;
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (!analysis || analysis.isShadowed('ord', currentCallNode) || analysis.isModuleBound('ord')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length !== 1 || Object.keys(kwargs).length) return null;
+	return makeBlock('text_steami_ord', {}, { CHAR: positional[0] });
 });
 
 wrapPrototype('no_tone', function (type, identifier) {

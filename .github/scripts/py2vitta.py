@@ -2019,13 +2019,65 @@ def _is_block_pin_declaration(stmt: ast.stmt) -> bool:
     return pin is not None and stmt.targets[0].id == pin
 
 
+# The PWM objects of the actuator blocks: `servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)` for the
+# servo block (50 Hz), `pwm_p10 = ...freq=100...` for the PWM blocks (steamicc/interfaces#231).
+BLOCK_PWM_FREQUENCIES = {"servo": 50, "pwm": 100}
+
+
+def _is_block_pwm_declaration(stmt: ast.stmt) -> bool:
+    """`servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)`, the declaration a servo or PWM block writes."""
+    if not (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+        and isinstance(stmt.value, ast.Call)
+    ):
+        return False
+    call = stmt.value
+    func = call.func
+    if not (
+        isinstance(func, ast.Attribute)
+        and func.attr == "PWM"
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "machine"
+        and len(call.args) == 1
+        and isinstance(call.args[0], ast.Call)
+        and isinstance(call.args[0].func, ast.Attribute)
+        and call.args[0].func.attr == "Pin"
+        and isinstance(call.args[0].func.value, ast.Name)
+        and call.args[0].func.value.id == "machine"
+        and not call.args[0].keywords
+        and len(call.args[0].args) == 1
+        and _is_str_const(call.args[0].args[0])
+        and MACHINE_PIN_NAME_RE.match(call.args[0].args[0].value)
+    ):
+        return False
+    prefix, _, pin = stmt.targets[0].id.partition("_")
+    keywords = {k.arg: k.value for k in call.keywords}
+    freq = keywords.get("freq")
+    duty = keywords.get("duty_u16")
+    return (
+        prefix in BLOCK_PWM_FREQUENCIES
+        and pin == call.args[0].args[0].value.lower()
+        and [k.arg for k in call.keywords] == ["freq", "duty_u16"]
+        and isinstance(freq, ast.Constant)
+        and freq.value == BLOCK_PWM_FREQUENCIES[prefix]
+        and isinstance(duty, ast.Constant)
+        and duty.value == 0
+    )
+
+
 def _is_block_init(
     stmt: ast.stmt,
     steami_vars: set[str],
     import_info: tuple[set[str], bool, bool],
 ) -> bool:
-    """A statement the blocks write in their initializations: a STeaMi object or a pin."""
-    return _is_steami_block_object(stmt, steami_vars, import_info) or _is_block_pin_declaration(stmt)
+    """A statement the blocks write in their initializations: a STeaMi object, a pin or a PWM object."""
+    return (
+        _is_steami_block_object(stmt, steami_vars, import_info)
+        or _is_block_pin_declaration(stmt)
+        or _is_block_pwm_declaration(stmt)
+    )
 
 
 def _is_constant_value(node: ast.AST) -> bool:
@@ -2245,6 +2297,30 @@ def _is_radio_helper_list(stmt: ast.stmt) -> bool:
     )
 
 
+# The functions the blocks write themselves (the helpers of the radio, RSA and Caesar cipher blocks).
+BLOCK_HELPER_FUNCTIONS = {
+    "steami_radio_take", "caesar_cipher", "caesar_cipher_brute_force",
+    "math_gcd", "math_gcde", "math_isPrime", "math_generate_prime", "math_RSA_generate_keys",
+    "math_mod_pow", "math_RSA_cipher_message", "math_RSA_decipher_message",
+}
+
+
+def _is_radio_asked_append(stmt: ast.stmt) -> bool:
+    """`steami_radio_asked.append(0)`, written by the blocks that take a radio message."""
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and isinstance(stmt.value.func, ast.Attribute)
+        and stmt.value.func.attr == "append"
+        and isinstance(stmt.value.func.value, ast.Name)
+        and stmt.value.func.value.id == "steami_radio_asked"
+        and len(stmt.value.args) == 1
+        and not stmt.value.keywords
+        and isinstance(stmt.value.args[0], ast.Constant)
+        and isinstance(stmt.value.args[0].value, int)
+    )
+
+
 def _hoist_definitions(
     body: list[ast.stmt],
     screen_vars: set[str],
@@ -2303,6 +2379,21 @@ def _hoist_definitions(
             rest = [stmt for stmt in rest if not any(stmt is item for item in lists)]
             at = next(i for i, stmt in enumerate(functions) if stmt is body[take])
             functions = functions[: at + 1] + lists + functions[at + 1 :]
+    # The statements that tell the radio helper which messages are asked for are written after the helpers of the
+    # blocks (the radio one and the cipher ones) and before the functions of the program (steamicc/interfaces#231):
+    # they stay behind the last helper when a function of the program follows it.
+    asks = []
+    for stmt in rest:
+        if not _is_radio_asked_append(stmt):
+            break
+        asks.append(stmt)
+    if asks and take is not None and body[take] in functions:
+        last = max(i for i, stmt in enumerate(functions) if isinstance(stmt, ast.FunctionDef) and stmt.name in BLOCK_HELPER_FUNCTIONS)
+        # The lists of the radio helper are written right after it.
+        while last + 1 < len(functions) and _is_radio_helper_list(functions[last + 1]):
+            last += 1
+        rest = rest[len(asks) :]
+        functions = functions[: last + 1] + asks + functions[last + 1 :]
     return body[:start] + functions + rest
 
 

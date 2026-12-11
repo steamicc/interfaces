@@ -420,6 +420,12 @@ Blockly.Python.math_steami_intDivide = function (block) {
     return [`${a} // ${b}`, order];
 };
 
+// The code of a character: ord(c). A text longer than one character raises TypeError, as ord does.
+Blockly.Python.text_steami_ord = function (block) {
+    const char = Blockly.Python.valueToCode(block, "CHAR", Blockly.Python.ORDER_NONE) || "'a'";
+    return [`ord(${char})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 Blockly.Python.display_steami_triangle = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "X0", "Y0", "X1", "Y1", "X2", "Y2");

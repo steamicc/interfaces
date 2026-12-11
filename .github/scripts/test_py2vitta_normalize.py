@@ -722,6 +722,73 @@ class RadioHelperListsTests(unittest.TestCase):
         self.assertLess(lines.index("def double(x):"), lines.index("steami_radio_pending = []"))
 
 
+class PwmInitTests(unittest.TestCase):
+    """The PWM object of a servo or PWM block is an initialization, like a pin: a function goes below it (steamicc/interfaces#231)."""
+
+    SERVO = "servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)"
+
+    def test_functions_go_below_the_servo_object(self):
+        out = normalize(
+            "from steami import Radio\nimport machine\nsteami_radio = Radio()\n"
+            + self.SERVO + "\n\ndef show(x):\n    print(x)\n\nservo_p10.duty_u16(0)\nshow(1)\n"
+        )
+        lines = out.splitlines()
+        self.assertLess(lines.index(self.SERVO), lines.index("def show(x):"))
+        self.assertLess(lines.index("def show(x):"), lines.index("servo_p10.duty_u16(0)"))
+
+    def test_servo_written_after_a_function_comes_back_up(self):
+        out = normalize(
+            "import machine\n\ndef show(x):\n    print(x)\n\n" + self.SERVO + "\nservo_p10.duty_u16(0)\nshow(1)\n"
+        )
+        lines = out.splitlines()
+        self.assertLess(lines.index(self.SERVO), lines.index("def show(x):"))
+
+    def test_pwm_object_of_the_pwm_blocks(self):
+        pwm = "pwm_p7 = machine.PWM(machine.Pin('P7'), freq=100, duty_u16=0)"
+        out = normalize("import machine\n\ndef show(x):\n    print(x)\n\n" + pwm + "\npwm_p7.duty_u16(0)\n")
+        lines = out.splitlines()
+        self.assertLess(lines.index(pwm), lines.index("def show(x):"))
+
+    def test_other_pwm_assignments_are_left_alone(self):
+        # A frequency, a name or a pin that the blocks do not write: ordinary code, which stays where it is.
+        for line in (
+            "servo_p10 = machine.PWM(machine.Pin('P10'), freq=100, duty_u16=0)",
+            "servo_p7 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)",
+            "motor = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)",
+            "servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=1000)",
+        ):
+            with self.subTest(line=line):
+                out = normalize("import machine\n\ndef show(x):\n    print(x)\n\n" + line + "\n")
+                lines = out.splitlines()
+                self.assertLess(lines.index("def show(x):"), lines.index(line))
+
+
+class RadioAskedTests(unittest.TestCase):
+    """`steami_radio_asked.append(n)` follows the helpers of the blocks and precedes the functions of the program (#231)."""
+
+    HELPER = (
+        "def steami_radio_take(want):\n    return None\n\n"
+        "steami_radio_pending = []\nsteami_radio_asked = []\nsteami_radio_seen = []\n"
+    )
+
+    def test_asks_stay_above_a_function_of_the_program(self):
+        out = normalize(
+            "from steami import Radio\nsteami_radio = Radio()\n" + self.HELPER
+            + "def show(x):\n    print(x)\n\nsteami_radio_asked.append(0)\nprint(show(2))\n"
+        )
+        lines = out.splitlines()
+        self.assertLess(lines.index("steami_radio_seen = []"), lines.index("steami_radio_asked.append(0)"))
+        self.assertLess(lines.index("steami_radio_asked.append(0)"), lines.index("def show(x):"))
+
+    def test_asks_stay_below_a_helper_cipher_function(self):
+        out = normalize(
+            "from steami import Radio\nsteami_radio = Radio()\n" + self.HELPER
+            + "def caesar_cipher(text, shift, mode):\n    return text\n\nsteami_radio_asked.append(2)\n"
+        )
+        lines = out.splitlines()
+        self.assertLess(lines.index("def caesar_cipher(text, shift, mode):"), lines.index("steami_radio_asked.append(2)"))
+
+
 class PadNameTests(unittest.TestCase):
     """The pad blocks name their object after the pin: `steami_pad_p24` (steamicc/interfaces#130)."""
 
