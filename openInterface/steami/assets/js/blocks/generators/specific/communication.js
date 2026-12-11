@@ -141,8 +141,18 @@ Blockly.Python.communication_steami_radio_sendString = (block) =>
 Blockly.Python.communication_steami_radio_sendNumber = (block) =>
     steamiInstance("Radio") + `.send_value('', ${steamiValue(block, "N", "0")})` + NEWLINE;
 
+// Like micro:bit (radio_sendValue): a value that is neither a number, a text nor a boolean (a list, a certificate)
+// goes as text, str() around it. A number, a text or a boolean stays as it is, and a block of an unknown type too.
+function steamiRadioValue(block) {
+    const code = steamiValue(block, "VALUE", "0");
+    const target = block.getInputTargetBlock("VALUE");
+    const check = target && target.outputConnection && target.outputConnection.getCheck();
+    const plain = !check || ["Number", "String", "Boolean"].some((type) => check.includes(type));
+    return plain ? code : `str(${code})`;
+}
+
 Blockly.Python.communication_steami_radio_sendValue = (block) =>
-    steamiInstance("Radio") + `.send_value(${steamiValue(block, "NAME", "''")}, ${steamiValue(block, "VALUE", "0")})` + NEWLINE;
+    steamiInstance("Radio") + `.send_value(${steamiValue(block, "NAME", "''")}, ${steamiRadioValue(block)})` + NEWLINE;
 
 Blockly.Python.communication_steami_radio_onStringReceived = function (block) {
     const take = steamiRadioTake(0);
