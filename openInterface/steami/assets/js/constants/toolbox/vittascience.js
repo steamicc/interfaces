@@ -565,6 +565,14 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
+                        'communication_steami_radio_config',
+                        'communication_steami_radio_sendString',
+                        'communication_steami_radio_sendNumber',
+                        'communication_steami_radio_sendValue',
+                        'communication_steami_radio_onStringReceived',
+                        'communication_steami_radio_onNumberReceived',
+                        'communication_steami_radio_onValueReceived',
+                        'communication_steami_radio_showActivity',
                         'communication_steami_radio_advertise',
                         'communication_steami_radio_interval',
                         'communication_steami_radio_stopAdvertising',

@@ -111,6 +111,64 @@ Blockly.Python.communication_steami_radio_devices = (block) =>
 
 Blockly.Python.communication_steami_radio_name = () => steamiReading("Radio", "name()");
 
+// Radio messages between boards (steami.Radio set_group, send, send_value, receive, show_activity), shaped like the
+// micro:bit radio blocks. The three "if received" blocks share one helper, steami_radio_take(want): it keeps at most one
+// message pending, so that a message goes to the block that asks for its kind (0 string, 1 number, 2 value) and not to
+// the first block polled. Each block registers its kind once, before the program (steami_radio_asked): a pending message
+// that no block of the program asks for is dropped, it would block the next ones.
+// `!= None` and not `is not None`: py2vitta writes the comparison that way, and the helper must come back unchanged.
+function steamiRadioTake(want) {
+    steamiInstance("Radio");
+    Blockly.Python.addFunction("steami_radio_take", FUNCTIONS_STEAMI.RADIO_TAKE);
+    Blockly.Python.addPowerOn("steami_radio_asked_" + want, `steami_radio_asked.append(${want})`);
+    return `steami_radio_take(${want})`;
+}
+
+function steamiRadioVariable(block, field) {
+    return Blockly.Python.nameDB_.getName(block.getFieldValue(field), Blockly.VARIABLE_CATEGORY_NAME);
+}
+
+Blockly.Python.communication_steami_radio_config = (block) =>
+    steamiInstance("Radio") + `.set_group(${steamiValue(block, "GROUP", "0")})` + NEWLINE;
+
+// Like micro:bit: str() around anything that is not a text block.
+Blockly.Python.communication_steami_radio_sendString = (block) =>
+    steamiInstance("Radio") + `.send(${steamiTextArg(block, "STR")})` + NEWLINE;
+
+// A number has no name: send_value('', n); the receiver tells it from a named value.
+Blockly.Python.communication_steami_radio_sendNumber = (block) =>
+    steamiInstance("Radio") + `.send_value('', ${steamiValue(block, "N", "0")})` + NEWLINE;
+
+Blockly.Python.communication_steami_radio_sendValue = (block) =>
+    steamiInstance("Radio") + `.send_value(${steamiValue(block, "NAME", "''")}, ${steamiValue(block, "VALUE", "0")})` + NEWLINE;
+
+Blockly.Python.communication_steami_radio_onStringReceived = function (block) {
+    const take = steamiRadioTake(0);
+    const data = steamiRadioVariable(block, "VAR");
+    const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
+    return `${data} = ${take}` + NEWLINE + `if ${data} != None:` + NEWLINE + body;
+};
+
+Blockly.Python.communication_steami_radio_onNumberReceived = function (block) {
+    const take = steamiRadioTake(1);
+    const data = steamiRadioVariable(block, "VAR");
+    const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
+    return `${data} = ${take}` + NEWLINE + `if ${data} != None:` + NEWLINE + body;
+};
+
+Blockly.Python.communication_steami_radio_onValueReceived = function (block) {
+    const take = steamiRadioTake(2);
+    const name = steamiRadioVariable(block, "VAR_NAME");
+    const value = steamiRadioVariable(block, "VAR_VALUE");
+    const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
+    return `${name}, ${value} = ${take}` + NEWLINE + `if ${name} != None:` + NEWLINE + body;
+};
+
+Blockly.Python.communication_steami_radio_showActivity = () => {
+    const radio = steamiInstance("Radio");
+    return `${radio}.show_activity(${steamiInstance("Screen")})` + NEWLINE;
+};
+
 // Bluetooth thermometer for a phone: the standard Environmental Sensing service (0x181A) and its Temperature
 // characteristic (0x2A6E, int16 in hundredths of a degree, read), as the micropython-steami-sample example
 // ble-temperature, but with bluetooth.BLE and no asyncio so that the block can be called in a loop. The factory
