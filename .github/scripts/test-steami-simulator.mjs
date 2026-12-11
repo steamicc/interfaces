@@ -886,6 +886,117 @@ async function testLibraryApi(revision, result) {
   }
 }
 
+async function testRadioMessages(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // The kit's radio messages (micropython-steami-lib v0.69.0): the board is
+    // alone on the air, so they are validated like the library but heard by
+    // nobody. key_from_text parses a key by hand and evaluates nothing.
+    await startProgram(browser, revision, [
+      'from steami import Radio, Screen, key_from_text',
+      '',
+      'def check(name, ok):',
+      '    print(("ok " if ok else "FAIL ") + name)',
+      '',
+      'def refused(name, call):',
+      '    try:',
+      '        call()',
+      '        check(name, False)',
+      '    except ValueError:',
+      '        check(name, True)',
+      '',
+      'radio = Radio()',
+      'radio.set_group(0)',
+      'radio.set_group(255)',
+      'radio.set_group(True)',
+      'radio.set_group(7)',
+      'radio.send("hello")',
+      'radio.send("")',
+      'radio.send("a" * 128)',
+      'radio.send("é" * 64)',
+      'radio.send_value("t", 21)',
+      'radio.send_value("t", True)',
+      'radio.send_value("t", 21.5)',
+      'radio.send_value("t", "warm")',
+      'radio.send_value("n" * 126, 5)',
+      'check("receive hears nobody", radio.receive() is None and radio.receive() is None)',
+      'check("sending", radio.sending() is False)',
+      'screen = Screen()',
+      'radio.show_activity(screen)',
+      'radio.show_activity(screen, False)',
+      'radio.show_activity(screen, on=True)',
+      'refused("group 256", lambda: radio.set_group(256))',
+      'refused("group -1", lambda: radio.set_group(-1))',
+      'refused("group text", lambda: radio.set_group("1"))',
+      'refused("group float", lambda: radio.set_group(1.0))',
+      'refused("send 129 bytes", lambda: radio.send("a" * 129))',
+      'refused("send 130 bytes", lambda: radio.send("é" * 65))',
+      'refused("send not a text", lambda: radio.send(5))',
+      'refused("send_value too long", lambda: radio.send_value("n" * 127, 5))',
+      'refused("send_value text too long", lambda: radio.send_value("t", "v" * 127))',
+      'refused("send_value nan", lambda: radio.send_value("t", float("nan")))',
+      'refused("send_value inf", lambda: radio.send_value("t", float("inf")))',
+      'refused("send_value None", lambda: radio.send_value("t", None))',
+      'refused("send_value list", lambda: radio.send_value("t", [1]))',
+      'refused("send_value name NUL", lambda: radio.send_value("a\\x00b", 1))',
+      'refused("send_value name not a text", lambda: radio.send_value(3, 1))',
+      'check("key", key_from_text("(3233, 17)") == (3233, 17))',
+      'check("key variants", key_from_text("[3233,17]") == (3233, 17)',
+      '      and key_from_text(" 3233   17 ") == (3233, 17) and key_from_text("(3233,17)") == (3233, 17))',
+      'check("key is ints", type(key_from_text("(3233, 17)")[0]) is int)',
+      'check("key big", key_from_text("(18446744073709551617, 65537)") == (18446744073709551617, 65537))',
+      'for text in ("__import__(\'os\')", "(1, 2, 3)", "(1)", "", "-1 2", "+1 2", "1.5 2", "(1; 2)", "1 2)", 5, None):',
+      '    refused("key refuses " + repr(text), lambda: key_from_text(text))',
+      'screen.clear()',
+      'screen.face("skull")',
+      'screen.show()',
+      'print("done")',
+      '',
+    ].join('\n'));
+    const state = await until('radio messages checks', async () => {
+      const state = await evaluate(`({
+        error: (() => {
+          const element = document.querySelector("#error-message");
+          return element?.getClientRects().length ? element.innerText.trim() : "";
+        })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^done$/m.test(state.console) && state.console;
+    }, 30000).catch(async error => {
+      const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+      throw new Error(error.message + ' | console: ' + String(text).slice(0, 300));
+    });
+    const failures = state.split('\n').filter(line => line.startsWith('FAIL '));
+    if (failures.length) throw new Error(failures.join(', '));
+    // The skull of the library: 8x8 bitmap, the top row 0x3C (left cell off),
+    // the third row 0xDB (an eye socket off), the last row 0x5A, drawn in yellow.
+    const pixels = await evaluate(`
+      (() => {
+        const screen = document.querySelector(".canvas-steami-screen");
+        const size = Math.floor(screen.width * 11 / 128);
+        const x = Math.floor(screen.width / 2) - 4 * size;
+        const context = screen.getContext("2d");
+        const at = (row, col) => Array.from(context.getImageData(
+          x + col * size + Math.floor(size / 2), x + row * size + Math.floor(size / 2), 1, 1).data);
+        return {top: at(0, 0), jaw: at(4, 0), socket: at(2, 2), cheek: at(2, 1), teeth: at(7, 1), gap: at(7, 0)};
+      })()
+    `);
+    // V1a and V1b have a grey screen: the yellow shows as a light grey there.
+    const yellow = ([r, g, b]) => r > 200 && g > 200 && (revision !== 'V1c' || b < 120);
+    if (yellow(pixels.top) || !yellow(pixels.jaw) || !yellow(pixels.cheek) || yellow(pixels.socket) || !yellow(pixels.teeth) || yellow(pixels.gap)) {
+      throw new Error('The skull is not drawn like the library: ' + JSON.stringify(pixels));
+    }
+  } catch (error) {
+    const failure = revision + '-radio-messages-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testRadioBetweenEditors(revision, result) {
   // steamicc/interfaces#180: as the micro:bit radio of Vittascience, two
   // simulated boards talk through the multiEditor entry of localStorage. Two
@@ -1330,6 +1441,7 @@ if (options.wiki) {
     for (const [scenario, test] of [
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
+      ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
       ['Thermomètre Bluetooth : le programme du bloc se charge et tourne', testBluetoothThermometer],
       ['Blocs de la zone de configuration : nom de la carte et étalonnages', testBoardConfigBlocks],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],

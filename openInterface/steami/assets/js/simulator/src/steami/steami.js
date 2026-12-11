@@ -841,6 +841,69 @@ const $builtinmodule = function () {
         }
     };
 
+    // The kit's messages (micropython-steami-lib radio.py and radio_msg.py,
+    // v0.69.0): validated like the library, then sent into the void, because
+    // the simulated board is alone on the air.
+    const radioMessageMax = 128;
+    const radioUtf8 = text => new TextEncoder().encode(text).length;
+    // Python's "%g" of a finite number.
+    function radioFormatG(number) {
+        if (number === 0) return Object.is(number, -0) ? "-0" : "0";
+        const [mantissa, exponent] = number.toExponential(5).split("e");
+        const power = Number(exponent);
+        const trim = text => text.includes(".") ? text.replace(/\.?0+$/, "") : text;
+        if (power < -4 || power >= 6) {
+            return trim(mantissa) + "e" + (power < 0 ? "-" : "+") + String(Math.abs(power)).padStart(2, "0");
+        }
+        return trim(number.toFixed(5 - power));
+    }
+    // The body of a message as the library builds it, checked: its length in bytes.
+    function radioBodyLength(name, value) {
+        const isText = Sk.builtin.checkString(value);
+        if (name === undefined) {
+            if (!isText) throw new Sk.builtin.ValueError("value must be a text");
+            return radioUtf8(js(value));
+        }
+        if (!Sk.builtin.checkString(name) || js(name).includes("\0")) {
+            throw new Sk.builtin.ValueError("name must be a text without NUL");
+        }
+        let text;
+        if (isText) {
+            text = js(value);
+        } else if (value instanceof Sk.builtin.float_) {
+            const number = js(value);
+            if (!Number.isFinite(number)) throw new Sk.builtin.ValueError("value must be a finite number");
+            text = radioFormatG(number);
+        } else if (typeof js(value) === "boolean" || Sk.builtin.checkInt(value)) {
+            // A bool is sent as the int 1 or 0.
+            text = typeof js(value) === "boolean" ? (js(value) ? "1" : "0") : js(new Sk.builtin.str(value));
+        } else {
+            throw new Sk.builtin.ValueError("value must be an int, a float or a text");
+        }
+        return radioUtf8(js(name)) + 1 + radioUtf8(text);
+    }
+    function radioCheckBody(name, value) {
+        const length = radioBodyLength(name, value);
+        if (length > radioMessageMax) {
+            throw new Sk.builtin.ValueError(`message of ${length} bytes, ${radioMessageMax} at most: shorten it`);
+        }
+    }
+
+    // The key of the kit, "(n, e)": parsed by hand, nothing is evaluated (steami/keys.py).
+    const keySpace = "[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+    define(module, "key_from_text", ["text"], text => {
+        const fail = () => new Sk.builtin.ValueError(
+            "a key is two integers, such as '(n, e)': " + Sk.misceval.objectRepr(text).v);
+        if (!Sk.builtin.checkString(text)) throw new Sk.builtin.ValueError("a key is a text such as '(n, e)'");
+        let source = js(text).replace(new RegExp(`^${keySpace}+|${keySpace}+$`, "g"), "");
+        if ((source.startsWith("(") && source.endsWith(")")) || (source.startsWith("[") && source.endsWith("]"))) {
+            source = source.slice(1, -1);
+        }
+        const parts = source.replace(/,/g, " ").split(new RegExp(`${keySpace}+`)).filter(Boolean);
+        if (parts.length !== 2 || parts.some(part => !/^[0-9]+$/.test(part))) throw fail();
+        return new Sk.builtin.tuple(parts.map(part => Sk.misceval.callsimArray(Sk.builtin.int_, [py(part)])));
+    });
+
     classFor("Radio", (members) => {
         defineHandle(members, "STM32WB55");
         define(members, "name", ["self"], () => py(radioDefaultName));
@@ -877,6 +940,27 @@ const $builtinmodule = function () {
             radioHear();
             return none;
         }, [py(true)]);
+        define(members, "set_group", ["self", "group"], (_, group) => {
+            const value = js(group);
+            const isInt = typeof value === "boolean" || (Sk.builtin.checkInt(group) && !(group instanceof Sk.builtin.float_));
+            const number = Number(value);
+            if (!isInt || !(number >= 0 && number <= 255)) {
+                throw new Sk.builtin.ValueError(`group is ${Sk.misceval.objectRepr(group).v}, 0 to 255 expected`);
+            }
+            return none;
+        });
+        define(members, "send", ["self", "text"], (_, text) => {
+            radioCheckBody(undefined, text);
+            return none;
+        });
+        define(members, "send_value", ["self", "name", "value"], (_, name, value) => {
+            radioCheckBody(name, value);
+            return none;
+        });
+        // Nobody else is on the air: nothing is heard, nothing is being sent, nothing to show.
+        define(members, "receive", ["self"], () => none);
+        define(members, "sending", ["self"], () => py(false));
+        define(members, "show_activity", ["self", "screen", "on"], () => none, [py(true)]);
         define(members, "scan", ["self", "duration_ms"], (_, duration) => {
             if (js(duration) <= 0) throw new Sk.builtin.ValueError("duration_ms must be > 0");
             air.table.clear();
@@ -1146,7 +1230,8 @@ const $builtinmodule = function () {
         surprised: [0x00, 0x24, 0x24, 0x00, 0x18, 0x24, 0x24, 0x18],
         sleeping: [0x00, 0x00, 0x66, 0x00, 0x00, 0x18, 0x18, 0x00],
         angry: [0x00, 0x42, 0x24, 0x24, 0x00, 0x3c, 0x42, 0x00],
-        love: [0x00, 0x66, 0xff, 0xff, 0x7e, 0x3c, 0x18, 0x00]
+        love: [0x00, 0x66, 0xff, 0xff, 0x7e, 0x3c, 0x18, 0x00],
+        skull: [0x3c, 0x7e, 0xdb, 0xdb, 0xff, 0x7e, 0x3c, 0x5a]
     };
 
     classFor("Screen", (members) => {
@@ -1492,7 +1577,7 @@ const $builtinmodule = function () {
                 }
             }
             return none;
-        }, [py(false), light]);
+        }, [py(false), py([255, 255, 0])]); // the yellow of the idle eyes, as in v0.69.0
     });
     return module;
 };
