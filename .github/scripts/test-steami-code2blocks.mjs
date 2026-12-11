@@ -79,6 +79,10 @@ const BOARD_CONFIG_PROGRAM = await fixtureProgram('carte-nom-etalonnage.py');
 const BLE_THERMOMETER_PROGRAM = await fixtureProgram('thermometre-bluetooth.py');
 const RADIO_MESSAGES_PROGRAM = await fixtureProgram('radio-messages.py');
 const KIT_CH04_CLIENT_PROGRAM = await fixtureProgram('kit-ch04-client.py');
+const KIT_CH04_CLIENT_FULL_PROGRAM = await fixtureProgram('kit-ch04-client-complet.py');
+const KIT_CH04_SERVER_PROGRAM = await fixtureProgram('kit-ch04-serveur.py');
+const KIT_CH10_CLIENT_PROGRAM = await fixtureProgram('kit-ch10-client.py');
+const KIT_CH10_SERVER_PROGRAM = await fixtureProgram('kit-ch10-serveur.py');
 const KIT_CH11_ATTACKER_PROGRAM = await fixtureProgram('kit-ch11-malveillante.py');
 const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
 
@@ -2347,6 +2351,60 @@ while True:
       'math_RSA_generate_keys(8)', 'math_RSA_cipher_message(', 'math_RSA_decipher_message(', 'key_from_text('],
     // The modular power helper is written once for the two blocks that use it.
     regenMustMatch: [String.raw`^(?![\s\S]*def math_mod_pow[\s\S]*def math_mod_pow)[\s\S]*def math_mod_pow`],
+  },
+  {
+    // steamicc/interfaces#224: the radio activity block generates the screen init, which the learned translation
+    // used to ignore: the screen blocks next to it stayed code.
+    name: 'radio-activity-keeps-screen-blocks',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+
+steami_radio.set_group(1)
+steami_screen.clear()
+steami_screen.title('Client')
+steami_screen.show()
+steami_radio.show_activity(steami_screen)
+`,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+    regenMustInclude: ["steami_screen.title('Client')\n", 'steami_radio.show_activity(steami_screen)\n'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch04-client-full',
+    code: KIT_CH04_CLIENT_FULL_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch04-server',
+    code: KIT_CH04_SERVER_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch10-client',
+    code: KIT_CH10_CLIENT_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
+  },
+  {
+    // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
+    name: 'radio-activity-kit-ch10-server',
+    code: KIT_CH10_SERVER_PROGRAM,
+    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
+      'display_steami_show'],
+    forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
   },
   {
     name: 'exec-of-a-text',
