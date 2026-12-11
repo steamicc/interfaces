@@ -116,13 +116,15 @@ Blockly.Python.communication_steami_radio_name = () => steamiReading("Radio", "n
 // message pending, so that a message goes to the block that asks for its kind (0 string, 1 number, 2 value) and not to
 // the first block polled. Each block registers its kind once, before the program (steami_radio_asked): a pending message
 // that no block of the program asks for is dropped, it would block the next ones. A message that a block of the program
-// asks for, but that none took, is dropped too when the same block sees it twice (steami_radio_seen: one full turn of
-// the loop passed and no reachable block of its kind took it, the block asking for it sits in an if never taken).
+// asks for, but that none took, is dropped too once every block of the asked kind has seen it and one sees it again
+// (steami_radio_seen against steami_radio_asked: one full turn of the loop passed and no reachable block of its kind took it).
 // `!= None` and not `is not None`: py2vitta writes the comparison that way, and the helper must come back unchanged.
-function steamiRadioTake(want) {
+function steamiRadioTake(want, block) {
     steamiInstance("Radio");
     Blockly.Python.addFunction("steami_radio_take", FUNCTIONS_STEAMI.RADIO_TAKE);
-    Blockly.Python.addPowerOn("steami_radio_asked_" + want, `steami_radio_asked.append(${want})`);
+    // One registration per block (not per kind): the helper counts the blocks of a kind, so that a message is dropped
+    // only after a full turn (each block of the kind has seen it once), not when two blocks of one kind follow each other.
+    Blockly.Python.addPowerOn("steami_radio_asked_" + want + "_" + block.id, `steami_radio_asked.append(${want})`);
     return `steami_radio_take(${want})`;
 }
 
@@ -155,21 +157,21 @@ Blockly.Python.communication_steami_radio_sendValue = (block) =>
     steamiInstance("Radio") + `.send_value(${steamiValue(block, "NAME", "''")}, ${steamiRadioValue(block)})` + NEWLINE;
 
 Blockly.Python.communication_steami_radio_onStringReceived = function (block) {
-    const take = steamiRadioTake(0);
+    const take = steamiRadioTake(0, block);
     const data = steamiRadioVariable(block, "VAR");
     const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
     return `${data} = ${take}` + NEWLINE + `if ${data} != None:` + NEWLINE + body;
 };
 
 Blockly.Python.communication_steami_radio_onNumberReceived = function (block) {
-    const take = steamiRadioTake(1);
+    const take = steamiRadioTake(1, block);
     const data = steamiRadioVariable(block, "VAR");
     const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
     return `${data} = ${take}` + NEWLINE + `if ${data} != None:` + NEWLINE + body;
 };
 
 Blockly.Python.communication_steami_radio_onValueReceived = function (block) {
-    const take = steamiRadioTake(2);
+    const take = steamiRadioTake(2, block);
     const name = steamiRadioVariable(block, "VAR_NAME");
     const value = steamiRadioVariable(block, "VAR_VALUE");
     const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;

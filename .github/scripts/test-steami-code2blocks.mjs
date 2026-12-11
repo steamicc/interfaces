@@ -4027,13 +4027,13 @@ try {
       exclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(1)'],
     },
     {
-      name: 'radio receive blocks write the helper once and register each kind once',
+      name: 'radio receive blocks write the helper once and register each block (the helper counts the blocks of a kind)',
       xml: seq(radioReceive('onString', 'stringData', print('stringData')),
         radioReceive('onString', 'stringData', print('stringData')),
         radioReceive('onValue', null, print('value'))),
       include: ['steami_radio_asked.append(0)\n', 'steami_radio_asked.append(2)\n'],
       exclude: ['steami_radio_asked.append(1)', /def steami_radio_take[\s\S]*def steami_radio_take/,
-        /steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)/],
+        /steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)[\s\S]*steami_radio_asked\.append\(0\)/],
     },
     {
       name: 'a disabled radio receive block does not register its kind',
@@ -4248,6 +4248,20 @@ try {
     {
       name: 'two blocks of the same kind share one message: it goes to one of them',
       blocks: [onString, radioReceive('onString', 'stringData', print('stringData'))], count: 2, queue: queue(string('a')),
+      printed: ['a'],
+    },
+    {
+      name: 'two blocks of one kind before the block of the message: the message is not dropped within the turn',
+      blocks: [onString, radioReceive('onString', 'stringData', print('stringData')), onNumber], count: 1, queue: queue(number(7)),
+      printed: ['7'],
+    },
+    {
+      // The value block is never reached: the string block sees the value once, a full turn later it is dropped, and the
+      // string behind it arrives.
+      name: 'a value dropped after one full turn, then the string arrives',
+      blocks: [stmt('controls_if', '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field>' +
+        `</block></value><statement name="DO0">${onValue(null)}</statement>`), onString],
+      count: 3, queue: queue(named('n', 5), string('a')),
       printed: ['a'],
     },
     {

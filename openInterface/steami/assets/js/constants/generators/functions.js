@@ -63,7 +63,7 @@ const FUNCTIONS_STEAMI = {
     if kind == want:
         steami_radio_pending.pop(0)
         return message[2] if want < 2 else (message[1], message[2])
-    if kind not in steami_radio_asked or want in steami_radio_seen:
+    if kind not in steami_radio_asked or len([w for w in steami_radio_seen if w == want]) >= len([k for k in steami_radio_asked if k == want]):
         steami_radio_pending.pop(0)
     else:
         steami_radio_seen.append(want)
