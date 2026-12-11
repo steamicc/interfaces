@@ -116,7 +116,7 @@ const STEAMI_ALL_CLASSES = new Set([
 	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
 	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
 ]);
-const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', 'tone', 'no_tone']);
+const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', 'tone', 'no_tone', 'key_from_text']);
 // Statements of the module whose bodies are still the module scope, with
 // their clauses and blocks (the normalizer's scan_non_steami_bindings).
 const MODULE_SCOPE_COMPOUNDS = new Set([
@@ -1014,7 +1014,7 @@ const STEAMI_EXPORT_NAMES = new Set([
 	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
 	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
 	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
-	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'Chip', 'Status', 'tone', 'no_tone',
+	'PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29', 'Steami', 'Function', 'Chip', 'Status', 'tone', 'no_tone', 'key_from_text',
 	'BLACK', 'WHITE', 'RED', 'GREEN', 'BLUE', 'YELLOW', 'CYAN', 'MAGENTA', 'ORANGE',
 	'GRAY', 'LIGHT', 'DARK', 'GRID_DARK', '*',
 ]);
@@ -1992,6 +1992,17 @@ wrapPrototype('tone', function (type, identifier, values, mutations, statementsN
 	// lib default duration_ms=0: continuous until no_tone().
 	const duration = unwrapInt(positional[1] || kwargs.duration_ms || numNode(0));
 	return makeBlock('io_steami_tone', {}, { FREQ: freq, DURATION: duration });
+});
+
+// « convertir le texte en clé »: key_from_text(text) of the library. The block sits among the RSA blocks of the
+// maths category, whose blocks are not learned: its translation is written by hand, like the one of the tone blocks.
+wrapPrototype('key_from_text', function (type, identifier, values, mutations, statementsNode) {
+	if (!isSteamiToneFunction('key_from_text', identifier)) return null;
+	if (lostArguments(statementsNode)) return null;
+	const a = bindArgs(statementsNode, ['text']);
+	if (!a) return null;
+	markSteamiUsed();
+	return makeBlock('communication_steami_keyFromText', {}, { TEXT: a.text });
 });
 
 wrapPrototype('no_tone', function (type, identifier) {

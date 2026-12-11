@@ -235,7 +235,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
             ]
         },
         {
-            "label": "%{BKY_SUBCATEGORY_BLUETOOTH_BLE}",
+            "label": "%{BKY_SUBCATEGORY_INTEGRATED_RADIO}",
             "blocks": [
                 'communication_steami_radio_config',
                 'communication_steami_radio_sendString',
@@ -244,8 +244,12 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'communication_steami_radio_onStringReceived',
                 'communication_steami_radio_onNumberReceived',
                 'communication_steami_radio_onValueReceived',
-                'communication_steami_radio_showActivity',
-                'communication_steami_keyFromText',
+                'communication_steami_radio_showActivity'
+            ]
+        },
+        {
+            "label": "%{BKY_SUBCATEGORY_BLUETOOTH_BLE}",
+            "blocks": [
                 'communication_steami_radio_advertise',
                 'communication_steami_radio_interval',
                 'communication_steami_radio_stopAdvertising',
@@ -437,10 +441,16 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'math_steami_intDivide',
                 'math_constrain',
                 'math_random_float',
-                'math_atan2',
+                'math_atan2'
+            ]
+        },
+        {
+            "label": "%{BKY_SUBCATEGORY_ENCRYPTION}",
+            "blocks": [
                 'math_RSA_generate_keys',
                 'math_RSA_cipher_message',
-                'math_RSA_decipher_message'
+                'math_RSA_decipher_message',
+                'communication_steami_keyFromText'
             ]
         }
     ],

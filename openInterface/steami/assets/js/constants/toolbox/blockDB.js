@@ -78,7 +78,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_playComputerFrequency": this.Set.number("FREQUENCY", 440),
             // communication - bluetooth
             "communication_BLE_SendData": this.Set.text('DATA', "{hello}"),
-            "communication_steami_radio_config": this.Set.number("GROUP", 1),
+            "communication_steami_radio_config": this.Set.number("GROUP", 0),
             "communication_steami_radio_sendString": this.Set.text("STR", "{radioMessage}"),
             "communication_steami_radio_sendNumber": this.Set.number("N", 1),
             "communication_steami_radio_sendValue": this.Set.text("NAME", "pi") + this.Set.number("VALUE", 3.14),
