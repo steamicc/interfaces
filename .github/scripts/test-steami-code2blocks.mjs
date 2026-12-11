@@ -3875,6 +3875,66 @@ try {
     }
   }
 
+  // RSA blocks: the modular power helper is written once whichever blocks use it, and the program runs
+  // (the cipher and the decipher blocks both call it).
+  const keyOf = (n, e) => `<block type="lists_create_with"><mutation items="2"></mutation>` +
+    `<value name="ADD0">${numXml(n)}</value><value name="ADD1">${numXml(e)}</value></block>`;
+  const rsaCipher = (message, key) => `<block type="math_RSA_cipher_message"><value name="MESSAGE">${message}</value>` +
+    `<value name="KEY">${key}</value></block>`;
+  const rsaDecipher = (message, key) => `<block type="math_RSA_decipher_message"><value name="MESSAGE">${message}</value>` +
+    `<value name="KEY">${key}</value></block>`;
+  const RSA_PROGRAMS = [
+    {name: 'the cipher block alone', uses: [rsaCipher(textXml('Hi'), keyOf(3233, 17))], helpers: 1},
+    {name: 'the decipher block alone', uses: [rsaDecipher(textXml('1 2'), keyOf(3233, 2753))], helpers: 1},
+    {name: 'the cipher and the decipher blocks together',
+      uses: [rsaCipher(textXml('Hi'), keyOf(3233, 17)), rsaDecipher(textXml('1 2'), keyOf(3233, 2753))], helpers: 1},
+  ];
+  for (const rp of RSA_PROGRAMS) {
+    const xml = seq(...rp.uses.map(use => stmt('communication_serialWrite', `<value name="TEXT">${use}</value>`)));
+    const code = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(xml)} + '</statement></block></xml>'), ws);
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const helpers = (code.match(/^def math_mod_pow\(/gm) || []).length;
+    const ok = !code.startsWith('ERR: ') && helpers === rp.helpers;
+    console.log(`${ok ? 'PASS' : 'FAIL'} RSA helper: ${rp.name} writes the modular power function ${rp.helpers} time(s)`);
+    if (!ok) {
+      failed += 1;
+      console.log(`found ${helpers}`);
+      console.log(code);
+    }
+  }
+  {
+    // The enciphered text deciphers back to the message, with the key pair of the textbook example (3233 = 61 * 53).
+    const xml = stmt('variables_set', `<field name="VAR">c</field><value name="VALUE">${rsaCipher(textXml('Hi!'), keyOf(3233, 17))}</value>`)(
+      stmt('communication_serialWrite', `<value name="TEXT">${rsaDecipher(cond('c'), keyOf(3233, 2753))}</value>`)(null));
+    const code = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(xml)} + '</statement></block></xml>'), ws);
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', code], {encoding: 'utf8', timeout: 20000});
+    const ok = run !== null && run.status === 0 && run.stdout === 'Hi!\n';
+    console.log(`${ok ? 'PASS' : 'FAIL'} RSA helper: the cipher and decipher blocks run together and give the message back`);
+    if (!ok) {
+      failed += 1;
+      console.log(run ? `${run.stdout}${run.stderr}` : code);
+    }
+  }
+
   // A PWM pin missing from the menu falls back to the first PWM pin: the
   // variable is named after the pin it declares (steamicc/interfaces#156).
   const pwmFallback = await tab.evaluate(`(() => {
