@@ -486,6 +486,21 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "inputsInline": true,
         "previousStatement": null,
         "nextStatement": null
+    },
+    {
+        "type": "communication_steami_keyFromText",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_KEYFROMTEXT_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_KEYFROMTEXT_TOOLTIP}",
+        "style": "communication_blocks",
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEXT",
+                "check": "String"
+            }
+        ],
+        "inputsInline": true,
+        "output": "Array"
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
 

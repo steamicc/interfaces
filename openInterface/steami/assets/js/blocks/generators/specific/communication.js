@@ -164,6 +164,27 @@ Blockly.Python.communication_steami_radio_onValueReceived = function (block) {
     return `${name}, ${value} = ${take}` + NEWLINE + `if ${name} != None:` + NEWLINE + body;
 };
 
+// The helpers of the common RSA blocks (loaded before this file), in the form the Python to blocks translation
+// recognizes: same code, written as ast.unparse prints it (constants/generators/functions.js).
+Object.assign(FUNCTIONS, {
+    DEF_MATH_GCD: FUNCTIONS_STEAMI.RSA_GCD,
+    DEF_MATH_GCDE: FUNCTIONS_STEAMI.RSA_GCDE,
+    DEF_MATH_IS_PRIME: FUNCTIONS_STEAMI.RSA_IS_PRIME,
+    DEF_MATH_GENERATE_PRIME: FUNCTIONS_STEAMI.RSA_GENERATE_PRIME,
+    DEF_MATH_RSA_GENERATE_KEYS: FUNCTIONS_STEAMI.RSA_GENERATE_KEYS,
+    DEF_MATH_MOD_POW: FUNCTIONS_STEAMI.RSA_MOD_POW,
+    DEF_MATH_RSA_CIPHER_MESSAGE: FUNCTIONS_STEAMI.RSA_CIPHER,
+    DEF_MATH_RSA_DECIPHER_MESSAGE: FUNCTIONS_STEAMI.RSA_DECIPHER,
+});
+
+// A key written as a text, such as "(3233, 17)" or "3233 17", read back as the pair (n, e) the RSA blocks use. The
+// library function reads the text itself (no eval) and raises ValueError when it is not a key: an empty input gives
+// the example key (the library's blocks test runs every block with empty inputs, and an empty text is not a key).
+Blockly.Python.communication_steami_keyFromText = function (block) {
+    steamiImport("key_from_text");
+    return [`key_from_text(${steamiValue(block, "TEXT", "'(3233, 17)'")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 Blockly.Python.communication_steami_radio_showActivity = () => {
     const radio = steamiInstance("Radio");
     return `${radio}.show_activity(${steamiInstance("Screen")})` + NEWLINE;
