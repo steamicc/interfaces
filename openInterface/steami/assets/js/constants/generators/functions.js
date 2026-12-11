@@ -42,7 +42,32 @@ const FUNCTIONS_STEAMI = {
             ble.gatts_write(handle, bytes([hundredths & 255, hundredths >> 8 & 255]))
     ble.irq(irq)
     ble.gap_advertise(250000, adv_data=advert, connectable=True)
-    return publish`
+    return publish`,
+    RADIO_TAKE: `def steami_radio_take(want):
+    if not steami_radio_pending:
+        heard = steami_radio.receive()
+        if heard != None:
+            steami_radio_pending.append(heard)
+    if not steami_radio_pending:
+        return None if want < 2 else (None, None)
+    message = steami_radio_pending[0]
+    if message[0] == 0:
+        kind = 0
+    elif message[0] == 3 and message[1] == '':
+        kind = 3
+    elif message[1]:
+        kind = 2
+    else:
+        kind = 1
+    if kind == want:
+        steami_radio_pending.pop(0)
+        return message[2] if want < 2 else (message[1], message[2])
+    if kind not in steami_radio_asked:
+        steami_radio_pending.pop(0)
+    return None if want < 2 else (None, None)
+
+steami_radio_pending = []
+steami_radio_asked = []`
 };
 function steamiImport(name) {
     Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));

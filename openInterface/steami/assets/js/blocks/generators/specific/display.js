@@ -99,6 +99,15 @@ const STEAMI_STRAIGHT_STATEMENTS = new Set([
     "io_steami_padWrite",
 ]);
 
+// Blocks that run their DO branch when an event is polled, as an if without else: the button states and the
+// radio messages (their helper only reads the messages already heard, it does not wait).
+const STEAMI_EVENT_BLOCKS = new Set([
+    "io_steami_onSwitchButtonState",
+    "communication_steami_radio_onStringReceived",
+    "communication_steami_radio_onNumberReceived",
+    "communication_steami_radio_onValueReceived",
+]);
+
 // Loops that end: they may run zero times, so they never show for sure.
 const STEAMI_FINITE_LOOPS = new Set(["controls_repeat", "controls_for", "controls_forEach"]);
 
@@ -140,7 +149,7 @@ function steamiRawScreenCall(block) {
 }
 
 function steamiBranches(block) {
-    if (block.type === "io_steami_onSwitchButtonState") return {names: ["DO"], exhaustive: false};
+    if (STEAMI_EVENT_BLOCKS.has(block.type)) return {names: ["DO"], exhaustive: false};
     const names = [];
     for (let i = 0; block.getInput("IF" + i); i++) names.push("DO" + i);
     const exhaustive = Boolean(block.getInput("ELSE"));
@@ -157,7 +166,7 @@ function steamiAnalyzeBlock(block) {
         || type === "display_steami_setOledBackground" || STEAMI_SELF_SHOWING.has(type)) return STEAMI_SHOWS;
     if (type.startsWith("display_steami_") || STEAMI_STRAIGHT_STATEMENTS.has(type)) return STEAMI_FALLTHROUGH;
     if (type === "untranslatable_block") return steamiRawScreenCall(block);
-    if (type === "controls_if" || type === "io_steami_onSwitchButtonState") {
+    if (type === "controls_if" || STEAMI_EVENT_BLOCKS.has(type)) {
         const {names, exhaustive} = steamiBranches(block);
         const states = names.map((name) => steamiAnalyzeChain(block.getInputTargetBlock(name)));
         if (states.includes(STEAMI_ABORT)) return STEAMI_ABORT;
@@ -190,7 +199,7 @@ function steamiShowFollows(block) {
         // The block holding this chain in one of its statement inputs. Out of a
         // loop, a function or the program, the show would come too late.
         const parent = inner.getSurroundParent();
-        if (!parent || (parent.type !== "controls_if" && parent.type !== "io_steami_onSwitchButtonState")) break;
+        if (!parent || (parent.type !== "controls_if" && !STEAMI_EVENT_BLOCKS.has(parent.type))) break;
         state = steamiAnalyzeChain(parent.getNextBlock());
         inner = parent;
     }
