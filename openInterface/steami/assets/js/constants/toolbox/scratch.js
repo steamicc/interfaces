@@ -131,6 +131,7 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'display_steami_addOledText',
                 'display_steami_textPixels',
                 'display_steami_textAt',
+                'display_steami_scroll',
                 'display_steami_setOledPixel',
                 'display_steami_drawOledLine',
                 'display_steami_setOledBackground',

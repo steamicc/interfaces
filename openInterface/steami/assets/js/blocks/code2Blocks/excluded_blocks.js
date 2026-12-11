@@ -50,6 +50,7 @@ const AUTHORIZED_BLOCKS_DISPLAY = [
     "display_steami_textWidth",
     "display_steami_toPixels",
     "display_steami_textAt",
+    "display_steami_scroll",
     "display_steami_screenColor",
     "display_steami_screenColorRgb",
 ];

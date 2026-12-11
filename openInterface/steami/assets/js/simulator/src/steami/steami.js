@@ -48,7 +48,7 @@ const $builtinmodule = function () {
         "is_shaken", "is_falling", "calibrate",
         "red", "green", "blue", "rgb", "is_pressed", "was_pressed", "was_released", "get_presses",
         "wait_for_press", "level_ready", "frequency", "is_loud", "peak", "dbfs", "readinto",
-        "clear", "show", "text", "pixel", "line", "circle", "rect", "title", "subtitle",
+        "clear", "show", "text", "scroll", "pixel", "line", "circle", "rect", "title", "subtitle",
         "value", "gauge", "bar", "graph", "menu", "face", "watch", "compass", "arc", "triangle",
         "set_input", "set_output", "write", "set_name", "write_line"
     ]);
@@ -1317,6 +1317,49 @@ const $builtinmodule = function () {
             ctx.restore();
             return none;
         }, [py("CENTER"), white, py(1)]);
+        // The library's scroll(): the rows of the middle band are cleared to black and the text slides in from the
+        // right, 2 px per frame, 8 px per character, one frame shown per step; blocking, the band stays black.
+        define(members, "scroll", ["self", "text", "delay_ms", "color"], (_, value, delay, ink) => {
+            if (!(value instanceof Sk.builtin.str)) {
+                throw new Sk.builtin.TypeError("object of type '" + Sk.abstr.typeName(value) + "' has no len()");
+            }
+            if (!(delay instanceof Sk.builtin.int_ || delay instanceof Sk.builtin.float_)) {
+                throw new Sk.builtin.TypeError("delay_ms must be a number");
+            }
+            const content = [...js(value)];
+            if (!content.length) return none;
+            const size = panelSize();
+            const height = 8 * glyphFactor();
+            const advance = 8;
+            const step = 2;
+            const top = Math.floor(size / 2) - Math.floor(height / 2);
+            const frames = Math.ceil((size + content.length * advance) / step);
+            const ink2 = color(ink === none ? white : ink);
+            const drawFrame = (i) => {
+                const x = size - i * step;
+                const ctx = context();
+                ctx.fillStyle = color(black);
+                ctx.fillRect(0, top, size, height);
+                const first = Math.max(0, Math.floor(-x / advance));
+                const last = Math.min(content.length, Math.floor((size - x + advance - 1) / advance));
+                if (first < last) {
+                    const part = content.slice(first, last).join("");
+                    ctx.save();
+                    ctx.translate(x + first * advance, top);
+                    ctx.font = height + "px monospace";
+                    ctx.scale(advance / ctx.measureText("M").width, 1);
+                    text(part, 0, 0, ink2, "left", height, Math.max(1, ctx.measureText(part).width));
+                    ctx.restore();
+                }
+                showFrame();
+            };
+            const run = (i) => {
+                drawFrame(i);
+                if (i >= frames) return none;
+                return Sk.misceval.chain(Simulator.sleep_ms(Math.max(0, js(delay)), 0), () => run(i + 1));
+            };
+            return run(1);
+        }, [py(80), white]);
         define(members, "pixel", ["self", "x", "y", "color"], (_, x, y, ink) => {
             const ctx = context();
             ctx.fillStyle = color(ink);

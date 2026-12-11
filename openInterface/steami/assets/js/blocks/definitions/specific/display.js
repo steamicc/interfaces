@@ -242,6 +242,24 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "nextStatement": null
     },
     {
+        "type": "display_steami_scroll",
+        "message0": "%{BKY_DISPLAY_STEAMI_SCROLL_TITLE}",
+        "style": "display_blocks",
+        "tooltip": "%{BKY_DISPLAY_STEAMI_SCROLL_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl"
+        ],
+        "args0": [
+            {
+                "type": "input_value",
+                "name": "TEXT"
+            }
+        ],
+        "inputsInline": true,
+        "previousStatement": null,
+        "nextStatement": null
+    },
+    {
         "type": "display_steami_value",
         "message0": "%{BKY_DISPLAY_STEAMI_VALUE_TITLE}",
         "style": "display_blocks",
