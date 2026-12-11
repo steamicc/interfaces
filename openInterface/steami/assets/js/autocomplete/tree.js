@@ -125,6 +125,7 @@ function getSpecificCompleterTrees() {
         fn("rotate(rotate)", null, "SSD1327_ROTATE"),
         fn("invert(invert)", null, "SSD1327_INVERT"),
         fn("show()", null, "SSD1327_SHOW"),
+        fn("show_rows(y, h)", null),
         fn("lookup(data)", null, "SSD1327_LOOKUP"),
         fn("linear_lookup()", null),
         fn("fill(col)", null, "SSD1327_FILL"),
@@ -371,7 +372,8 @@ function getSpecificCompleterTrees() {
             "rect(x, y, w, h, color=WHITE, fill=False)": null,
             "triangle(x0, y0, x1, y1, x2, y2, color=WHITE, fill=False)": null,
             "arc(cx, cy, r, start_deg, sweep_deg, color=WHITE, width=1)": null, "pixel(x, y, color=WHITE)": null,
-            "clear(color=BLACK)": null, "show()": null
+            "clear(color=BLACK)": null, "show()": null,
+            "scroll(text, delay_ms=80, color=None)": null
         }
     };
     // Constants and properties of the function classes (name: type).
