@@ -43,6 +43,10 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "sensors_steami_magnetometerCalibrationOk": this.Set.number("SECONDS", 12),
             "sensors_steami_isNear": this.Set.number("THRESHOLD", 100),
             "io_steami_padWrite": this.Set.number("VALUE", 0),
+            "io_steami_exec": this.Set.text("CODE", "print('Hello World')"),
+            // Primes of 8 bits: the kit keeps its messages under 128 bytes, and each enciphered character takes at
+            // most 6 bytes with them.
+            "math_RSA_generate_keys": this.Set.number("PRIME_LENGTH", 8),
             "communication_steami_usb_name": this.Set.text("NAME", "DATA") + this.Set.text("EXT", "CSV"),
             "communication_steami_usb_write": this.Set.text("TEXT"),
             "io_steami_tone": this.Set.number("FREQ", 440) + this.Set.number("DURATION", 250),
@@ -78,6 +82,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_steami_radio_sendString": this.Set.text("STR", "{radioMessage}"),
             "communication_steami_radio_sendNumber": this.Set.number("N", 1),
             "communication_steami_radio_sendValue": this.Set.text("NAME", "pi") + this.Set.number("VALUE", 3.14),
+            "communication_steami_keyFromText": this.Set.text("TEXT", "(3233, 17)"),
             "communication_steami_radio_advertise": this.Set.text("NAME", "STeaMi-A") + this.Set.number("VALUE", 0),
             "communication_steami_radio_interval": this.Set.number("MS", 100),
             "communication_steami_radio_scan": this.Set.number("MS", 200),

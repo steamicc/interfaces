@@ -890,6 +890,27 @@ async function testLibraryApi(revision, result) {
 const RADIO_TAKE_HELPER = (await readFile(new URL('fixtures/py2vitta-equal/radio-messages.py', import.meta.url), 'utf8'))
   .match(/^def steami_radio_take[\s\S]*?^steami_radio_asked = \[\]\n/m)[0].trimEnd().split('\n');
 
+// The skull of the library: 8x8 bitmap, the top row 0x3C (left cell off), the third row 0xDB (an eye socket off), the
+// last row 0x5A, drawn in yellow.
+async function checkSkull(evaluate, revision) {
+  const pixels = await evaluate(`
+    (() => {
+      const screen = document.querySelector(".canvas-steami-screen");
+      const size = Math.floor(screen.width * 11 / 128);
+      const x = Math.floor(screen.width / 2) - 4 * size;
+      const context = screen.getContext("2d");
+      const at = (row, col) => Array.from(context.getImageData(
+        x + col * size + Math.floor(size / 2), x + row * size + Math.floor(size / 2), 1, 1).data);
+      return {top: at(0, 0), jaw: at(4, 0), socket: at(2, 2), cheek: at(2, 1), teeth: at(7, 1), gap: at(7, 0)};
+    })()
+  `);
+  // V1a and V1b have a grey screen: the yellow shows as a light grey there.
+  const yellow = ([r, g, b]) => r > 200 && g > 200 && (revision !== 'V1c' || b < 120);
+  if (yellow(pixels.top) || !yellow(pixels.jaw) || !yellow(pixels.cheek) || yellow(pixels.socket) || !yellow(pixels.teeth) || yellow(pixels.gap)) {
+    throw new Error('The skull is not drawn like the library: ' + JSON.stringify(pixels));
+  }
+}
+
 async function testRadioMessages(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -983,26 +1004,69 @@ async function testRadioMessages(revision, result) {
     });
     const failures = state.split('\n').filter(line => line.startsWith('FAIL '));
     if (failures.length) throw new Error(failures.join(', '));
-    // The skull of the library: 8x8 bitmap, the top row 0x3C (left cell off),
-    // the third row 0xDB (an eye socket off), the last row 0x5A, drawn in yellow.
-    const pixels = await evaluate(`
-      (() => {
-        const screen = document.querySelector(".canvas-steami-screen");
-        const size = Math.floor(screen.width * 11 / 128);
-        const x = Math.floor(screen.width / 2) - 4 * size;
-        const context = screen.getContext("2d");
-        const at = (row, col) => Array.from(context.getImageData(
-          x + col * size + Math.floor(size / 2), x + row * size + Math.floor(size / 2), 1, 1).data);
-        return {top: at(0, 0), jaw: at(4, 0), socket: at(2, 2), cheek: at(2, 1), teeth: at(7, 1), gap: at(7, 0)};
-      })()
-    `);
-    // V1a and V1b have a grey screen: the yellow shows as a light grey there.
-    const yellow = ([r, g, b]) => r > 200 && g > 200 && (revision !== 'V1c' || b < 120);
-    if (yellow(pixels.top) || !yellow(pixels.jaw) || !yellow(pixels.cheek) || yellow(pixels.socket) || !yellow(pixels.teeth) || yellow(pixels.gap)) {
-      throw new Error('The skull is not drawn like the library: ' + JSON.stringify(pixels));
-    }
+    await checkSkull(evaluate, revision);
   } catch (error) {
     const failure = revision + '-radio-messages-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+// The kit's RSA program (the fixture of the Python to blocks tests: the helpers of the RSA blocks and a program that
+// uses them), the key read back from a text, and the injection text of the chapter 11 run by exec.
+const KIT_RSA_FIXTURE = await readFile(new URL('fixtures/py2vitta-equal/kit-rsa.py', import.meta.url), 'utf8');
+
+async function testKitRsaExecKey(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    const helpers = KIT_RSA_FIXTURE.slice(0, KIT_RSA_FIXTURE.indexOf('keys = math_RSA_generate_keys(8)')).trimEnd();
+    await startProgram(browser, revision, [
+      helpers,
+      'from steami import Screen',
+      '',
+      'def check(name, ok):',
+      '    print(("ok " if ok else "FAIL ") + name)',
+      '',
+      'keys = math_RSA_generate_keys(8)',
+      'public = keys[0]',
+      'private = keys[1]',
+      'check("keys of 8 bits", public[0] == private[0] and 128 * 128 <= public[0] < 256 * 256)',
+      'chiffre = math_RSA_cipher_message("Bonjour", public)',
+      'check("cipher", chiffre != "Bonjour" and len(chiffre.split()) == 7)',
+      'check("decipher", math_RSA_decipher_message(chiffre, private) == "Bonjour")',
+      'recue = key_from_text(str(public))',
+      'check("key read back from a text", recue == public)',
+      'check("the key read back enciphers", math_RSA_decipher_message(math_RSA_cipher_message("Salut", recue), private) == "Salut")',
+      // The injection of the chapter 11: the second line of the text runs, and draws the skull.
+      'steami_screen = Screen()',
+      'steami_screen.clear()',
+      'exec("1+1\\nsteami_screen.face(\'skull\')")',
+      'steami_screen.show()',
+      'print("done")',
+      '',
+    ].join('\n'));
+    const state = await until('RSA, exec and key from text checks', async () => {
+      const state = await evaluate(`({
+        error: (() => {
+          const element = document.querySelector("#error-message");
+          return element?.getClientRects().length ? element.innerText.trim() : "";
+        })(),
+        console: document.querySelector("#console").innerText,
+      })`);
+      if (state.error) throw new Error('simulator error: ' + state.error.slice(0, 200));
+      return /^done$/m.test(state.console) && state.console;
+    }, 30000).catch(async error => {
+      const text = await evaluate('document.querySelector("#console")?.innerText').catch(() => '');
+      throw new Error(error.message + ' | console: ' + String(text).slice(0, 300));
+    });
+    const failures = state.split('\n').filter(line => line.startsWith('FAIL '));
+    if (failures.length) throw new Error(failures.join(', '));
+    await checkSkull(evaluate, revision);
+  } catch (error) {
+    const failure = revision + '-rsa-exec-echec.png';
     await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
     result.error = error.message;
   } finally {
@@ -1455,6 +1519,7 @@ if (options.wiki) {
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
+      ['RSA, exécuter du code et texte en clé : le programme du kit tourne', testKitRsaExecKey],
       ['Thermomètre Bluetooth : le programme du bloc se charge et tourne', testBluetoothThermometer],
       ['Blocs de la zone de configuration : nom de la carte et étalonnages', testBoardConfigBlocks],
       ['Calibration du magnétomètre enregistrée, révision imposée par Steami.begin()', testMagnetometerSave],

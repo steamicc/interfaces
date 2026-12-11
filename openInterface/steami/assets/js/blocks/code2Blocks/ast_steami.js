@@ -78,7 +78,7 @@ const STEAMI_SENSOR_ZERO_ARG = {
 const STEAMI_BUTTONS = new Set(['A', 'B', 'MENU', 'UP', 'DOWN', 'LEFT', 'RIGHT']);
 const STEAMI_LED_COLORS = new Set(['RED', 'GREEN', 'BLUE']);
 const STEAMI_PADS = new Set(['PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29']);
-const STEAMI_FACES = new Set(['happy', 'sad', 'surprised', 'sleeping', 'angry', 'love']);
+const STEAMI_FACES = new Set(['happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'skull']);
 const STEAMI_FUNCTIONS = new Set([
 	'TEMPERATURE', 'HUMIDITY', 'PRESSURE', 'DISTANCE', 'PROXIMITY',
 	'ACCELEROMETER', 'GYROSCOPE', 'MAGNETOMETER', 'COMPASS',
