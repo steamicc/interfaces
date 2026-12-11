@@ -162,6 +162,9 @@ function steamiAnalyzeBlock(block) {
     const type = block.type;
     // A clear or a background is shown too: by its own show(), or by the show
     // that surely follows it.
+    // scroll() flushes only the rows of its line and blocks until the text has passed: it does not show what is
+    // drawn before it, and a show that would come after it comes too late for that. Like a wait.
+    if (type === "display_steami_scroll") return STEAMI_ABORT;
     if (type === "display_steami_show" || type === "display_steami_clearOledScreen"
         || type === "display_steami_setOledBackground" || STEAMI_SELF_SHOWING.has(type)) return STEAMI_SHOWS;
     if (type.startsWith("display_steami_") || STEAMI_STRAIGHT_STATEMENTS.has(type)) return STEAMI_FALLTHROUGH;
@@ -240,6 +243,13 @@ Blockly.Python.display_steami_show = () => steamiInstance("Screen") + ".show()" 
 Blockly.Python.display_steami_title = function (block) {
     const screen = steamiInstance("Screen");
     return `${screen}.title(${steamiTextArg(block, "TEXT")})` + NEWLINE;
+};
+
+// Like the micro:bit's display.scroll(): str() around anything that is not a text. The method flushes the
+// middle band itself and blocks until the text has left the screen (no show() of its own to add).
+Blockly.Python.display_steami_scroll = function (block) {
+    const screen = steamiInstance("Screen");
+    return `${screen}.scroll(${steamiTextArg(block, "TEXT")})` + NEWLINE;
 };
 
 // The label is optional (steamicc/interfaces#164): empty, nothing is written,

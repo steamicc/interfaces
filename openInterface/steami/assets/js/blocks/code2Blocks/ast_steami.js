@@ -99,7 +99,7 @@ const STEAMI_HANDLE_EXTRA_METHODS = {
 	Screen: new Set([
 		'clear', 'show', 'title', 'subtitle', 'value', 'gauge', 'bar', 'graph',
 		'menu', 'compass', 'watch', 'face', 'text_height', 'text', 'pixel',
-		'line', 'circle', 'rect', 'triangle', 'arc', 'u', 'text_width',
+		'line', 'circle', 'rect', 'triangle', 'arc', 'u', 'text_width', 'scroll',
 	]),
 	UsbFile: new Set(['set_name', 'write_line', 'clear']),
 };
@@ -2254,6 +2254,12 @@ function screenTitle(identifier, statementsNode) {
 
 wrapPrototype('title', function (type, identifier, values, mutations, statementsNode) {
 	return screenTitle(identifier, statementsNode);
+});
+
+// scroll(text) only: a delay or a colour has no input on the block, such a call stays code.
+wrapPrototype('scroll', function (type, identifier, values, mutations, statementsNode) {
+	return screenCall('scroll', identifier, statementsNode, ['text'], {},
+		({ text }) => makeBlock('display_steami_scroll', {}, { TEXT: unwrapStr(text) }));
 });
 
 wrapPrototype('subtitle', function (type, identifier, values, mutations, statementsNode) {
