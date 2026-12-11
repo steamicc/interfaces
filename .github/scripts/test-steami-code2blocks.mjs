@@ -86,6 +86,53 @@ const KIT_CH10_SERVER_PROGRAM = await fixtureProgram('kit-ch10-serveur.py');
 const KIT_CH11_ATTACKER_PROGRAM = await fixtureProgram('kit-ch11-malveillante.py');
 const KIT_RSA_PROGRAM = await fixtureProgram('kit-rsa.py');
 const KIT_CH13_PROGRAM = await fixtureProgram('kit-ch13-chiffre.py');
+const KIT_CH06_CLIENT_PROGRAM = await fixtureProgram('kit-ch06-client.py');
+const KIT_CH06_SERVER_PROGRAM = await fixtureProgram('kit-ch06-serveur.py');
+
+// The helper of the Caesar cipher block, in the form the STeaMi blocks write it (steamicc/interfaces#230).
+const CAESAR_CIPHER_HELPER = `def caesar_cipher(text, shift, mode):
+    result = ''
+    for c in text:
+        if c.isalpha():
+            decalage = shift % 26
+            if mode == 'DECODE':
+                decalage = -decalage
+            base = ord('A') if c.isupper() else ord('a')
+            result = result + chr((ord(c) - base + decalage) % 26 + base)
+        else:
+            result = result + c
+    return result
+`;
+const CAESAR_BRUTE_FORCE_HELPER = `def caesar_cipher_brute_force(text):
+    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']
+    best_results = []
+    best_score = 0
+    print('Message à décrypter : ' + str(text))
+    print('Tentatives de déchiffrement (force brute) :')
+    for key in range(1, 26):
+        attempt = caesar_cipher(text, key, 'DECODE')
+        score = 0
+        lower_text = attempt.lower()
+        for word in known_words:
+            if word in lower_text:
+                score = score + 1
+        key_text = str(key)
+        if key < 10:
+            key_text = ' ' + str(key_text)
+        print('Clé ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')
+        if score > best_score:
+            best_results = [(key, attempt)]
+            best_score = score
+        elif score == best_score:
+            best_results.append((key, attempt))
+    print('\\nMeilleure(s) correspondance(s) :')
+    for best in best_results:
+        key_text = str(best[0])
+        if best[0] < 10:
+            key_text = ' ' + str(key_text)
+        print('>> Clé ' + str(key_text) + ' : ' + str(best[1]))
+    return [best[1] for best in best_results]
+`;
 
 const CASES = [
   {
@@ -2380,6 +2427,73 @@ steami_radio.send_value('', 3)
     regenMustMatch: [String.raw`^(?![\s\S]*def math_mod_pow[\s\S]*def math_mod_pow)[\s\S]*def math_mod_pow`],
   },
   {
+    // steamicc/interfaces#230: the Caesar blocks come back from their Python, in both modes, whatever the text and shift.
+    name: 'caesar-cipher-block-encode',
+    code: CAESAR_CIPHER_HELPER + `
+print(caesar_cipher('Bonjour', 3, 'ENCODE'))
+`,
+    expectTypes: ['text_caesar_cipher'],
+    countTypes: {text_caesar_cipher: 1},
+    regenMustInclude: ["print(caesar_cipher('Bonjour', 3, 'ENCODE'))\n", 'def caesar_cipher(text, shift, mode):\n'],
+    regenMustExclude: ['untranslatable'],
+    fieldsMustInclude: ['text_caesar_cipher.MODE=ENCODE'],
+  },
+  {
+    name: 'caesar-cipher-block-decode-with-variables',
+    code: CAESAR_CIPHER_HELPER + `
+message = 'Ere'
+decalage = 3
+print(caesar_cipher(message, decalage, 'DECODE'))
+`,
+    expectTypes: ['text_caesar_cipher'],
+    countTypes: {text_caesar_cipher: 1},
+    regenMustInclude: ["print(caesar_cipher(message, decalage, 'DECODE'))\n"],
+    regenMustExclude: ['untranslatable'],
+    fieldsMustInclude: ['text_caesar_cipher.MODE=DECODE'],
+  },
+  {
+    // The brute force block calls the cipher: both helpers are written, in the order of the generator.
+    name: 'caesar-brute-force-block',
+    code: CAESAR_CIPHER_HELPER + `
+` + CAESAR_BRUTE_FORCE_HELPER + `
+resultats = caesar_cipher_brute_force('Ere')
+`,
+    expectTypes: ['text_caesar_cipher_brute_force'],
+    countTypes: {text_caesar_cipher_brute_force: 1},
+    regenMustInclude: ["resultats = caesar_cipher_brute_force('Ere')\n", 'def caesar_cipher_brute_force(text):\n'],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
+    // A caesar_cipher function of the program that is not the helper of the block stays the program's own function.
+    name: 'caesar-cipher-function-of-the-program-stays-code',
+    code: `def caesar_cipher(text, shift, mode):
+    return text
+
+print(caesar_cipher('abc', 1, 'ENCODE'))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['text_caesar_cipher'],
+  },
+  {
+    name: 'caesar-kit-ch06-client',
+    code: KIT_CH06_CLIENT_PROGRAM,
+    expectTypes: ['text_caesar_cipher', 'communication_steami_radio_sendValue'],
+    countTypes: {text_caesar_cipher: 4},
+    regenMustInclude: ["steami_radio.send_value(caesar_cipher('demande_solde', 3, 'ENCODE'), caesar_cipher(identifiant, 3, 'ENCODE'))\n",
+      "if caesar_cipher(name, 3, 'DECODE') == 'reponse_solde':\n"],
+    regenMustExclude: ['untranslatable'],
+    regenMustMatch: [String.raw`^(?![\s\S]*def caesar_cipher[\s\S]*def caesar_cipher)[\s\S]*def caesar_cipher`],
+  },
+  {
+    name: 'caesar-kit-ch06-server',
+    code: KIT_CH06_SERVER_PROGRAM,
+    expectTypes: ['text_caesar_cipher', 'communication_steami_radio_sendValue'],
+    countTypes: {text_caesar_cipher: 6},
+    regenMustInclude: ["index_solde = identifiants.index(caesar_cipher(value, 3, 'DECODE'))\n"],
+    regenMustExclude: ['untranslatable'],
+  },
+  {
     // steamicc/interfaces#224: the radio activity block generates the screen init, which the learned translation
     // used to ignore: the screen blocks next to it stayed code.
     name: 'radio-activity-keeps-screen-blocks',
@@ -4424,6 +4538,62 @@ try {
     if (!ok) {
       failed += 1;
       console.log(run ? `${run.stdout}${run.stderr}` : code);
+    }
+  }
+
+  // Caesar cipher blocks (steamicc/interfaces#230): the helpers are written once, the program runs, and a text
+  // enciphered then deciphered comes back. The brute force block lists the shifts and finds the one of the message.
+  {
+    const caesar = (text, shift, mode) => `<block type="text_caesar_cipher"><field name="MODE">${mode}</field>` +
+      `<value name="TEXT">${text}</value><value name="SHIFT">${numXml(shift)}</value></block>`;
+    const brute = text => `<block type="text_caesar_cipher_brute_force"><field name="LANG">fr</field>` +
+      `<value name="TEXT">${text}</value></block>`;
+    const write = value => stmt('communication_serialWrite', `<value name="TEXT">${value}</value>`);
+    const CAESAR_PROGRAMS = [
+      {
+        name: 'a text enciphered by a block and deciphered by another comes back',
+        xml: write(caesar(caesar(textXml('Bonjour, ca va ? 123 Zz'), 29, 'ENCODE'), 29, 'DECODE'))(null),
+        printed: 'Bonjour, ca va ? 123 Zz\n', helpers: {caesar_cipher: 1, caesar_cipher_brute_force: 0},
+      },
+      {
+        name: 'the shift is read as the common block reads it (3 gives Erqmrxu)',
+        xml: write(caesar(textXml('Bonjour'), 3, 'ENCODE'))(null),
+        printed: 'Erqmrxu\n', helpers: {caesar_cipher: 1, caesar_cipher_brute_force: 0},
+      },
+      {
+        name: 'the brute force block writes the cipher helper once and finds the shift',
+        xml: write(brute(textXml('Ere le fhe')))(null),
+        printed: null, helpers: {caesar_cipher: 1, caesar_cipher_brute_force: 1},
+      },
+      {
+        name: 'the cipher and brute force blocks together write each helper once',
+        xml: write(caesar(textXml('Bonjour'), 3, 'ENCODE'))(write(brute(textXml('Erqmrxu')))(null)),
+        printed: null, helpers: {caesar_cipher: 1, caesar_cipher_brute_force: 1},
+      },
+    ];
+    for (const cp of CAESAR_PROGRAMS) {
+      const code = await tab.evaluate(`(() => {
+        const ws = Blockly.getMainWorkspace();
+        ws.clear();
+        try {
+          Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+            '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(cp.xml)} + '</statement></block></xml>'), ws);
+          return Blockly.Python.workspaceToCode(ws);
+        } catch (e) {
+          return 'ERR: ' + e.message;
+        }
+      })()`);
+      const count = name => (code.match(new RegExp(`^def ${name}\\(`, 'gm')) || []).length;
+      const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', code], {encoding: 'utf8', timeout: 20000});
+      const ok = run !== null && run.status === 0
+        && Object.entries(cp.helpers).every(([name, n]) => count(name) === n)
+        && (cp.printed === null ? /Clé +\d+ : /.test(run.stdout) : run.stdout === cp.printed);
+      console.log(`${ok ? 'PASS' : 'FAIL'} Caesar blocks: ${cp.name}`);
+      if (!ok) {
+        failed += 1;
+        console.log(run ? `${run.stdout}${run.stderr}` : code);
+        console.log(code);
+      }
     }
   }
 

@@ -2005,6 +2005,31 @@ wrapPrototype('key_from_text', function (type, identifier, values, mutations, st
 	return makeBlock('communication_steami_keyFromText', {}, { TEXT: a.text });
 });
 
+// The Caesar cipher blocks of the text category (steamicc/interfaces#230): caesar_cipher(text, shift, 'ENCODE' or
+// 'DECODE') and caesar_cipher_brute_force(text). Their translation is written by hand, like the one of the RSA key:
+// it applies only when the program holds the helper the blocks write (the function is then a function of the blocks),
+// not a function of the same name that does something else.
+function isCaesarHelperCall(name) {
+	return Boolean(utils.python2Blocks?.vittaFunctions?.has(name));
+}
+
+wrapPrototype('caesar_cipher', function (type, identifier, values, mutations, statementsNode) {
+	if (identifier || !isCaesarHelperCall('caesar_cipher') || lostArguments(statementsNode)) return null;
+	const a = bindArgs(statementsNode, ['text', 'shift', 'mode']);
+	if (!a) return null;
+	const mode = stringLiteralValue(a.mode);
+	if (mode !== 'ENCODE' && mode !== 'DECODE') return null;
+	return makeBlock('text_caesar_cipher', { MODE: mode }, { TEXT: a.text, SHIFT: a.shift });
+});
+
+wrapPrototype('caesar_cipher_brute_force', function (type, identifier, values, mutations, statementsNode) {
+	if (identifier || !isCaesarHelperCall('caesar_cipher_brute_force') || lostArguments(statementsNode)) return null;
+	// The block has a language field the generated code ignores: the helper keeps its default, French.
+	const a = bindArgs(statementsNode, ['text']);
+	if (!a) return null;
+	return makeBlock('text_caesar_cipher_brute_force', { LANG: 'fr' }, { TEXT: a.text });
+});
+
 wrapPrototype('no_tone', function (type, identifier) {
 	if (!isSteamiToneFunction('no_tone', identifier)) return null;
 	markSteamiUsed();

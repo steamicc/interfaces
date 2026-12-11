@@ -178,7 +178,7 @@ Blockly.Python.communication_steami_radio_onValueReceived = function (block) {
     return `${name}, ${value} = ${take}` + NEWLINE + `if ${name} != None:` + NEWLINE + body;
 };
 
-// The helpers of the common RSA blocks (loaded before this file), in the form the Python to blocks translation
+// The helpers of the common RSA and Caesar cipher blocks (loaded before this file), in the form the Python to blocks translation
 // recognizes: same code, written as ast.unparse prints it (constants/generators/functions.js).
 Object.assign(FUNCTIONS, {
     DEF_MATH_GCD: FUNCTIONS_STEAMI.RSA_GCD,
@@ -189,6 +189,9 @@ Object.assign(FUNCTIONS, {
     DEF_MATH_MOD_POW: FUNCTIONS_STEAMI.RSA_MOD_POW,
     DEF_MATH_RSA_CIPHER_MESSAGE: FUNCTIONS_STEAMI.RSA_CIPHER,
     DEF_MATH_RSA_DECIPHER_MESSAGE: FUNCTIONS_STEAMI.RSA_DECIPHER,
+    // The helpers of the Caesar cipher blocks, the same way (steamicc/interfaces#230).
+    DEF_TEXT_CAESAR_CIPHER: FUNCTIONS_STEAMI.CAESAR_CIPHER,
+    DEF_TEXT_CAESAR_CIPHER_BRUTE_FORCE: FUNCTIONS_STEAMI.CAESAR_CIPHER_BRUTE_FORCE,
 });
 
 // A key written as a text, such as "(3233, 17)" or "3233 17", read back as the pair (n, e) the RSA blocks use. The
