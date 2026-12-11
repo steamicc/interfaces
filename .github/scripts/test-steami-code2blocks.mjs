@@ -4209,6 +4209,25 @@ try {
       printed: ['a', 'v', '1'],
     },
     {
+      // The value is asked by a block that is never reached (an if that is never true): the string block sees the value
+      // twice, one full turn apart, and drops it, so that the strings behind it are not stalled.
+      name: 'a value pending while the value block sits in a never-taken if no longer stalls the strings',
+      blocks: [onString, stmt('controls_if', '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field>' +
+        `</block></value><statement name="DO0">${onValue(null)}</statement>`)],
+      count: 4, queue: queue(named('n', 5), string('a'), string('b')),
+      printed: ['a', 'b'],
+    },
+    {
+      name: 'two blocks of the same kind share one message: it goes to one of them',
+      blocks: [onString, radioReceive('onString', 'stringData', print('stringData'))], count: 2, queue: queue(string('a')),
+      printed: ['a'],
+    },
+    {
+      name: 'a message whose block is reached later in the same turn is not dropped',
+      blocks: [onString, onNumber], count: 2, queue: queue(number(7), string('s')),
+      printed: ['7', 's'],
+    },
+    {
       name: 'an empty string is a string',
       blocks: [onString], count: 2, queue: queue(string(''), string('x')),
       printed: ['', 'x'],

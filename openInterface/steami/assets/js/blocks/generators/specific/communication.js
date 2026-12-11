@@ -115,7 +115,9 @@ Blockly.Python.communication_steami_radio_name = () => steamiReading("Radio", "n
 // micro:bit radio blocks. The three "if received" blocks share one helper, steami_radio_take(want): it keeps at most one
 // message pending, so that a message goes to the block that asks for its kind (0 string, 1 number, 2 value) and not to
 // the first block polled. Each block registers its kind once, before the program (steami_radio_asked): a pending message
-// that no block of the program asks for is dropped, it would block the next ones.
+// that no block of the program asks for is dropped, it would block the next ones. A message that a block of the program
+// asks for, but that none took, is dropped too when the same block sees it twice (steami_radio_seen: one full turn of
+// the loop passed and no reachable block of its kind took it, the block asking for it sits in an if never taken).
 // `!= None` and not `is not None`: py2vitta writes the comparison that way, and the helper must come back unchanged.
 function steamiRadioTake(want) {
     steamiInstance("Radio");
