@@ -344,7 +344,7 @@ function getSpecificCompleterTrees() {
             "get_presses(name)": "int", "wait_for_press(timeout_ms=None)": "str"
         },
         "Pad(pad)": { "set_input(pullup=True)": null, "set_output()": null, "read()": "int", "write(value)": null },
-        "UsbFile()": { "set_name(name, ext=\"CSV\")": "bool", "write_line(text)": "bool", "clear()": "bool" },
+        "UsbFile()": { "set_name(name, ext=\"CSV\")": "bool", "write_line(text)": "bool", "is_empty()": "bool", "clear()": "bool" },
         "Microphone()": {
             "end()": null, "read()": "float", "dbfs()": "float", "peak()": "int", "is_loud(threshold_db=70)": "bool",
             "level_ready()": "bool", "set_window(ms)": null, "window()": "int", "set_offset(db)": null,

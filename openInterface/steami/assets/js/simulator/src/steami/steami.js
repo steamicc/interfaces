@@ -696,6 +696,7 @@ const $builtinmodule = function () {
             appendUsbLine(text);
             return py(true);
         });
+        define(members, "is_empty", ["self"], () => py(usbLength === 0));
         define(members, "clear", ["self"], clearUsbFile);
     });
     classFor("_VirtualUsbFile", (members) => {

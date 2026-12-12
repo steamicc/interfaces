@@ -469,6 +469,8 @@ Blockly.Msg["SENSORS_STEAMI_MAGNETOMETERCALIBRATIONOK_TITLE"] = "calibrate magne
 Blockly.Msg["SENSORS_STEAMI_MAGNETOMETERCALIBRATIONOK_TOOLTIP"] = "Runs the calibration. True if every axis varied enough and, if requested, saving succeeded.";
 Blockly.Msg["COMMUNICATION_STEAMI_USB_CLEAROK_TITLE"] = "erase the USB file and check success";
 Blockly.Msg["COMMUNICATION_STEAMI_USB_CLEAROK_TOOLTIP"] = "Runs the erase. True once the board confirms that the beginning of the file is erased.";
+Blockly.Msg["COMMUNICATION_STEAMI_USB_ISEMPTY_TITLE"] = "the USB file is empty";
+Blockly.Msg["COMMUNICATION_STEAMI_USB_ISEMPTY_TOOLTIP"] = "True when the file holds nothing. Useful to write the header line only once.";
 // Bluetooth between boards: steami.Radio.
 Blockly.Msg["COMMUNICATION_STEAMI_RADIO_ADVERTISE_TITLE"] = "advertise name %1 and value %2 %3";
 Blockly.Msg["COMMUNICATION_STEAMI_RADIO_ADVERTISE_TOOLTIP"] = "Broadcasts the name and the value, a whole number or a text, over Bluetooth until advertising stops, without blocking the program. No name: the board's Bluetooth name; no value: the name alone. A number is rounded to a whole number: -32768 to 32767 on 2 bytes, -128 to 127 on 1 byte. A text ignores that choice; it is short (26 bytes minus the length of the name). When the board also listens, it alternates advertising and listening, about 0.6 s per cycle: a value takes up to one cycle to arrive. Needs the BLE HCI Layer wireless stack.";

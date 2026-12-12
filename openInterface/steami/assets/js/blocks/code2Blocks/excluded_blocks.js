@@ -132,6 +132,7 @@ const AUTHORIZED_BLOCKS_COMMUNICATION = [
     "communication_steami_usb_write",
     "communication_steami_usb_clear",
     "communication_steami_usb_clearOk",
+    "communication_steami_usb_isEmpty",
     "communication_steami_radio_advertise",
     "communication_steami_radio_interval",
     "communication_steami_radio_stopAdvertising",
