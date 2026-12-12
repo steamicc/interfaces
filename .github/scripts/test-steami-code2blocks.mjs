@@ -899,6 +899,32 @@ while True:
     ],
   },
   {
+    name: 'usbfile-is-empty',
+    code: `from steami import UsbFile
+
+f = UsbFile()
+if f.is_empty():
+    f.write_line("temps_s;temperature_C")
+vide = f.is_empty()
+`,
+    expectTypes: ['communication_steami_usb_isEmpty', 'communication_steami_usb_write'],
+    regenMustInclude: ['if steami_usbfile.is_empty():', 'vide = steami_usbfile.is_empty()'],
+  },
+  {
+    // A value only: with an argument, or alone on its line, no block holds the call.
+    name: 'usbfile-is-empty-stays-raw',
+    code: `from steami import UsbFile
+
+f = UsbFile()
+f.is_empty()
+vide = f.is_empty(1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_steami_usb_isEmpty'],
+    regenMustInclude: ['f.is_empty()', 'f.is_empty(1)'],
+  },
+  {
     name: 'display-screen-led-usbfile',
     code: `from steami import Screen, Led, UsbFile, Temperature
 

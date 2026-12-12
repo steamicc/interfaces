@@ -471,6 +471,8 @@ Blockly.Msg["SENSORS_STEAMI_MAGNETOMETERCALIBRATIONOK_TITLE"] = "étalonner le m
 Blockly.Msg["SENSORS_STEAMI_MAGNETOMETERCALIBRATIONOK_TOOLTIP"] = "Lance l’étalonnage. Vrai si chaque axe a assez varié et, si demandé, si l’enregistrement a réussi.";
 Blockly.Msg["COMMUNICATION_STEAMI_USB_CLEAROK_TITLE"] = "effacer le fichier USB et vérifier le résultat";
 Blockly.Msg["COMMUNICATION_STEAMI_USB_CLEAROK_TOOLTIP"] = "Lance l’effacement. Vrai lorsque la carte confirme que le début du fichier est effacé.";
+Blockly.Msg["COMMUNICATION_STEAMI_USB_ISEMPTY_TITLE"] = "le fichier USB est vide";
+Blockly.Msg["COMMUNICATION_STEAMI_USB_ISEMPTY_TOOLTIP"] = "Vrai lorsque le fichier ne contient rien. Utile pour n’écrire la ligne d’en-tête qu’une seule fois.";
 // Bluetooth between boards: steami.Radio.
 Blockly.Msg["COMMUNICATION_STEAMI_RADIO_ADVERTISE_TITLE"] = "annoncer le nom %1 et la valeur %2 %3";
 Blockly.Msg["COMMUNICATION_STEAMI_RADIO_ADVERTISE_TOOLTIP"] = "Diffuse en Bluetooth le nom et la valeur, un nombre entier ou un texte, jusqu’à l’arrêt de l’annonce, sans bloquer le programme. Sans nom : le nom Bluetooth de la carte ; sans valeur : le nom seul. Un nombre est arrondi à l’entier : de -32768 à 32767 sur 2 octets, de -128 à 127 sur 1 octet. Un texte ignore ce choix ; il est court (26 octets moins la longueur du nom). Si la carte écoute aussi, elle alterne annonce et écoute, environ 0,6 s par cycle : une valeur met jusqu’à un cycle pour arriver. Demande la pile radio BLE HCI Layer.";

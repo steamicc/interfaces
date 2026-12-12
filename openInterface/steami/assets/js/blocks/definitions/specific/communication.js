@@ -170,6 +170,13 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         "style": "communication_blocks",
         "output": "Boolean"
     },
+    {
+        "type": "communication_steami_usb_isEmpty",
+        "message0": "%{BKY_COMMUNICATION_STEAMI_USB_ISEMPTY_TITLE}",
+        "tooltip": "%{BKY_COMMUNICATION_STEAMI_USB_ISEMPTY_TOOLTIP}",
+        "style": "communication_blocks",
+        "output": "Boolean"
+    },
     // Bluetooth between boards: steami.Radio (micropython-steami-lib v0.64.0).
     {
         "type": "communication_steami_radio_advertise",

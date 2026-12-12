@@ -101,7 +101,7 @@ const STEAMI_HANDLE_EXTRA_METHODS = {
 		'menu', 'compass', 'watch', 'face', 'text_height', 'text', 'pixel',
 		'line', 'circle', 'rect', 'triangle', 'arc', 'u', 'text_width', 'scroll',
 	]),
-	UsbFile: new Set(['set_name', 'write_line', 'clear']),
+	UsbFile: new Set(['set_name', 'write_line', 'is_empty', 'clear']),
 };
 const STEAMI_CHIPS = new Set([
 	'BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL',
@@ -2600,7 +2600,7 @@ wrapPrototype('arc', function (type, identifier, values, mutations, statementsNo
 			WIDTH: unwrapScreenU(a.width || numNode(1), identifier),
 		}));
 });
-// UsbFile: set_name & write_line (clear is handled above)
+// UsbFile: set_name, write_line & is_empty (clear is handled above)
 wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'UsbFile') return null;
@@ -2624,6 +2624,15 @@ wrapPrototype('write_line', function (type, identifier, values, mutations, state
 	return makeBlock('communication_steami_usb_write', {}, {
 		TEXT: unwrapStr(positional[0] || strNode('')),
 	});
+});
+
+// A value only: alone on its line, the call stays code.
+wrapPrototype('is_empty', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const info = steamiClassInfo(identifier, currentCallNode);
+	if (info?.shortName !== 'UsbFile') return null;
+	if (isStatementContext(parent) || allCallArgs(statementsNode).length) return rawCall(`${identifier}.is_empty`, statementsNode);
+	markInstanceUsed(identifier);
+	return makeBlock('communication_steami_usb_isEmpty');
 });
 
 // Radio: the Bluetooth blocks. A call whose arguments a block cannot hold

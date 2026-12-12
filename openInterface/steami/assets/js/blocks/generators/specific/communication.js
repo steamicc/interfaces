@@ -70,6 +70,8 @@ Blockly.Python.communication_steami_usb_clear = () => steamiInstance("UsbFile") 
 
 Blockly.Python.communication_steami_usb_clearOk = () => steamiReading("UsbFile", "clear()");
 
+Blockly.Python.communication_steami_usb_isEmpty = () => steamiReading("UsbFile", "is_empty()");
+
 // Bluetooth between boards: steami.Radio, one instance steami_radio.
 // No name: advertise(value=...), the board's own name (Radio.name()). size=1
 // only from the menu: an int8; a text ignores it.
