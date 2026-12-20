@@ -1291,7 +1291,7 @@ screen.text("ok", at=(screen.u(8), screen.u(16)))
 screen.text("px", at=(w // 2, r), scale=2)
 `,
     expectTypes: ['display_steami_getScreenInfo', 'display_steami_convertToPixels', 'math_steami_quotient',
-      'display_steami_addOledText'],
+      'display_steami_addColorText'],
     allowGeneric: true,
     regenMustInclude: [
       'w = steami_screen.width', 'hh = steami_screen.height', 'r = steami_screen.radius',
@@ -3016,6 +3016,72 @@ steami_radio.show_activity(steami_screen, actif)
     regenMustInclude: ['steami_radio.show_activity(steami_screen, actif)\n'],
   },
   {
+    // The statement form waits for any button: the block that only waits, the import and Buttons() stay.
+    name: 'wait-for-press-statement-round-trips',
+    code: `from steami import Buttons
+
+steami_buttons = Buttons()
+steami_buttons.wait_for_press()
+print('x')
+`,
+    expectTypes: ['io_steami_waitForPress'],
+    forbiddenTypes: ['io_steami_waitForButton'],
+    regenMustInclude: ['from steami import Buttons\n', 'steami_buttons = Buttons()\n', 'steami_buttons.wait_for_press()\n'],
+    regenMustExclude: ['steami_buttons = steami_buttons'],
+  },
+  {
+    // The drawings without a colour keep their Python: only a show() that follows is taken over by the block that shows.
+    name: 'several-texts-then-one-show-gain-no-show',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.text('a', at=(steami_screen.u(10), steami_screen.u(20)))
+steami_screen.text('b', at=(steami_screen.u(10), steami_screen.u(40)))
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_addColorText', 'display_steami_addOledText'],
+    countTypes: {display_steami_addColorText: 1, display_steami_addOledText: 1},
+    regenMustInclude: ["text('a', at=(steami_screen.u(10), steami_screen.u(20)))\nsteami_screen.text('b', at=(steami_screen.u(10), steami_screen.u(40)))\nsteami_screen.show()\n"],
+    regenMustMatch: ['^(?![\\s\\S]*show\\(\\)[\\s\\S]*show\\(\\))'],
+  },
+  {
+    name: 'lone-pixel-keeps-its-python',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.pixel(steami_screen.u(5), steami_screen.u(6))
+`,
+    expectTypes: ['display_steami_setPixelColor'],
+    forbiddenTypes: ['display_steami_setOledPixel'],
+    regenMustInclude: ['steami_screen.pixel(steami_screen.u(5), steami_screen.u(6))\n'],
+    regenMustExclude: ['show()', '(255, 255, 255) if'],
+  },
+  {
+    name: 'line-then-show-is-taken-over-by-the-line-block',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4))
+steami_screen.show()
+`,
+    expectTypes: ['display_steami_drawOledLine'],
+    regenMustInclude: ['steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4))\nsteami_screen.show()\n'],
+  },
+  {
+    name: 'lone-line-gains-no-show',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4))
+`,
+    expectTypes: ['display_steami_drawLine'],
+    regenMustExclude: ['show()'],
+  },
+  {
     // The beta block has a state: False hides the activity, True is what the call does without it.
     name: 'radio-activity-hidden-state',
     code: `from steami import Radio
@@ -3480,9 +3546,10 @@ s.pixel(s.u(10), s.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))
 s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=s.u(2))
 s.show()
 `,
-    expectTypes: ['display_steami_setOledPixel', 'display_steami_drawArc', 'display_steami_refreshScreen'],
+    // no show() right after the pixel: the block of the beta, which writes no show(); the state is its colour
+    expectTypes: ['display_steami_setPixelColor', 'display_steami_drawArc', 'display_steami_refreshScreen'],
     regenMustInclude: [
-      'steami_screen.pixel(steami_screen.u(10), steami_screen.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))',
+      'steami_screen.pixel(steami_screen.u(10), steami_screen.u(20), color=(255, 255, 255) if 1 else (0, 0, 0))',
       'steami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(30), 0, 180, width=steami_screen.u(2))',
     ],
   },

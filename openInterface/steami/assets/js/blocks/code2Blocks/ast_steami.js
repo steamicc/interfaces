@@ -1273,6 +1273,9 @@ function betaInputNode([type, field, value]) {
 		: { type: 'bypass', block: STEAMI_BETA_INPUT, text: JSON.stringify([type, field, value]), children: [] };
 }
 
+// The default colour of the drawings of the beta: its generators write nothing for it.
+const whiteColourNode = () => betaInputNode(['colour_picker', 'COLOUR', '#ffffff']);
+
 function betaBlock(type, fields, statementsNode) {
 	// no fallback to the old names: the conversion would write blocks that do not exist, without any error
 	if (typeof STEAMI_PROJECT_BLOCKS === 'undefined') {
@@ -1472,6 +1475,36 @@ function tupleElements(node) {
 	const n = unwrapParens(node);
 	if (!n || (n.type !== 'tuple' && n.type !== 'list')) return null;
 	return utils.getArgumentList(n.children, true);
+}
+
+// The statement that follows a call statement, in its own block of code (the program, a loop body...).
+const NEXT_STATEMENTS = new WeakMap();
+function nextStatementOf(callNode) {
+	const top = utils.python2Blocks?._moduleChildren;
+	if (!Array.isArray(top) || !callNode) return null;
+	if (!NEXT_STATEMENTS.has(top)) {
+		const next = new Map();
+		const walk = (node) => {
+			const children = node?.children;
+			if (!Array.isArray(children)) return;
+			const statements = children.filter((child) => child?.type !== 'comment');
+			statements.forEach((child, i) => {
+				if (child?.type === 'expression_statement' && child.children?.[0]?.type === 'call' && statements[i + 1]) {
+					next.set(child.children[0], statements[i + 1]);
+				}
+			});
+			children.forEach(walk);
+		};
+		walk({ children: top });
+		NEXT_STATEMENTS.set(top, next);
+	}
+	return NEXT_STATEMENTS.get(top).get(callNode) || null;
+}
+
+// Whether the call statement is followed by `screen.show()`: the blocks that draw and show at once take it over.
+function followedByShow(callNode, identifier) {
+	const next = nextStatementOf(callNode);
+	return next?.type === 'expression_statement' && next.text?.trim() === `${identifier}.show()`;
 }
 
 function isStatementContext(parent) {
@@ -1998,10 +2031,15 @@ for (const [method, blockType] of [
 	});
 }
 
-wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode) {
+wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Buttons') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	// Alone, without a timeout: the statement block that only waits (the other one gives the button as a value).
+	if (isStatementContext(parent) && !(statementsNode || []).length) {
+		markInstanceUsed(identifier);
+		return makeBlock('io_steami_waitForPress');
+	}
 	// The timeout is the optional input of the block (steamicc/interfaces#164).
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const kwKeys = Object.keys(kwargs);
@@ -2564,11 +2602,17 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			if (!(isScaled(atCoords[0]) && isScaled(atCoords[1]))) {
 				return makeBlock('display_steami_textPixels', {}, withColor({ TEXT: text, X: atCoords[0], Y: atCoords[1] }, args.color));
 			}
-			return makeBlock('display_steami_addOledText', {}, withColor({
+			const inputs = {
 				TEXT: text,
 				X: unwrapScreenU(atCoords[0], identifier),
 				Y: unwrapScreenU(atCoords[1], identifier),
-			}, args.color));
+			};
+			// The block that shows the screen at once only where a show() follows (it takes it over): elsewhere the
+			// block of the beta, so that the program does not gain a show() after each text().
+			if (!args.color && !followedByShow(currentCallNode, identifier)) {
+				return makeBlock('display_steami_addColorText', { SCALE: '1' }, { ...inputs, COLOR: whiteColourNode() });
+			}
+			return makeBlock('display_steami_addOledText', {}, withColor(inputs, args.color));
 		}
 		// A named position (library default "CENTER"): the library centres the
 		// text or puts it against an edge (steamicc/interfaces#151). A dynamic
@@ -2581,24 +2625,32 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 
 wrapPrototype('pixel', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('pixel', identifier, statementsNode, ['x', 'y', 'color'], { required: 2 }, (a) => {
-		const state = unwrapPixelState(a.color);
-		if (!state || !inScreenUnits(identifier, a.x, a.y)) return null;
-		return makeBlock('display_steami_setOledPixel', {}, {
-			X: unwrapScreenU(a.x, identifier),
-			Y: unwrapScreenU(a.y, identifier),
-			STATE: state,
-		});
+		if (!inScreenUnits(identifier, a.x, a.y)) return null;
+		const at = { X: unwrapScreenU(a.x, identifier), Y: unwrapScreenU(a.y, identifier) };
+		// The block that shows the screen at once only where a show() follows (it takes it over).
+		const state = a.color ? unwrapPixelState(a.color) : null;
+		if (state && followedByShow(currentCallNode, identifier)) {
+			return makeBlock('display_steami_setOledPixel', {}, { ...at, STATE: state });
+		}
+		return makeBlock('display_steami_setPixelColor', {}, { ...at, COLOR: a.color ? screenColorArg(a.color) : whiteColourNode() });
 	});
 });
 
 wrapPrototype('line', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 },
-		(a) => inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2) && makeBlock('display_steami_drawOledLine', {}, withColor({
+	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 }, (a) => {
+		if (!inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2)) return null;
+		const coordinates = {
 			XA: unwrapScreenU(a.x1, identifier),
 			YA: unwrapScreenU(a.y1, identifier),
 			XB: unwrapScreenU(a.x2, identifier),
 			YB: unwrapScreenU(a.y2, identifier),
-		}, a.color)));
+		};
+		// The block that shows the screen at once only where a show() follows (it takes it over).
+		if (!a.color && !followedByShow(currentCallNode, identifier)) {
+			return makeBlock('display_steami_drawLine', {}, { ...coordinates, COLOR: whiteColourNode() });
+		}
+		return makeBlock('display_steami_drawOledLine', {}, withColor(coordinates, a.color));
+	});
 });
 
 // circle(x, y, r, color=WHITE, fill=False) and rect(x, y, w, h, color=WHITE,
