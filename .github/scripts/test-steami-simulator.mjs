@@ -423,6 +423,43 @@ async function testFileErrors(revision, result) {
   }
 }
 
+async function testRandomBits(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // mcp23009e/simon and mcp23009e/reaction-timer draw their rounds this way.
+    await startProgram(browser, revision, [
+      'import random',
+      'from random import getrandbits, randint',
+      'for bits in (0, 1, 2, 11, 32):',
+      '    draws = [getrandbits(bits) for _ in range(200)]',
+      '    assert all(0 <= n < 2 ** bits for n in draws), bits',
+      '    assert bits == 0 or len(set(draws)) > 1, bits',
+      'assert len({random.getrandbits(2) for _ in range(400)}) == 4',
+      'assert 1 <= randint(1, 6) <= 6',
+      'for bits in (-1, 33):',
+      '    try:',
+      '        getrandbits(bits)',
+      '    except ValueError:',
+      '        print("refused", bits)',
+      'print("bits ok")',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('random.getrandbits', async () => {
+      const text = await consoleText();
+      if (/Traceback|Error:/.test(text)) throw new Error('getrandbits failed: ' + text.slice(0, 300));
+      return /refused -1[\s\S]*refused 33[\s\S]*bits ok/.test(text);
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-getrandbits-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testBleBytes(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1643,6 +1680,7 @@ if (options.wiki) {
     await testRunIsolation(revision, isolationResult);
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
+      ['random.getrandbits comme sur la carte', testRandomBits],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
