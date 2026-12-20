@@ -7167,7 +7167,11 @@
         "flashSuccess": "MicroPython {{version}} har installerats! Väntar på att kortet startar om...",
         "postFlashNoReply": "MicroPython svarar inte efter installationen: tryck på Reset-knappen på STeaMi och försök igen.",
         "boardBusy": "STeaMi-kortet svarar inte: ett annat verktyg eller ett program som körs kan hålla det upptaget. Tryck på Reset och försök igen.",
-        "uploadFsError": "Programmet kan inte skrivas till mappen /flash på STeaMi-kortet ({{error}}). Tryck på Reset och försök igen."
+        "uploadFsError": "Programmet kan inte skrivas till mappen /flash på STeaMi-kortet ({{error}}). Tryck på Reset och försök igen.",
+        "libraryInstalling": "Installerar biblioteket {{libraries}} på kortet...",
+        "libraryDownloadError": "Biblioteket {{libraries}} kan inte laddas ner: kontrollera internetanslutningen, ladda om sidan och försök igen.",
+        "libraryFlashFull": "Kortets minne är fullt: biblioteket {{libraries}} kan inte installeras. Ta bort filer från kortet och försök igen.",
+        "libraryInstallError": "Biblioteket {{libraries}} kan inte installeras på kortet ({{error}}). Tryck på Reset och försök igen."
       },
       "errors": {
         "noDevice": "Inget STeaMi-kort har valts.",

@@ -11,6 +11,8 @@
  * - Soft-resets the board before each upload to free the previous program's memory.
  * - Opens a confirmation modal and flashes the STeaMi MicroPython firmware via
  *   WebUSB + DAP.js (with progress bar), then automatically resumes the upload.
+ * - Installs in /flash/lib the libraries that the program imports and that are not
+ *   in the firmware, before the upload.
  */
 (function (root) {
 	const PROBE_ATTEMPT_MS = 1200;
@@ -25,6 +27,9 @@
 
 	const FS_MARKER = '__STEAMI_FS__';
 	const FS_CHECK_TIMEOUT_MS = 3000;
+	// One command of the installation of a library, its helper included
+	const LIBRARY_TIMEOUT_MS = 8000;
+	const LIBRARY_READING_DELAY_MS = 10;
 	// Move to the flash filesystem, then (for an upload) make sure main.py can be opened
 	// for writing. The upload writes with relative paths and the file panel lists the
 	// current directory, so the current directory must be /flash.
@@ -84,6 +89,17 @@
 		const getVittaInterface = () => deps.vittaInterface || (typeof VittaInterface !== 'undefined' ? VittaInterface : null);
 		const doc = deps.document || (typeof document !== 'undefined' ? document : null);
 		const getFirmwareVersion = deps.getFirmwareVersion || (() => STEAMI_FIRMWARE_VERSION);
+		const steamiLibraries = typeof SteamiLibraries !== 'undefined' ? SteamiLibraries
+			: typeof require === 'function' ? require('./SteamiLibraries.js') : null;
+		const getLibraries = () => deps.libraries || (typeof STEAMI_LIBRARIES !== 'undefined' ? STEAMI_LIBRARIES : []);
+		const getCode = deps.getCode || (() => (typeof CodeManager !== 'undefined' ? CodeManager.getSharedInstance().getCode() : ''));
+		const fetchLibrary = deps.fetchLibrary || (async (library, file) => {
+			const base = typeof _PATH !== 'undefined' ? _PATH : '/openInterface';
+			// The version keeps a browser from giving the file of another firmware
+			const response = await fetch(`${base}/steami/assets/lib/${library}/${file}?${STEAMI_LIBRARIES_VERSION}`);
+			if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+			return new Uint8Array(await response.arrayBuffer());
+		});
 		const getFirmwareFile = deps.getFirmwareFile || (() => STEAMI_FIRMWARE_FILE);
 		const getFirmwareUrl = deps.getFirmwareUrl || (() => {
 			const base = typeof _PATH !== 'undefined' ? _PATH : '/openInterface';
@@ -107,6 +123,7 @@
 			probePostFlashMs: deps.probePostFlashMs ?? PROBE_POST_FLASH_MS,
 			versionTimeoutMs: deps.versionTimeoutMs ?? VERSION_TIMEOUT_MS,
 			fsCheckTimeoutMs: deps.fsCheckTimeoutMs ?? FS_CHECK_TIMEOUT_MS,
+			libraryTimeoutMs: deps.libraryTimeoutMs ?? LIBRARY_TIMEOUT_MS,
 			bootWaitMs: deps.bootWaitMs ?? BOOT_WAIT_MS,
 			pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
 			interruptDelayMs: deps.interruptDelayMs ?? 100,
@@ -453,6 +470,103 @@
 				if (typeof origPrint === 'function') {
 					repl._printResponseOnConsole = origPrint;
 				}
+			}
+		};
+
+		/**
+		 * Install in /flash/lib the libraries that the program needs and that the
+		 * firmware does not have. Only the missing or different files are downloaded,
+		 * all of them before the first write. A program that needs none sends nothing.
+		 * Returns false, after a message, when the program cannot run.
+		 */
+		conn.installLibraries = async function () {
+			const externalLibraries = getVittaInterface()?.externalLibraries || {};
+			const repl = this.repl;
+			const code = getCode();
+			const own = repl?._getRequestedLibraries?.(code) || [];
+			const needed = steamiLibraries
+				? steamiLibraries.neededLibraries([code, ...own.map((lib) => lib.code)], getLibraries(), Object.keys(externalLibraries))
+				: [];
+			if (!needed.length) return true;
+
+			const names = needed.map(({ name }) => name).join(', ');
+			const warn = (key, fallback, vars = {}) => this._writeConsole(
+				translate(`modals.steamiFirmware.console.${key}`, fallback, { libraries: names, ...vars }),
+				'warning'
+			);
+			let answer = null;
+			// Sends one script and waits for its answer, then for the prompt
+			const run = async (send) => {
+				answer = null;
+				await send();
+				await this._waitUntil(() => !this.serial?.isConnected || (answer && this.repl?.isOpen), timings.libraryTimeoutMs);
+				if (!answer || !this.serial?.isConnected) throw new Error('no answer from the board');
+				if (answer.status === 'ERR') throw new Error(answer.error);
+				return answer.status;
+			};
+			const command = (text) => run(() => repl.write(text + repl.END_MPY_CMD));
+
+			const origPrint = repl._printResponseOnConsole;
+			const origDelay = repl.readingDelay;
+			let progressBar = null;
+			try {
+				// Kept out of the console: about a hundred commands
+				repl._printResponseOnConsole = function (response) {
+					answer = steamiLibraries.parseAnswer(String(response || '')) || answer;
+					this.isCommand = false;
+				};
+				repl.readingDelay = Math.min(origDelay, LIBRARY_READING_DELAY_MS);
+				await run(() => repl.sendPasteCommand(steamiLibraries.HELPER));
+				const missing = [];
+				for (const { name: library, files } of needed) {
+					for (const file of files) {
+						if (await command(steamiLibraries.checkCommand(file)) !== 'SAME') missing.push({ library, file });
+					}
+				}
+				if (missing.length) {
+					const message = translate(
+						'modals.steamiFirmware.console.libraryInstalling',
+						'Installing the library {{libraries}} on the board...',
+						{ libraries: names }
+					);
+					this._writeConsole(message, 'neutral');
+					progressBar = this._getProgressBar();
+					progressBar.displayProgressBar(message);
+					let contents;
+					try {
+						contents = await Promise.all(missing.map(async ({ library, file }) => {
+							const bytes = await fetchLibrary(library, file.name);
+							// The board checks the sha256 of what it wrote
+							if (bytes.length !== file.size) throw new Error(`${file.name}: ${bytes.length} bytes`);
+							return bytes;
+						}));
+					} catch (e) {
+						console.error(e);
+						warn('libraryDownloadError', 'The library {{libraries}} cannot be downloaded: check the Internet connection, reload the page and try again.');
+						return false;
+					}
+					const commands = missing.flatMap(({ file }, i) => steamiLibraries.writeCommands(file, contents[i]));
+					for (let i = 0; i < commands.length; i++) {
+						await command(commands[i]);
+						progressBar.updateProgressBar(Math.round((i + 1) / commands.length * 100));
+					}
+				}
+				// Not in the memory nor in the variables panel of the program
+				await command(steamiLibraries.CLEANUP);
+				return true;
+			} catch (e) {
+				console.error(e);
+				const error = String(e && e.message || e);
+				if (/OSError\(28\b|ENOSPC/.test(error)) {
+					warn('libraryFlashFull', 'The memory of the board is full: the library {{libraries}} cannot be installed. Delete files from the board and try again.');
+				} else {
+					warn('libraryInstallError', 'The library {{libraries}} cannot be installed on the board ({{error}}). Press Reset and try again.', { error });
+				}
+				return false;
+			} finally {
+				repl._printResponseOnConsole = origPrint;
+				repl.readingDelay = origDelay;
+				progressBar?.hideProgressBar();
 			}
 		};
 
@@ -881,6 +995,7 @@
 				);
 				return false;
 			}
+			if (!await this.installLibraries()) return false;
 			const repl = this.repl;
 			const baseRunFile = this._relaunchGetter && repl && typeof repl.runFile === 'function' ? repl.runFile : null;
 			this._relaunchGetter = false;
