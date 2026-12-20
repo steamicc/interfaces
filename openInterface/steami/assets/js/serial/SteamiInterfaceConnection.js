@@ -29,6 +29,8 @@
 	const FS_CHECK_TIMEOUT_MS = 3000;
 	// One command of the installation of a library, its helper included
 	const LIBRARY_TIMEOUT_MS = 8000;
+	// A board silent that long without a whole answer is asked for it again
+	const LIBRARY_SILENCE_MS = 1000;
 	const LIBRARY_READING_DELAY_MS = 10;
 	// Move to the flash filesystem, then (for an upload) make sure main.py can be opened
 	// for writing. The upload writes with relative paths and the file panel lists the
@@ -124,6 +126,7 @@
 			versionTimeoutMs: deps.versionTimeoutMs ?? VERSION_TIMEOUT_MS,
 			fsCheckTimeoutMs: deps.fsCheckTimeoutMs ?? FS_CHECK_TIMEOUT_MS,
 			libraryTimeoutMs: deps.libraryTimeoutMs ?? LIBRARY_TIMEOUT_MS,
+			librarySilenceMs: deps.librarySilenceMs ?? LIBRARY_SILENCE_MS,
 			bootWaitMs: deps.bootWaitMs ?? BOOT_WAIT_MS,
 			pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
 			interruptDelayMs: deps.interruptDelayMs ?? 100,
@@ -495,16 +498,31 @@
 				'warning'
 			);
 			let answer = null;
-			// Sends one script and waits for its answer, then for the prompt
-			const run = async (send) => {
+			let number = 0;
+			// Sends one script and waits for its answer, then for the prompt. The firmware can
+			// lose the end of what it prints (interfaces#282): after a silence, the answer is
+			// asked again. The numbers keep a late answer from passing for the next one.
+			const run = async (send, text = '') => {
 				answer = null;
+				number++;
 				await send();
-				await this._waitUntil(() => !this.serial?.isConnected || (answer && this.repl?.isOpen), timings.libraryTimeoutMs);
+				let askedAt = Date.now();
+				const deadline = askedAt + timings.libraryTimeoutMs;
+				const finished = () => !this.serial?.isConnected || (answer && this.repl?.isOpen);
+				const silent = () => !repl.isPasteMode
+					&& Date.now() - Math.max(askedAt, repl._lastReceivedAt) >= timings.librarySilenceMs;
+				while (!finished() && Date.now() < deadline) {
+					await this._waitUntil(() => finished() || silent(), deadline - Date.now());
+					if (!finished() && silent()) {
+						await repl.write(steamiLibraries.againCommand(text, number) + repl.END_MPY_CMD);
+						askedAt = Date.now();
+					}
+				}
 				if (!answer || !this.serial?.isConnected) throw new Error('no answer from the board');
 				if (answer.status === 'ERR') throw new Error(answer.error);
 				return answer.status;
 			};
-			const command = (text) => run(() => repl.write(text + repl.END_MPY_CMD));
+			const command = (text) => run(() => repl.write(text + repl.END_MPY_CMD), text);
 
 			const origPrint = repl._printResponseOnConsole;
 			const origDelay = repl.readingDelay;
@@ -512,7 +530,8 @@
 			try {
 				// Kept out of the console: about a hundred commands
 				repl._printResponseOnConsole = function (response) {
-					answer = steamiLibraries.parseAnswer(String(response || '')) || answer;
+					const received = steamiLibraries.parseAnswer(String(response || ''));
+					if (received?.number === number) answer = received;
 					this.isCommand = false;
 				};
 				repl.readingDelay = Math.min(origDelay, LIBRARY_READING_DELAY_MS);

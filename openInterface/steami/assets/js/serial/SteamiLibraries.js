@@ -12,12 +12,16 @@
 	// long as those of an upload (the serial link of the board loses longer ones).
 	const CHUNK_BYTES = 120;
 
-	// Pasted once before an installation. Every call prints one line, the marker
-	// then SAME, DIFF, OK or ERR and the error. A file is written beside its
-	// place, and takes it once its sha256 is the expected one.
+	// Pasted once before an installation. Every call prints one line: the marker, the
+	// number of the call, then SAME, DIFF, OK or ERR and the error. "again" prints the
+	// last line once more and does nothing else. A file is written beside its place,
+	// and takes it once its sha256 is the expected one.
 	const HELPER = [
 		'def _steami_lib(action, name="", arg=""):',
-		'  global _steami_file, _steami_temp',
+		'  global _steami_file, _steami_temp, _steami_last, _steami_count',
+		'  if action == "again":',
+		`    print("${LIBRARY_MARKER}", _steami_count, _steami_last)`,
+		'    return',
 		'  import os',
 		'  path = "/flash/lib/" + name',
 		'  def sha(p):',
@@ -65,11 +69,13 @@
 		'      os.remove(_steami_temp)',
 		'    except OSError:',
 		'      pass',
-		`  print("${LIBRARY_MARKER}", r)`,
-		'_steami_file, _steami_temp = None, ""',
+		'  _steami_count += 1',
+		'  _steami_last = r',
+		`  print("${LIBRARY_MARKER}", _steami_count, r)`,
+		'_steami_file, _steami_temp, _steami_last, _steami_count = None, "", "", 0',
 		'_steami_lib("ready")'
 	];
-	const CLEANUP = `del _steami_lib, _steami_file, _steami_temp; print("${LIBRARY_MARKER}", "OK")`;
+	const CLEANUP = `print("${LIBRARY_MARKER}", _steami_count + 1, "OK"); del _steami_lib, _steami_file, _steami_temp, _steami_last, _steami_count`;
 
 	const call = (...args) => `_steami_lib(${args.map((arg) => JSON.stringify(arg)).join(',')})`;
 
@@ -113,12 +119,24 @@
 	}
 
 	/**
+	 * Asks for the answer of a command again: the board can lose the end of a text that
+	 * it prints while it erases its flash. The command itself is not run again.
+	 * @param {string} command Command without answer
+	 * @param {number} number Its number
+	 */
+	function againCommand(command, number) {
+		return command === CLEANUP
+			? `print("${LIBRARY_MARKER}", ${number}, "ERR cleanup" if "_steami_lib" in globals() else "OK")`
+			: call('again');
+	}
+
+	/**
 	 * Answer of the helper in a line of the board, or null (the echo of a command).
-	 * @returns {{ status: 'SAME'|'DIFF'|'OK'|'ERR', error: string }|null}
+	 * @returns {{ number: number, status: 'SAME'|'DIFF'|'OK'|'ERR', error: string }|null}
 	 */
 	function parseAnswer(line) {
-		const match = line.match(new RegExp(`${LIBRARY_MARKER} (SAME|DIFF|OK|ERR)(?: (.*))?`));
-		return match && { status: match[1], error: (match[2] || '').trim() };
+		const match = line.match(new RegExp(`${LIBRARY_MARKER} (\\d+) (SAME|DIFF|OK|ERR)(?: (.*))?`));
+		return match && { number: Number(match[1]), status: match[2], error: (match[3] || '').trim() };
 	}
 
 	const api = {
@@ -128,6 +146,7 @@
 		neededLibraries,
 		checkCommand: ({ name, sha256 }) => call('check', name, sha256),
 		writeCommands,
+		againCommand,
 		parseAnswer
 	};
 	if (typeof module !== 'undefined' && module.exports) {
