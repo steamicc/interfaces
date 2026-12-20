@@ -3173,6 +3173,12 @@ if (typeof sharedPrint === 'function') {
 				statement: null,
 			};
 		}
+		// print(*values): the text block would write print(str(*values)), and print(a, *values) lost the values
+		const args = allCallArgs(statementsNode);
+		if (args.length && lostArguments(statementsNode)) {
+			const inputs = Object.fromEntries(args.map((arg, index) => [`items${index}`, arg]));
+			return { ...makeBlock('print_with_separator', {}, inputs), mutations: { items: args.length } };
+		}
 		const argument = statementsNode?.length === 1 && statementsNode[0]?.type !== 'string' ? statementsNode[0] : null;
 		const text = argument?.text;
 		const block = sharedPrint.call(this, type, fields, values, mutations, statementsNode, statement);
@@ -3239,7 +3245,7 @@ function isConstrain(name, args) {
 	const inner = unwrapParens(args[0]);
 	if (name !== 'min' || args.length !== 2 || inner !== args[0] || inner?.type !== 'call' || inner.children[0]?.text !== 'max') return false;
 	const bounds = callArgs(inner);
-	return bounds.length === 2 && utils.getArgumentList(bounds, true).length === 2
+	return bounds.length === 2 && utils.getArgumentList(bounds).length === 2
 		&& bounds.every((arg) => arg.type !== 'keyword_argument' && arg.type !== 'parenthesized_expression');
 }
 
@@ -3369,6 +3375,8 @@ function decodePythonEscapes(text) {
 			// would lose the first and last characters ('no result' -> 'o resul').
 			const inner = parts.filter((c) => c.type === 'string_content' || c.type === 'escape_sequence')
 				.map((c) => c.text).join('');
+			// The XML of the blocks turns a carriage return into a line feed: it stays code.
+			if (escapedPlain && decodePythonEscapes(inner).includes('\r')) return result;
 			if (joined || escapedPlain) {
 				return { type: 'text', fields: { TEXT: decodePythonEscapes(inner) }, values: {}, mutations: null,
 					statementsNode: null, statement: null };

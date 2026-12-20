@@ -648,6 +648,49 @@ print(x, y, z)
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
+    // steamicc/interfaces#252: a value without block is kept as code by the block of the call.
+    name: 'arguments-without-block-are-kept',
+    code: String.raw`a = 1
+b = None
+l = ['1', '2']
+c = b'1,2'
+print('A', [hex(x) for x in l])
+print('B', b or 'OK', l[0])
+print('C {}'.format(a), end='\r')
+print(*l)
+print('D', *l)
+print(a, {'x': 1}, lambda x: x)
+s = ';'.join((str(a), 'x'))
+t = '-'.join(sorted(l))
+u = ''.join(l)
+v = ';'.join(['a', str(a)])
+d = c.decode().split('\n')
+e = s.strip().split(',')
+f = s.split(',', 1)
+g = s.split(',')
+h = s.split()
+`,
+    expectTypes: ['print_with_separator', 'lists_split'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`print('A', [hex(x) for x in l])`,
+      String.raw`print('B', b or 'OK', l[0])`,
+      String.raw`end='\r')`,
+      String.raw`print(*l)`,
+      String.raw`print('D', *l)`,
+      String.raw`print(a, {'x': 1}, lambda x: x)`,
+      String.raw`s = ';'.join((str(a), 'x'))`,
+      String.raw`t = '-'.join(sorted(l))`,
+      String.raw`u = ''.join(l)`,
+      String.raw`v = ';'.join(['a', str(a)])`,
+      String.raw`d = c.decode().split(`,
+      String.raw`e = s.strip().split(',')`,
+      String.raw`f = s.split(',', 1)`,
+      String.raw`g = s.split(',')`,
+      String.raw`h = s.split()`,
+    ],
+  },
+  {
     name: 'three-axis-read-preserves-shadowed-parameter',
     code: `from steami import Accelerometer
 acc = Accelerometer()
@@ -1370,7 +1413,7 @@ s.pixel(1, 2, c)
     allowGeneric: true,
     forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_subtitle',
       'display_steami_setOledPixel'],
-    regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", 's.text(a or b)',
+    regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
       's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
   },
   {
