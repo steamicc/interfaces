@@ -2848,10 +2848,12 @@ export default class Python2Blocks {
 				const definitions = getHelperParts().statements.get(utils.rmSpaces(child.text));
 				return definitions !== undefined && definitions.some((definition) => programDefinitions.has(definition));
 			};
+			// the "forever" block is written at the end of the program: only the last statement can be one
+			const lastStatement = astJson.children.findLast((child) => !['function_definition', 'decorated_definition', 'class_definition', 'comment'].includes(child.type) && !isHelperStatement(child));
 			for (const child of astJson.children) {
 				if (isHelperStatement(child)) continue;
 				if (child.type === 'while_statement') {
-					if (child.children[1].type === 'true') {
+					if (child.children[1].type === 'true' && (toolboxMode === 'scratch' || child === lastStatement)) {
 						const newWile = { type: 'while_statement_forever', children: child.children.filter((child) => child.type !== 'true') };
 						if (toolboxMode === 'scratch') {
 							// with scratch, the forever block should be connected to the onStart block
