@@ -115,3 +115,40 @@ Blockly.Python.io_steami_setBoardName = function (block) {
     Blockly.Python.addFunction("steami_set_board_name", FUNCTIONS_STEAMI.DEF_STEAMI_SET_BOARD_NAME);
     return `steami_set_board_name(${steamiText(block, "NAME")})` + NEWLINE;
 };
+
+// Chips and statuses of the library (blocks of this editor, with no equivalent on the beta)
+
+const addSteamiConstantsImport = (name) => Blockly.Python.addImport("steami_" + name.toLowerCase(), IMPORT_STEAMI(name));
+
+Blockly.Python.io_steami_startBoard = function () {
+    return `${getSteamiBoard()}.begin()` + NEWLINE;
+};
+
+Blockly.Python.io_steami_getChip = function (block) {
+    addSteamiConstantsImport("Chip");
+    const chip = block.getFieldValue("CHIP");
+    return [`Chip.${STEAMI_CHIP_OPTIONS.includes(chip) ? chip : "BME280"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.io_steami_getStatusValue = function (block) {
+    addSteamiConstantsImport("Status");
+    const status = block.getFieldValue("STATUS");
+    return [`Status.${STEAMI_STATUS_OPTIONS.includes(status) ? status : "OK"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
+// With CHIP left empty, the default chip needs its import too.
+const getSteamiClaimedChip = (block) => {
+    getSteamiBoard();
+    const chip = steamiInput(block, "CHIP", "");
+    if (chip) return chip;
+    addSteamiConstantsImport("Chip");
+    return "Chip.BME280";
+};
+
+Blockly.Python.io_steami_claimChip = function (block) {
+    return `Steami.claim(${getSteamiClaimedChip(block)})` + NEWLINE;
+};
+
+Blockly.Python.io_steami_getClaimStatus = function (block) {
+    return [`Steami.claim(${getSteamiClaimedChip(block)})`, Blockly.Python.ORDER_ATOMIC];
+};

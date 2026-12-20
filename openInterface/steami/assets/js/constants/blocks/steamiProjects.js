@@ -9,6 +9,22 @@ const STEAMI_PROJECT_COLOURS = {
 };
 
 /**
+ * Blocks of this editor (steamicc/interfaces) with no equivalent on the beta: they stay, renamed in the style of the beta
+ * (a verb in camelCase). Projects saved with their previous type are opened with the new one; their fields and inputs
+ * keep their names. Same entries as the ones of STEAMI_PROJECT_BLOCKS: previous type -> function returning the block.
+ */
+const OUR_BLOCKS_RENAMED = Object.fromEntries(Object.entries({
+    communication_steami_fileWrite: 'communication_steami_writeFile',
+    communication_steami_withOpen: 'communication_steami_openFile',
+    display_steami_faceCustom: 'display_steami_showFaceFromValue',
+    io_steami_boardBegin: 'io_steami_startBoard',
+    io_steami_boardClaim: 'io_steami_claimChip',
+    io_steami_boardClaimStatus: 'io_steami_getClaimStatus',
+    io_steami_chip: 'io_steami_getChip',
+    io_steami_status: 'io_steami_getStatusValue'
+}).map(([type, renamed]) => [type, () => ({ type: renamed })]));
+
+/**
  * Block of steami.cc -> function(fields) returning its block here:
  *  - type;
  *  - rename: new names of its fields and inputs (the others keep their name);
@@ -173,7 +189,9 @@ const STEAMI_PROJECT_BLOCKS = (() => {
         math_steami_intDivide: simple('math_steami_quotient', { A: 'DIVIDEND', B: 'DIVISOR' }),
         // blocks of this interface renamed after the beta of December 2026: named after the chips of the V1a and V1b
         sensors_steami_wsen_hids_readData: simple('sensors_steami_getHumidityData'),
-        sensors_steami_wsen_pads_readData: simple('sensors_steami_getPressureData')
+        sensors_steami_wsen_pads_readData: simple('sensors_steami_getPressureData'),
+        // blocks of this editor that the beta does not have
+        ...OUR_BLOCKS_RENAMED
     };
 })();
 

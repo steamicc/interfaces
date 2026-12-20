@@ -43,6 +43,8 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
 
+const STEAMI_CHIP_OPTIONS = ['BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL', 'LIS2MDL', 'BQ27441', 'MCP23009E', 'SSD1327', 'GC9A01', 'IMP34DT05', 'DAPLINK'];
+const STEAMI_STATUS_OPTIONS = ['OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY'];
 const STEAMI_BUTTONS_OPTIONS = ['SWITCH', [['A', 'A'], ['B', 'B'], ['Menu', 'MENU'], 'UP', 'DOWN', 'LEFT', 'RIGHT']];
 const STEAMI_PADS_OPTIONS = ['PAD', ['P24', 'P25', 'P28', 'P29'].map(pad => [pad, pad])];
 
@@ -72,5 +74,11 @@ Blockly.Constants.defineSteamiBlocks('io_blocks', {
     io_steami_setBoardName: { args: ['NAME:String'] },
     io_steami_exec: { args: ['CODE:String'] },
     // time
-    io_steami_getTicksDiff: { args: ['END:Number', 'START:Number'], output: 'Number' }
+    io_steami_getTicksDiff: { args: ['END:Number', 'START:Number'], output: 'Number' },
+    // chips of the library (blocks of this editor, with no equivalent on the beta: the chip is a value, not a menu)
+    io_steami_startBoard: {},
+    io_steami_getChip: { args: [['CHIP', STEAMI_CHIP_OPTIONS.map(chip => [chip, chip])]], output: null },
+    io_steami_getStatusValue: { args: [['STATUS', STEAMI_STATUS_OPTIONS.map(status => [status, status])]], output: null },
+    io_steami_claimChip: { args: ['CHIP'] },
+    io_steami_getClaimStatus: { args: ['CHIP'], output: null }
 });

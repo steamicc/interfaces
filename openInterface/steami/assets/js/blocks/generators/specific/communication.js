@@ -131,3 +131,18 @@ Blockly.Python.communication_steami_usbGetNameResult = function (block) {
 Blockly.Python.communication_steami_usbGetClearResult = function () {
     return [getSteamiObject("UsbFile") + ".clear()", Blockly.Python.ORDER_ATOMIC];
 };
+
+// File of the board (blocks of this editor, with no equivalent on the beta)
+
+Blockly.Python.communication_steami_openFile = function (block) {
+    const path = steamiInput(block, "PATH", "None");
+    const mode = steamiInput(block, "MODE", "");
+    const file = steamiVariable(block, "VAR");
+    const body = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
+    const args = mode ? `${path}, ${mode}` : path;
+    return `with open(${args}) as ${file}:` + NEWLINE + body;
+};
+
+Blockly.Python.communication_steami_writeFile = function (block) {
+    return `${steamiVariable(block, "VAR")}.write(${steamiInput(block, "TEXT", "''")})` + NEWLINE;
+};

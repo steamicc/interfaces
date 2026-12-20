@@ -195,7 +195,9 @@ Blockly.Constants.defineSteamiBlocks('display_blocks', {
     display_steami_getTextWidth: { args: ['TEXT', ['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]]], output: 'Number' },
     display_steami_getTextHeight: { args: [['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]]], output: 'Number' },
     display_steami_convertToPixels: { args: ['VALUE:Number'], output: 'Number' },
-    display_steami_addPixelText: { args: ['TEXT', 'X:Number', 'Y:Number', 'COLOR:Colour'] }
+    display_steami_addPixelText: { args: ['TEXT', 'X:Number', 'Y:Number', 'COLOR:Colour'] },
+    // face given by a value: a name of the menu, or the 8 rows of a drawing (block of this editor, with no equivalent on the beta)
+    display_steami_showFaceFromValue: { args: ['EXPRESSION', 'COMPACT:Boolean'] }
 });
 
 // Face of 8x8 pixels (default: a smile)

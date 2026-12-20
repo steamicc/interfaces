@@ -579,6 +579,12 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'display_steami_getCenter',
                         'display_steami_convertToPixels'
                     ]
+                },
+                {
+                    // blocks of this editor that the beta does not show
+                    "blocks": [
+                        'display_steami_setOledPixel'
+                    ]
                 }
             ]
         },

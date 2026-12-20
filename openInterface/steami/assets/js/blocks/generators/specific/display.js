@@ -122,3 +122,9 @@ Blockly.Python.display_steami_convertToPixels = function (block) {
     return [`${getSteamiObject("Screen")}.u(${steamiInput(block, "VALUE")})`, Blockly.Python.ORDER_ATOMIC];
 };
 
+
+// Face given by a value, without refreshing the screen (block of this editor, with no equivalent on the beta)
+Blockly.Python.display_steami_showFaceFromValue = function (block) {
+    const screen = getSteamiObject("Screen");
+    return `${screen}.face(${steamiInput(block, "EXPRESSION", "'happy'")}, compact=${steamiInput(block, "COMPACT", "False")})` + NEWLINE;
+};

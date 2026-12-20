@@ -417,5 +417,11 @@ Blockly.Constants.defineSteamiBlocks('communication_blocks', {
     communication_steami_usbWrite: { args: ['TEXT'] },
     communication_steami_usbIsEmpty: { output: 'Boolean' },
     communication_steami_usbClear: {},
-    communication_steami_usbGetClearResult: { output: 'Boolean' }
+    communication_steami_usbGetClearResult: { output: 'Boolean' },
+    // file of the board (blocks of this editor, with no equivalent on the beta)
+    communication_steami_openFile: {
+        args: ['PATH', 'MODE', { type: 'field_variable', name: 'VAR', variable: '%{BKY_COMMUNICATION_STEAMI_OPENFILE_FILE}' }],
+        body: true
+    },
+    communication_steami_writeFile: { args: [{ type: 'field_variable', name: 'VAR', variable: '%{BKY_COMMUNICATION_STEAMI_OPENFILE_FILE}' }, 'TEXT'] }
 });
