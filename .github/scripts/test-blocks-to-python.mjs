@@ -14,7 +14,7 @@
 //
 // It also checks the toolbox of each revision of the board (V1a, V1b, V1c, steamicc/interfaces#284): each
 // block of the toolbox exists, its Python parses, and the toolbox holds the types of the toolbox of the
-// Vittascience beta (fixtures/steami-toolbox) plus the blocks of this editor that the beta does not show.
+// Vittascience beta (fixtures/steami-toolbox) minus the DonutBot blocks, plus the blocks of this editor that the beta does not show.
 // Run with with-steami-browser.sh (Node 22+, local HTTP site and Chrome DevTools).
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
@@ -332,6 +332,8 @@ const fixture = (revision) => JSON.parse(readFileSync(new URL(`./fixtures/steami
 
 // Blocks of this editor that the toolbox of the beta does not show
 const ownToolboxBlocks = ['display_steami_setOledPixel'];
+// Blocks of the beta that this editor hides: the DonutBot library (stm32_donutbot) is not in our firmware
+const hiddenToolboxBlocks = /^robots_donutbot_/;
 // Blocks of this editor without equivalent on the beta, out of the toolbox: old type -> type in the style of the beta
 const ownRenamedBlocks = {
   communication_steami_fileWrite: 'communication_steami_writeFile',
@@ -383,7 +385,7 @@ async function checkToolbox(revision) {
 
     // same types as the beta, plus ours
     const types = new Set(blocks.map((block) => block.type));
-    const expected = new Set([...fixture(revision).types, ...ownToolboxBlocks]);
+    const expected = new Set([...fixture(revision).types.filter((type) => !hiddenToolboxBlocks.test(type)), ...ownToolboxBlocks]);
     const missing = [...expected].filter((type) => !types.has(type));
     const unexpected = [...types].filter((type) => !expected.has(type));
     check(!missing.length, label + 'types of the beta toolbox (or of ours) missing', missing);
