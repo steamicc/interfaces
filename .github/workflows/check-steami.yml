@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: 3d5cb09ca636043afcccc97ed918295480b948aa # lib main with the blocks test that accepts the names of the beta (micropython-steami-lib#823 and #824 fix its extractor and the wait_for_press simulation)
+          ref: 43b2ffa1f9bc078b03f63ca1da971bc0254e8ebe # lib main with the blocks validator for the beta names (micropython-steami-lib#824)
           path: validator
           persist-credentials: false
 
