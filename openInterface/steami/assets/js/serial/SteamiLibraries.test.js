@@ -1,0 +1,304 @@
+// Run: node --test openInterface/steami/assets/js/serial/SteamiLibraries.test.js
+'use strict';
+
+// The installation of the libraries through the real MicropythonRepl, on a board
+// simulated by Python: what the page sends is run, in a folder that stands for /flash.
+
+const assert = require('node:assert');
+const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+const { importedModules, neededLibraries } = require('./SteamiLibraries.js');
+const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
+const bundled = require('../constants/main/libraries.js');
+
+const REPL_PATH = path.resolve(__dirname, '../../../../interfaces/assets/js/serial/micropython/MicropythonRepl.js');
+const LIB = path.resolve(__dirname, '../../lib');
+
+// Runs each script in the same globals, as the REPL does, and answers its output.
+const BOARD = `
+import builtins, contextlib, io, json, os, sys, traceback
+root = sys.argv[1]
+full = sys.argv[2] == 'full'
+def real(p):
+    return root + p[6:] if isinstance(p, str) and p.startswith('/flash') else p
+for name in ('mkdir', 'remove', 'stat', 'listdir'):
+    setattr(os, name, (lambda f: lambda p='.', *a, **k: f(real(p), *a, **k))(getattr(os, name)))
+_rename = os.rename
+os.rename = lambda a, b: _rename(real(a), real(b))
+_open = open
+class Full:
+    def __init__(self, f): self.f = f
+    def write(self, b): raise OSError(28, 'ENOSPC')
+    def close(self): self.f.close()
+def board_open(p, *a, **k):
+    f = _open(real(p), *a, **k)
+    return Full(f) if full and 'w' in (a[0] if a else '') else f
+builtins.open = board_open
+scope = {'__name__': '__main__'}
+for line in sys.stdin:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            exec(compile(json.loads(line), '<stdin>', 'exec'), scope)
+        except BaseException:
+            out.write(traceback.format_exc())
+    sys.stdout.write(json.dumps({'out': out.getvalue(), 'names': [n for n in scope if not n.startswith('__')]}) + '\\n')
+    sys.stdout.flush()
+`;
+
+function createBoard(t, { full = false, corrupt = false, mute = false } = {}) {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steami-libraries-'));
+	const python = spawn('python3', ['-c', BOARD, root, full ? 'full' : ''], { stdio: ['pipe', 'pipe', 'inherit'] });
+	t.after(() => {
+		python.kill();
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+	const answers = [];
+	let rest = '';
+	python.stdout.on('data', (data) => {
+		rest += data;
+		const lines = rest.split('\n');
+		rest = lines.pop();
+		for (const line of lines) answers.shift()(JSON.parse(line));
+	});
+	const board = { root, names: [], output: [], lines: [], paste: null, line: '' };
+	const run = async (code) => {
+		if (mute) return;
+		const answer = await new Promise((resolve) => {
+			answers.push(resolve);
+			python.stdin.write(JSON.stringify(code) + '\n');
+		});
+		board.names = answer.names;
+		board.output.push(answer.out.replace(/\n/g, '\r\n') + '>>> ');
+	};
+	board.serial = {
+		isConnected: true,
+		isDownloading: false,
+		hasToClose: false,
+		async sleep() { await new Promise((resolve) => setTimeout(resolve, 1)); },
+		async read() { return { value: board.output.shift(), done: false }; },
+		async write(bytes) {
+			assert.ok(bytes.every((byte) => byte < 0x80), 'the REPL drops every byte from 0x80');
+			for (const ch of new TextDecoder().decode(bytes)) {
+				if (ch === '\x03') {
+					board.paste = null;
+					board.line = '';
+					board.output.push('\r\n>>> ');
+				} else if (ch === '\x05') {
+					board.paste = [];
+					board.output.push('\r\npaste mode; Ctrl-C to cancel, Ctrl-D to finish\r\n=== ');
+				} else if (ch === '\x04' && board.paste) {
+					const code = board.paste.join('\n');
+					board.paste = null;
+					board.output.push('\r\n');
+					await run(code);
+				} else if (ch === '\n') {
+					const line = board.line;
+					board.line = '';
+					if (board.paste) {
+						board.paste.push(line);
+						board.output.push(line + '\r\n=== ');
+					} else {
+						board.lines.push(line);
+						board.output.push(line + '\r\n');
+						await run(corrupt ? line.replace(/(_steami_lib\("write","[^"]*",")..../, '$1AAAA') : line);
+					}
+				} else if (ch !== '\r') {
+					board.line += ch;
+				}
+			}
+		}
+	};
+	return board;
+}
+
+const LIBRARY_FILES = {
+	'demo.mpy': Uint8Array.from({ length: 700 }, (_, i) => (i * 7) % 256),
+	'demo_extra.mpy': new Uint8Array([77, 6, 0, 31])
+};
+const LIBRARIES = [{
+	name: 'demo',
+	files: Object.entries(LIBRARY_FILES).map(([name, bytes]) => ({
+		name,
+		size: bytes.length,
+		sha256: crypto.createHash('sha256').update(bytes).digest('hex')
+	}))
+}];
+
+async function connect(t, { code = 'from demo import Thing\n', fetchLibrary, externalLibraries = {}, boardOptions, libraryTimeoutMs = 3000 } = {}) {
+	const board = createBoard(t, boardOptions);
+	const messages = [];
+	const progress = [];
+	const fetched = [];
+	const sandbox = {
+		console, TextEncoder, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval,
+		INTERFACE_NAME: 'steami',
+		jsonPath: (k) => k,
+		AnsiUp: class {},
+		$: () => ({ addClass() {}, removeClass() {} }),
+		InterfaceMonitor: { writeConsole() {}, scrollToBottom() {}, playMusicMessage() {} },
+		InterfaceConnection: { varPanel: { isOpen: false } },
+		sleep_ms: () => Promise.resolve(),
+		document: { querySelector: () => null }
+	};
+	vm.runInNewContext(fs.readFileSync(REPL_PATH, 'utf8') + '\nthis.MicropythonRepl = MicropythonRepl;', sandbox, { filename: REPL_PATH });
+	const repl = new sandbox.MicropythonRepl(board.serial, { progressBar: null, libraries: externalLibraries, writeChunkSize: 0.125 });
+	repl.progressBar = {
+		displayProgressBar() { progress.push('show'); },
+		updateProgressBar(percent) { progress.push(percent); },
+		hideProgressBar() { progress.push('hide'); }
+	};
+	const printed = [];
+	repl._printResponseOnConsole = (response) => { printed.push(response); };
+	repl.readingDelay = 1;
+	const conn = { serial: board.serial, repl, async uploadPython() {}, async openRepl() {}, async doDisconnect() {}, reset() {} };
+	enhanceSteamiConnection(conn, {
+		monitor: { setup() {}, writeConsole(msg, color) { messages.push({ msg, color }); } },
+		vittaInterface: { externalLibraries },
+		getCode: () => code,
+		libraries: LIBRARIES,
+		fetchLibrary: fetchLibrary || (async (library, file) => {
+			fetched.push(file);
+			return LIBRARY_FILES[file];
+		}),
+		pollIntervalMs: 1,
+		libraryTimeoutMs
+	});
+	const loop = repl.readingLoop();
+	t.after(async () => {
+		board.serial.isConnected = false;
+		await loop;
+	});
+	await repl.open();
+	while (!repl.isOpen) await new Promise((resolve) => setTimeout(resolve, 2));
+	printed.length = 0;
+	const files = () => {
+		const lib = path.join(board.root, 'lib');
+		return fs.existsSync(lib) ? Object.fromEntries(fs.readdirSync(lib).sort().map((f) => [f, new Uint8Array(fs.readFileSync(path.join(lib, f)))])) : {};
+	};
+	return { conn, repl, board, messages, progress, fetched, printed, files };
+}
+
+test('the imports of a program', () => {
+	const modules = (code) => [...importedModules(code)].sort();
+	assert.deepStrictEqual(modules('import a, b.c as d\nfrom e.f import g, h\n'), ['a', 'b', 'e']);
+	assert.deepStrictEqual(modules('try:\n\timport a\nexcept ImportError: import b; import c\n'), ['a', 'b', 'c']);
+	assert.deepStrictEqual(modules('# import a\nx = 1  # from b import c\nimport d  # , e\nimportant = 2\nfrom .f import g\n'), ['d']);
+	assert.deepStrictEqual(modules('\uFEFFimport a\r\nfrom b import *\r\n'), ['a', 'b']);
+});
+
+test('the libraries that a program needs', () => {
+	const names = (sources, own) => neededLibraries(sources, LIBRARIES, own).map((l) => l.name);
+	assert.deepStrictEqual(names(['import demo']), ['demo']);
+	assert.deepStrictEqual(names(['from demo_extra import x']), ['demo'], 'one module asks for the whole library');
+	assert.deepStrictEqual(names(['import demonstration']), []);
+	assert.deepStrictEqual(names(['import helper', 'import demo']), ['demo'], 'through a module of the project');
+	assert.deepStrictEqual(names(['import demo'], ['demo']), [], 'the project has its own module');
+});
+
+test('a missing library is installed, byte for byte, and leaves nothing behind', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t);
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.files(), LIBRARY_FILES);
+	assert.deepStrictEqual(ctx.board.names, [], 'no helper stays in the memory of the program');
+	assert.deepStrictEqual(ctx.messages.map((m) => m.color), ['neutral']);
+	assert.ok(ctx.messages[0].msg.includes('demo'));
+	assert.strictEqual(ctx.progress[0], 'show');
+	assert.strictEqual(ctx.progress[ctx.progress.length - 1], 'hide');
+	assert.strictEqual(ctx.repl.isOpen, true);
+	assert.deepStrictEqual(ctx.printed, [], 'the installation stays out of the console');
+	assert.ok(Math.max(...ctx.board.lines.map((l) => l.length)) <= 200, 'short commands only');
+});
+
+test('nothing is downloaded, written nor said when the library is there', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t);
+	await ctx.conn.installLibraries();
+	ctx.fetched.length = ctx.messages.length = ctx.progress.length = ctx.board.lines.length = 0;
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual([ctx.fetched, ctx.messages, ctx.progress], [[], [], []]);
+	assert.ok(!ctx.board.lines.some((l) => l.includes('"open"')));
+});
+
+test('only the missing or different files are written', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t);
+	fs.mkdirSync(path.join(ctx.board.root, 'lib'));
+	fs.writeFileSync(path.join(ctx.board.root, 'lib/demo.mpy'), LIBRARY_FILES['demo.mpy']);
+	fs.writeFileSync(path.join(ctx.board.root, 'lib/demo_extra.mpy'), 'old');
+	fs.writeFileSync(path.join(ctx.board.root, 'lib/mine.py'), 'x = 1');
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.fetched, ['demo_extra.mpy']);
+	assert.deepStrictEqual(Object.keys(ctx.files()), ['demo.mpy', 'demo_extra.mpy', 'mine.py']);
+	assert.deepStrictEqual(ctx.files()['demo_extra.mpy'], LIBRARY_FILES['demo_extra.mpy']);
+});
+
+test('a program without library sends nothing to the board', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t, { code: 'import time\n' });
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.board.lines, []);
+});
+
+test('a module of the project that imports the library counts, its own library does not', { timeout: 20000 }, async (t) => {
+	const through = await connect(t, { code: 'import helper\n', externalLibraries: { helper: 'import demo\n', other: '' } });
+	assert.strictEqual(await through.conn.installLibraries(), true);
+	assert.deepStrictEqual(through.files(), LIBRARY_FILES);
+	const own = await connect(t, { externalLibraries: { demo: 'Thing = 1\n' } });
+	assert.strictEqual(await own.conn.installLibraries(), true);
+	assert.deepStrictEqual(own.files(), {});
+});
+
+const FAILURES = {
+	'the network fails': { fetchLibrary: async () => { throw new TypeError('Failed to fetch'); } },
+	'the file has not the expected size': { fetchLibrary: async () => new Uint8Array(3) },
+	'a byte is lost on the way to the board': { boardOptions: { corrupt: true } },
+	'the flash is full': { boardOptions: { full: true }, expected: /full/ },
+	'the board stops answering': { boardOptions: { mute: true }, libraryTimeoutMs: 60 }
+};
+for (const [name, { expected, ...options }] of Object.entries(FAILURES)) {
+	test(`no upload and a message when ${name}`, { timeout: 20000 }, async (t) => {
+		const ctx = await connect(t, options);
+		const original = console.error;
+		console.error = () => {};
+		t.after(() => { console.error = original; });
+		assert.strictEqual(await ctx.conn.installLibraries(), false);
+		assert.deepStrictEqual(ctx.files(), {}, 'no partial file');
+		const last = ctx.messages[ctx.messages.length - 1];
+		assert.strictEqual(last.color, 'warning');
+		assert.ok(last.msg.includes('demo'));
+		if (expected) assert.match(last.msg, expected);
+		if (ctx.progress.length) assert.strictEqual(ctx.progress[ctx.progress.length - 1], 'hide');
+	});
+}
+
+test('the upload starts once the library is installed, and not after a failure', { timeout: 20000 }, async (t) => {
+	for (const installed of [true, false]) {
+		const ctx = await connect(t);
+		const steps = [];
+		ctx.conn.softResetBoard = async () => ({ status: 'reset' });
+		ctx.conn.prepareUploadFilesystem = async () => { steps.push('flash'); return { ok: true }; };
+		ctx.conn.installLibraries = async () => { steps.push('libraries'); return installed; };
+		const uploaded = await ctx.conn._uploadWhenReady();
+		assert.deepStrictEqual(steps, ['flash', 'libraries']);
+		assert.strictEqual(uploaded, installed);
+	}
+});
+
+test('the bundled libraries are those of the bundled firmware', () => {
+	const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
+	const version = init.match(/^const STEAMI_FIRMWARE_VERSION = "([^"]+)";$/m)[1];
+	assert.strictEqual(bundled.STEAMI_LIBRARIES_VERSION, version, 'run .github/scripts/bundle-steami-libraries.py');
+	assert.deepStrictEqual(bundled.STEAMI_LIBRARIES.map((l) => l.name), ['jacdac']);
+	for (const { name, files } of bundled.STEAMI_LIBRARIES) {
+		assert.deepStrictEqual(fs.readdirSync(path.join(LIB, name)).sort(), files.map((f) => f.name).sort());
+		for (const file of files) {
+			const bytes = fs.readFileSync(path.join(LIB, name, file.name));
+			assert.strictEqual(bytes.length, file.size);
+			assert.strictEqual(crypto.createHash('sha256').update(bytes).digest('hex'), file.sha256, file.name);
+		}
+	}
+});

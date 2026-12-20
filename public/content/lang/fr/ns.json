@@ -8192,7 +8192,11 @@
         "flashSuccess": "MicroPython {{version}} installé avec succès ! Redémarrage de la carte...",
         "postFlashNoReply": "MicroPython ne répond pas après l'installation : appuyez sur le bouton Reset de la STeaMi puis réessayez.",
         "boardBusy": "La carte STeaMi ne répond pas : un autre outil ou un programme en cours bloque peut-être le port série. Appuyez sur Reset puis réessayez.",
-        "uploadFsError": "Le programme ne peut pas être écrit dans le dossier /flash de la carte STeaMi ({{error}}). Appuyez sur Reset puis réessayez."
+        "uploadFsError": "Le programme ne peut pas être écrit dans le dossier /flash de la carte STeaMi ({{error}}). Appuyez sur Reset puis réessayez.",
+        "libraryInstalling": "Installation de la bibliothèque {{libraries}} sur la carte...",
+        "libraryDownloadError": "La bibliothèque {{libraries}} ne peut pas être téléchargée : vérifiez la connexion à Internet, rechargez la page puis réessayez.",
+        "libraryFlashFull": "La mémoire de la carte est pleine : la bibliothèque {{libraries}} ne peut pas être installée. Supprimez des fichiers de la carte puis réessayez.",
+        "libraryInstallError": "La bibliothèque {{libraries}} ne peut pas être installée sur la carte ({{error}}). Appuyez sur Reset puis réessayez."
       },
       "errors": {
         "noDevice": "Aucune carte STeaMi sélectionnée.",
