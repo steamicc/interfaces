@@ -750,6 +750,7 @@ const $builtinmodule = function () {
         intervalMs: 100,
         refresh: null, // timer that keeps the advertisement young
         listening: false,
+        sniffing: false, // sniff(): the board only listens, for raw frames
         maxAge: 3000,
         table: new Map() // editor id -> {name, value, frame, at, isNew}
     };
@@ -767,7 +768,7 @@ const $builtinmodule = function () {
         const editors = radioEditors();
         const mine = (editors[INTERFACE_NAME] ??= {})[VittaInterface.id] ??= {};
         mine.dateUpdated = Math.floor(Date.now() / 1000);
-        if (air.frame) {
+        if (air.frame && !air.sniffing) {
             mine.steami_radio = {...air.frame, frame: air.frames, timestamp: Date.now()};
         } else {
             delete mine.steami_radio;
@@ -780,7 +781,7 @@ const $builtinmodule = function () {
     }
     function radioRefresh() {
         clearInterval(air.refresh);
-        air.refresh = air.frame ? setInterval(radioPublish, Math.max(100, air.intervalMs)) : null;
+        air.refresh = air.frame && !air.sniffing ? setInterval(radioPublish, Math.max(100, air.intervalMs)) : null;
         radioPublish();
     }
     function radioConsole(text) {
@@ -804,7 +805,7 @@ const $builtinmodule = function () {
     }
     // Hear the advertisements of the other editors, when listening.
     function radioHear(force = false) {
-        if (!(air.listening || force) || typeof VittaInterface === "undefined") return;
+        if (air.sniffing || !(air.listening || force) || typeof VittaInterface === "undefined") return;
         const now = Date.now();
         const others = radioEditors()[INTERFACE_NAME] || {};
         for (const [id, editor] of Object.entries(others)) {
@@ -833,6 +834,7 @@ const $builtinmodule = function () {
         clearInterval(air.refresh);
         air.refresh = null;
         air.listening = false;
+        air.sniffing = false;
         air.table.clear();
         air.intervalMs = 100;
         air.maxAge = 3000;
@@ -910,6 +912,7 @@ const $builtinmodule = function () {
         defineHandle(members, "STM32WB55");
         define(members, "name", ["self"], () => py(radioDefaultName));
         define(members, "advertise", ["self", "name", "value", "size"], (self, name, value, size) => {
+            if (air.sniffing) return none; // before any check, as on the board
             if (name !== none && !Sk.builtin.checkString(name)) {
                 throw new Sk.builtin.TypeError("name must be a text or None");
             }
@@ -961,6 +964,16 @@ const $builtinmodule = function () {
         });
         // Nobody else is on the air: nothing is heard, nothing is being sent, nothing to show.
         define(members, "receive", ["self"], () => none);
+        define(members, "receive_frame", ["self"], () => none);
+        // While sniffing, the advertisement is paused and no name is heard.
+        define(members, "sniff", ["self", "on"], (_, on) => {
+            const sniffing = Sk.misceval.isTrue(on);
+            if (sniffing !== air.sniffing) {
+                air.sniffing = sniffing;
+                radioRefresh();
+            }
+            return none;
+        }, [py(true)]);
         define(members, "sending", ["self"], () => py(false));
         define(members, "show_activity", ["self", "screen", "on"], () => none, [py(true)]);
         define(members, "scan", ["self", "duration_ms"], (_, duration) => {
@@ -1006,6 +1019,7 @@ const $builtinmodule = function () {
         define(members, "end", ["self"], () => {
             radioAdvertise(null);
             air.listening = false;
+            air.sniffing = false;
             air.table.clear();
             return none;
         });
