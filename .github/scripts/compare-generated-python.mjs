@@ -270,12 +270,13 @@ if (options['update-frozen']) {
   }
   for (const entry of frozen.values()) failures.push({block: entry.type, source: entry.source, error: 'frozen block no longer generated'});
 }
-// a block that the toolbox shows, or that a block of the reference becomes, must generate; the others (defined by the beta
-// without a generator, out of its toolbox) are only reported
+// a block that is defined must generate, whether the toolbox shows it or not: a project that holds one would otherwise
+// fail to generate its whole program. The types that cannot are listed here, each with its reason (none for now).
+const NO_GENERATOR = {};
 const errors = current.filter((entry) => entry.error !== undefined).map((entry) => ({block: entry.type, source: entry.source, error: entry.error}));
 for (const entry of errors) {
-  if (entry.source === 'toolbox' || migratedTypes.has(entry.block)) failures.push(entry);
-  else notes.push(`not checked, no generator: ${entry.block} (${entry.error})`);
+  if (Object.hasOwn(NO_GENERATOR, entry.block)) notes.push(`no generator, excluded (${NO_GENERATOR[entry.block]}): ${entry.block}`);
+  else failures.push(entry);
 }
 
 const summary = {referenceBlocks: reference.length, samePython: same, renamedByMigration: renamed, newInBeta: fresh.length, failures: failures.length};

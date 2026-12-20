@@ -90,33 +90,6 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         ]
     },
 
-    // BLOCK STEAMI OLED - SHOW ICON
-    {
-        "type": "display_steami_showOledIcon",
-        "message0": "%{BKY_DISPLAY_STEAMI_OLED_DRAWICON_TITLE}",
-        "args0": [{
-            "type": "field_grid_dropdown",
-            "name": "ICON",
-            "options": Blockly.Constants.Utils.BlockOptions.getOledIcons()
-        }, {
-            "type": "input_value",
-            "name": "X",
-            "check": "Number"
-        }, {
-            "type": "input_value",
-            "name": "Y",
-            "check": "Number"
-        }],
-        "inputsInline": true,
-        "previousStatement": null,
-        "nextStatement": null,
-        "style": "display_blocks",
-        "tooltip": "%{BKY_DISPLAY_STEAMI_OLED_DRAWICON_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ]
-    },
-
     // BLOCK OLED SET BACKGROUND
     {
         "type": "display_steami_setOledBackground",
