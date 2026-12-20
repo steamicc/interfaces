@@ -3725,6 +3725,135 @@ print(d.cm(5) / 100)
     fieldsMustExclude: ['sensors_steami_distance.UNIT=Meter'],
     regenMustInclude: ['.cm(5) / 100'],
   },
+  // steamicc/interfaces#245: a call keeps every argument.
+  {
+    name: 'max-min-of-several-values-keep-every-value',
+    code: `a = 1
+b = 2
+c = max(a, b)
+c = max(a, b, 1)
+c = min(14, int(a * b))
+x = max(3 + a, min(125 - a, b))
+d = max(min(a, 100), 0)
+print(max(a, b) - min(a, b))
+def le_plus_grand():
+    return max(a, b)
+print(le_plus_grand())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['untranslatable_block', 'untranslatable_expression', 'math_on_list', 'call_expression_editable'],
+    regenMustInclude: ['c = max(a, b)\n', 'c = max(a, b, 1)\n', 'c = min(14, int(a * b))\n', 'x = max(3 + a, min(125 - a, b))\n',
+      'd = max(min(a, 100), 0)\n', 'max(a, b) - min(a, b)', 'return max(a, b)\n'],
+  },
+  {
+    name: 'max-min-of-several-values-keep-the-sensor-blocks',
+    code: `from steami import Distance
+capteur = Distance()
+d = min(capteur.read(), 2000)
+`,
+    expectTypes: ['sensors_steami_distance'],
+    allowGeneric: true,
+    regenMustInclude: ['d = min(steami_distance.read(), 2000)\n'],
+    regenMustExclude: ['capteur'],
+  },
+  {
+    name: 'max-min-sum-of-a-list-stay-list-blocks',
+    code: `mesures = [1, 2, 3]
+print(max(mesures))
+print(min(mesures))
+print(sum(mesures))
+`,
+    expectTypes: ['math_on_list'],
+    countTypes: {math_on_list: 3},
+    regenMustInclude: ['max(mesures)', 'min(mesures)', 'sum(mesures)'],
+  },
+  {
+    name: 'constrain-stays-a-constrain-block',
+    code: `v = 5
+w = min(max(v, 0), 100)
+`,
+    expectTypes: ['math_constrain'],
+    forbiddenTypes: ['math_on_list'],
+    regenMustInclude: ['w = min(max(v, 0), 100)\n'],
+  },
+  {
+    name: 'max-min-sum-forms-without-block-keep-every-argument',
+    code: `l = [3, 1]
+v = 5
+a = min(max(v, 0), 100, 50)
+b = max(l, key=abs)
+c = max(*l)
+d = max(v or 1, 2)
+e = min(max(v or 1, 0), 100)
+f = sum(l, 10)
+g = max(n * 2 for n in l)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_on_list', 'math_constrain'],
+    regenMustInclude: ['a = min(max(v, 0), 100, 50)\n', 'b = max(l, key=abs)\n', 'c = max(*l)\n', 'd = max(v or 1, 2)\n',
+      'e = min(max(v or 1, 0), 100)\n', 'f = sum(l, 10)\n', 'g = max(n * 2 for n in l)'],
+  },
+  {
+    name: 'max-min-methods-of-an-object-are-not-the-builtins',
+    code: `from mesures import stats
+a = stats.max(1, 2)
+b = stats.min()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_on_list'],
+    regenMustInclude: ['stats.max(1, 2)', 'stats.min()'],
+  },
+  {
+    name: 'call-with-a-generator-or-an-unpacked-argument-keeps-it',
+    code: `from outils import traiter, objet
+l = [1, 2]
+options = {'a': 1}
+t = tuple(n * 2 for n in l)
+if tuple(n // 8 for n in l) != t:
+    t = tuple(l)
+traiter(*l)
+u = traiter(1, *l)
+traiter(**options)
+objet.traiter(*l)
+w = objet.traiter(1, lambda: 2)
+traiter(l or None)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['t = tuple(n * 2 for n in l)\n', 'if tuple(n // 8 for n in l) != t:\n', 't = tuple(l)\n', '\ntraiter(*l)\n',
+      'u = traiter(1, *l)\n', '\ntraiter(**options)\n', 'objet.traiter(*l)\n', 'w = objet.traiter(1, lambda: 2)\n', 'traiter(l or None)\n'],
+  },
+  {
+    // steamicc/interfaces#62: the value of a keyword argument can be a name.
+    name: 'keyword-argument-whose-value-is-a-name',
+    code: `from outils import tracer, objet
+plein = True
+tracer(1, fill=plein)
+objet.tracer(fill=plein, size=3)
+v = tracer(max=plein)
+`,
+    expectTypes: ['keyword_argument'],
+    allowGeneric: true,
+    regenMustInclude: ['tracer(1, fill=plein)', 'objet.tracer(fill=plein, size=3)', 'v = tracer(max=plein)'],
+    regenMustExclude: ['=='],
+  },
+  {
+    name: 'screen-face-with-a-colour-keeps-the-colour',
+    code: `from steami import Screen
+from steami_screen import GREEN
+ecran = Screen()
+ecran.clear()
+ecran.face('happy', color=GREEN)
+ecran.show()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ["face('happy', color=GREEN)", 'GREEN'],
+    regenMustMatch: ['import [^\\n]*GREEN'],
+  },
 ];
 
 const tab = await openTab();
@@ -5035,7 +5164,7 @@ try {
   })()`);
   const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
     'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType',
-    'determineCallExpressionBlockType'];
+    'determineCallExpressionBlockType', 'determineKeywordArgumentBlockType'];
   const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
   console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
   if (unwarned.length) {
