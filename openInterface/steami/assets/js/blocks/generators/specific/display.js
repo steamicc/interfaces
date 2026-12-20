@@ -1,5 +1,9 @@
 /**
  * @fileoverview Display generators for STeaMi.
+ *
+ * The blocks have the names and shapes of the Vittascience beta. The Python is the one this editor has always
+ * generated: no show() after each drawing (a show() sends the whole frame by SPI: the program refreshes the screen with
+ * display_steami_refreshScreen), and no argument written when it is the default of the library.
  */
 
 // Screen: 128x128 on V1a and V1b, 240x240 on V1c. The blocks use 128x128 coordinates, converted by u(), or pixels (UNIT field)
@@ -9,83 +13,328 @@ Blockly.Python.display_steami_coordinates = function (block, screen, names) {
     return names.map(name => inPixels ? steamiInput(block, name) : `${screen}.u(${steamiInput(block, name)})`).join(", ");
 };
 
-/**
- * Generators of the drawing blocks. The drawing is sent to the screen by the last of the drawing blocks that follow
- * each other (comments between them do not count): no flicker after "clear", and a single update (a V1c screen has 115 KB of pixels).
- * A program with the block that updates the screen decides itself when the drawings are sent.
- * @param {Object} drawings - type of the block -> function(block, screen) returning the code of the drawing
- */
-const steamiDrawings = new Set();
-function addSteamiDrawings(drawings) {
-    for (const [type, draw] of Object.entries(drawings)) {
-        steamiDrawings.add(type);
-        Blockly.Python[type] = function (block) {
-            const screen = getSteamiObject("Screen");
-            let next = block.getNextBlock();
-            while (next && (!next.isEnabled() || next.type === "text_comment")) next = next.getNextBlock();
-            const isUpdatedByProgram = block.workspace.getBlocksByType("display_steami_refreshScreen").some(update => update.isEnabled());
-            const isLast = !isUpdatedByProgram && !steamiDrawings.has(next?.type);
-            return draw(block, screen) + NEWLINE + (isLast ? `${screen}.show()` + NEWLINE : "");
-        };
-    }
+// Coordinates of the blocks that have no unit: always on the grid of 128
+function steamiScreenCoordinates(block, screen, ...inputs) {
+    return inputs.map((input) => `${screen}.u(${steamiValue(block, input, "0")})`).join(", ");
 }
 
-addSteamiDrawings({
-    display_steami_addOledText: (block, screen) => `${screen}.text(${steamiText(block, "TEXT")}, (${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"])}))`,
-    display_steami_setOledPixel: (block, screen) => {
-        const state = Blockly.Python.valueToCode(block, "STATE", Blockly.Python.ORDER_MULTIPLICATIVE) || "0";
-        return `${screen}.pixel(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"])}, 15 * ${state})`;
+// The colour of a drawing or a widget: written, as a keyword, only when it is not the colour the library uses when
+// the argument is missing (the code written before the colour input existed).
+const STEAMI_DEFAULT_COLOUR = "(255, 255, 255)";
+function steamiColourKeyword(block, byDefault = STEAMI_DEFAULT_COLOUR) {
+    const color = Blockly.Python.valueToCode(block, "COLOR", Blockly.Python.ORDER_NONE);
+    return color && color !== byDefault ? `, color=${color}` : "";
+}
+
+// The « filled » field of the shapes: outline is the default of the library (fill=False)
+function steamiFillKeyword(block) {
+    return block.getFieldValue("FILL") === "FILLED" ? ", fill=True" : "";
+}
+
+// The drawing blocks that show the screen at once (they come from the screen blocks of the first versions)
+Blockly.Python.display_steami_addOledText = function (block) {
+    const screen = steamiInstance("Screen");
+    const text = steamiTextArg(block, "TEXT");
+    const at = Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"]);
+    return `${screen}.text(${text}, at=(${at}))` + NEWLINE + `${screen}.show()` + NEWLINE;
+};
+
+Blockly.Python.display_steami_setOledPixel = function (block) {
+    const screen = steamiInstance("Screen");
+    const state = steamiValue(block, "STATE", "0");
+    const at = steamiScreenCoordinates(block, screen, "X", "Y");
+    const color = `((255, 255, 255) if (${state}) else (0, 0, 0))`;
+    return `${screen}.pixel(${at}, ${color})` + NEWLINE + `${screen}.show()` + NEWLINE;
+};
+
+Blockly.Python.display_steami_drawOledLine = function (block) {
+    const screen = steamiInstance("Screen");
+    const coords = steamiScreenCoordinates(block, screen, "XA", "YA", "XB", "YB");
+    return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
+};
+
+// A clear() only fills the frame in memory: the "clear screen" and "background"
+// blocks add a show() unless the screen is surely refreshed right after them.
+// That show() would otherwise send a blank frame before the next one: the
+// screen flickers (steamicc/interfaces#101).
+//
+// The next blocks are walked as a small must-reach analysis with three states:
+// - SHOWS: every path refreshes the screen before it can wait or leave;
+// - FALLTHROUGH: every path runs on to the next block, nothing shown yet;
+// - ABORT: a path may wait, loop with no end, leave (return, break, raise) or
+//   run unknown code: the cleared screen would stay hidden meanwhile.
+const STEAMI_SHOWS = "shows";
+const STEAMI_FALLTHROUGH = "fallthrough";
+const STEAMI_ABORT = "abort";
+
+// Value blocks that wait for the user, a sensor or the USB flash. The few
+// milliseconds a first reading may take (begin() on first use) do not count.
+const STEAMI_BLOCKING_VALUES = new Set([
+    "io_steami_getPressedButton",
+    "sensors_steami_waitForGesture",
+    "sensors_steami_getCalibrationResult",
+    "communication_steami_usbGetNameResult",
+    "communication_steami_usbGetClearResult",
+]);
+
+// Values made of code the blocks do not know (raw expressions, generic calls).
+const STEAMI_UNKNOWN_VALUE = /^(untranslatable_expression|call_expression)/;
+
+// Blocks that draw and show at once.
+const STEAMI_SELF_SHOWING = new Set([
+    "display_steami_addOledText",
+    "display_steami_setOledPixel",
+    "display_steami_drawOledLine",
+]);
+
+// Statements that neither wait nor leave: computations and one-shot outputs
+// (a print takes a few milliseconds on the serial port, as a sensor reading).
+// Every other display_steami_* statement only draws in the frame.
+const STEAMI_STRAIGHT_STATEMENTS = new Set([
+    "variables_set",
+    "variables_increment",
+    "communication_serialWrite",
+    "math_change",
+    "lists_setIndex",
+    "lists_append",
+    "lists_reverse",
+    "lists_sort",
+    "lists_getIndex",
+    "text_append",
+    "text_comment",
+    "comment_docstrings",
+    "controls_pass_statements",
+    "io_initChronometer",
+    "actuators_steami_tone",
+    "actuators_steami_noTone",
+    "io_steami_setPadMode",
+    "io_steami_writePad",
+]);
+
+// Blocks that run their DO branch when an event is polled, as an if without else: the button states and the
+// radio messages (their helper only reads the messages already heard, it does not wait).
+const STEAMI_EVENT_BLOCKS = new Set([
+    "io_steami_onSwitchButtonState",
+    "communication_steami_onRadioDataReceived",
+    "communication_steami_onRadioNumberReceived",
+    "communication_steami_onRadioValueReceived",
+]);
+
+// Loops that end: they may run zero times, so they never show for sure.
+const STEAMI_FINITE_LOOPS = new Set(["controls_repeat", "controls_for", "controls_forEach"]);
+
+// Screen methods that only draw in the frame, as raw code keeps them (ex: a
+// colour the blocks cannot express).
+const STEAMI_SCREEN_DRAWING = "title|subtitle|value|gauge|bar|graph|menu|compass|watch|face|text|pixel|line|circle|rect|triangle|arc|clear";
+
+// A call to a function of the program is trusted not to wait in the values
+// of a screen block only, as before (ex: `une_decimale(...)` in the value of
+// the weather station); elsewhere, as unknown code, it may wait.
+function steamiHasBlockingValue(block) {
+    const trustsCalls = block.type.startsWith("display_steami_");
+    return block.inputList.some((input) => {
+        if (input.connection?.type !== Blockly.ConnectionType.INPUT_VALUE) return false;
+        const target = input.connection.targetBlock();
+        return target && target.getDescendants(false).some((b) => STEAMI_BLOCKING_VALUES.has(b.type)
+            || STEAMI_UNKNOWN_VALUE.test(b.type) || (!trustsCalls && b.type.startsWith("procedures_call")));
+    });
+}
+
+// The names raw code gives to the screen of the blocks: steami_screen, and the
+// program's variable that code-to-blocks rewrites into `ecran = steami_screen`.
+function steamiScreenNames(workspace) {
+    const names = new Set(["steami_screen"]);
+    for (const raw of workspace.getBlocksByType("untranslatable_block", false)) {
+        const alias = (raw.getFieldValue("CODE") || "").trim().match(/^([A-Za-z_]\w*)\s*=\s*steami_screen$/);
+        if (alias && raw.isEnabled()) names.add(alias[1]);
+    }
+    return names;
+}
+
+// One raw line calling the screen of the blocks, with no call in its arguments.
+function steamiRawScreenCall(block) {
+    const call = (block.getFieldValue("CODE") || "").trim()
+        .match(new RegExp(`^([A-Za-z_]\\w*)\\.(show|${STEAMI_SCREEN_DRAWING})\\(([^()\\n;]*)\\)$`));
+    if (!call || !steamiScreenNames(block.workspace).has(call[1])) return STEAMI_ABORT;
+    if (call[2] === "show") return call[3].trim() === "" ? STEAMI_SHOWS : STEAMI_ABORT;
+    return STEAMI_FALLTHROUGH;
+}
+
+function steamiBranches(block) {
+    if (STEAMI_EVENT_BLOCKS.has(block.type)) return {names: ["DO"], exhaustive: false};
+    const names = [];
+    for (let i = 0; block.getInput("IF" + i); i++) names.push("DO" + i);
+    const exhaustive = Boolean(block.getInput("ELSE"));
+    if (exhaustive) names.push("ELSE");
+    return {names, exhaustive};
+}
+
+function steamiAnalyzeBlock(block) {
+    if (steamiHasBlockingValue(block)) return STEAMI_ABORT;
+    const type = block.type;
+    // A clear or a background is shown too: by its own show(), or by the show
+    // that surely follows it.
+    // scroll() flushes only the rows of its line and blocks until the text has passed: it does not show what is
+    // drawn before it, and a show that would come after it comes too late for that. Like a wait.
+    if (type === "display_steami_scrollText") return STEAMI_ABORT;
+    if (type === "display_steami_refreshScreen" || type === "display_steami_clearOledScreen"
+        || type === "display_steami_setOledBackground" || STEAMI_SELF_SHOWING.has(type)) return STEAMI_SHOWS;
+    if (type.startsWith("display_steami_") || STEAMI_STRAIGHT_STATEMENTS.has(type)) return STEAMI_FALLTHROUGH;
+    if (type === "untranslatable_block") return steamiRawScreenCall(block);
+    if (type === "controls_if" || STEAMI_EVENT_BLOCKS.has(type)) {
+        const {names, exhaustive} = steamiBranches(block);
+        const states = names.map((name) => steamiAnalyzeChain(block.getInputTargetBlock(name)));
+        if (states.includes(STEAMI_ABORT)) return STEAMI_ABORT;
+        // A missing else runs on: only every branch of an if/else shows for sure.
+        return exhaustive && states.every((state) => state === STEAMI_SHOWS) ? STEAMI_SHOWS : STEAMI_FALLTHROUGH;
+    }
+    if (STEAMI_FINITE_LOOPS.has(type)) {
+        // Each turn reaches its end or a show (then the screen is up to date).
+        return steamiAnalyzeChain(block.getInputTargetBlock("DO")) === STEAMI_ABORT ? STEAMI_ABORT : STEAMI_FALLTHROUGH;
+    }
+    return STEAMI_ABORT;
+}
+
+function steamiAnalyzeChain(first) {
+    for (let block = first; block; block = block.getNextBlock()) {
+        // Blockly generates no code for a disabled block and runs on with the next one.
+        if (!block.isEnabled()) continue;
+        const state = steamiAnalyzeBlock(block);
+        if (state !== STEAMI_FALLTHROUGH) return state;
+    }
+    return STEAMI_FALLTHROUGH;
+}
+
+// True when the screen is surely shown after this block, before the program
+// can wait or leave. A chain that runs to the end of an if branch goes on
+// after the if: the show may follow it there.
+function steamiShowFollows(block) {
+    let state = steamiAnalyzeChain(block.getNextBlock());
+    for (let inner = block; state === STEAMI_FALLTHROUGH;) {
+        // The block holding this chain in one of its statement inputs. Out of a
+        // loop, a function or the program, the show would come too late.
+        const parent = inner.getSurroundParent();
+        if (!parent || (parent.type !== "controls_if" && !STEAMI_EVENT_BLOCKS.has(parent.type))) break;
+        state = steamiAnalyzeChain(parent.getNextBlock());
+        inner = parent;
+    }
+    return state === STEAMI_SHOWS;
+}
+
+Blockly.Python.display_steami_clearOledScreen = function (block) {
+    const screen = steamiInstance("Screen");
+    if (steamiShowFollows(block)) {
+        return `${screen}.clear()` + NEWLINE;
+    }
+    return `${screen}.clear()` + NEWLINE + `${screen}.show()` + NEWLINE;
+};
+
+Blockly.Python.display_steami_setOledBackground = function (block) {
+    const screen = steamiInstance("Screen");
+    const color = block.getFieldValue("BACKGROUND") === "1" ? "(255, 255, 255)" : "(0, 0, 0)";
+    if (steamiShowFollows(block)) {
+        return `${screen}.clear(${color})` + NEWLINE;
+    }
+    return `${screen}.clear(${color})` + NEWLINE + `${screen}.show()` + NEWLINE;
+};
+
+
+// Drawings and widgets: they only draw in the frame, display_steami_refreshScreen sends it to the screen
+const steamiDrawings = {
+    display_steami_fillScreen: (block, screen) => {
+        const color = Blockly.Python.valueToCode(block, "COLOR", Blockly.Python.ORDER_NONE);
+        return `${screen}.clear(${color && color !== "(0, 0, 0)" ? color : ""})`;
     },
-    display_steami_drawOledLine: (block, screen) => `${screen}.line(${Blockly.Python.display_steami_coordinates(block, screen, ["XA", "YA", "XB", "YB"])})`,
-    display_steami_clearOledScreen: (block, screen) => `${screen}.clear()`,
-    display_steami_fillScreen: (block, screen) => `${screen}.clear(${steamiColour(block)})`,
-    // the inversion of the driver would also invert the colours of the V1c screen
-    display_steami_setOledBackground: (block, screen) => `${screen}.clear(${block.getFieldValue("BACKGROUND") === "1" ? "(255, 255, 255)" : ""})`,
     // widgets
-    display_steami_showTitle: (block, screen) => `${screen}.title(${steamiText(block, "TEXT")}, ${steamiColour(block)})`,
-    display_steami_showSubtitle: (block, screen) => {
-        const text = steamiInput(block, "TEXT", "''");
-        // a value or a text with line breaks may hold several lines: one argument per line
-        const isOneLine = text === "''" || (Blockly.Constants.Utils.isInputTextBlock(block, "TEXT") && !text.includes("\\n"));
-        const lines = isOneLine ? text : `*str(${text}).split('\\n')`;
-        return `${screen}.subtitle(${lines}, color=${steamiColour(block)})`;
+    display_steami_showTitle: (block, screen) => `${screen}.title(${steamiTextArg(block, "TEXT")}${steamiColourKeyword(block, "(153, 153, 153)")})`,
+    display_steami_showSubtitle: (block, screen) => `${screen}.subtitle(${steamiSubtitleLines(block)}${steamiColourKeyword(block, "(102, 102, 102)")})`,
+    display_steami_showValue: (block, screen) => {
+        const value = steamiValue(block, "VALUE", "0");
+        const at = block.getFieldValue("AT") === "CENTER" ? "" : `, at='${block.getFieldValue("AT")}'`;
+        // The label is optional: empty, nothing is written
+        const label = block.getInputTargetBlock("LABEL") ? `, label=${steamiTextArg(block, "LABEL")}` : "";
+        return `${screen}.value(${value}, unit=${steamiTextArg(block, "UNIT")}${at}${label}${steamiColourKeyword(block)})`;
     },
-    display_steami_showValue: (block, screen) => `${screen}.value(${steamiInput(block, "VALUE")}, ${steamiInput(block, "UNIT", "''")}, '${block.getFieldValue("AT")}', ${steamiInput(block, "LABEL", "''")}, ${steamiColour(block)})`,
-    display_steami_showGauge: (block, screen) => `${screen}.gauge(${steamiInput(block, "VALUE")}, ${steamiInput(block, "MIN")}, ${steamiInput(block, "MAX", "100")}, ${steamiColour(block)})`,
-    display_steami_showBar: (block, screen) => `${screen}.bar(${steamiInput(block, "VALUE")}, ${steamiInput(block, "MAX", "100")}, ${steamiInput(block, "OFFSET")}, ${steamiColour(block)})`,
-    display_steami_showGraph: (block, screen) => `${screen}.graph(${steamiInput(block, "LIST", "[]")}, ${steamiInput(block, "MIN")}, ${steamiInput(block, "MAX", "100")}, ${steamiColour(block)})`,
-    display_steami_showMenu: (block, screen) => `${screen}.menu(${steamiInput(block, "LIST", "[]")}, ${steamiInput(block, "SELECTED")}, ${steamiColour(block)})`,
-    display_steami_showCompass: (block, screen) => `${screen}.compass(${steamiInput(block, "HEADING")}, ${steamiColour(block)})`,
-    display_steami_showWatch: (block, screen) => `${screen}.watch(${["HOURS", "MINUTES", "SECONDS"].map(name => steamiInput(block, name)).join(", ")}, ${steamiColour(block)})`,
-    display_steami_showFace: (block, screen) => `${screen}.face('${block.getFieldValue("FACE")}', ${block.getFieldValue("COMPACT")}, ${steamiColour(block)})`,
+    display_steami_showGauge: (block, screen) => `${screen}.gauge(${steamiValue(block, "VALUE", "0")}, ${steamiValue(block, "MIN", "0")}, ${steamiValue(block, "MAX", "100")}${steamiColourKeyword(block, "(187, 187, 187)")})`,
+    display_steami_showBar: (block, screen) => {
+        const offset = steamiValue(block, "OFFSET", "0");
+        return `${screen}.bar(${steamiValue(block, "VALUE", "0")}, ${steamiValue(block, "MAX", "100")}${offset === "0" ? "" : `, y_offset=${offset}`}${steamiColourKeyword(block, "(187, 187, 187)")})`;
+    },
+    display_steami_showGraph: (block, screen) => `${screen}.graph(${steamiValue(block, "LIST", "[10, 20, 15, 30]")}, ${steamiValue(block, "MIN", "0")}, ${steamiValue(block, "MAX", "100")}${steamiColourKeyword(block, "(187, 187, 187)")})`,
+    display_steami_showMenu: (block, screen) => `${screen}.menu(${steamiValue(block, "LIST", "['A', 'B', 'C']")}, selected=${steamiValue(block, "SELECTED", "0")}${steamiColourKeyword(block)})`,
+    display_steami_showCompass: (block, screen) => `${screen}.compass(${steamiValue(block, "HEADING", "45")}${steamiColourKeyword(block, "(187, 187, 187)")})`,
+    display_steami_showWatch: (block, screen) => {
+        const time = [["HOURS", "10"], ["MINUTES", "30"], ["SECONDS", "15"]].map(([name, empty]) => steamiValue(block, name, empty)).join(", ");
+        return `${screen}.watch(${time}${steamiColourKeyword(block, "(187, 187, 187)")})`;
+    },
+    display_steami_showFace: (block, screen) => `${screen}.face('${block.getFieldValue("FACE")}', compact=${block.getFieldValue("COMPACT")}${steamiColourKeyword(block, "(255, 255, 0)")})`,
     display_steami_showCustomFace: (block, screen) => {
         const pixels = block.getFieldValue("PIXELS").split(",");
         const rows = [...Array(8).keys()].map(y => "0b" + [...Array(8).keys()].map(x => pixels[y * 8 + x] ? "1" : "0").join(""));
-        return `${screen}.face([${rows.join(", ")}], ${block.getFieldValue("COMPACT")}, ${steamiColour(block)})`;
+        return `${screen}.face([${rows.join(", ")}], compact=${block.getFieldValue("COMPACT")}${steamiColourKeyword(block, "(255, 255, 0)")})`;
     },
     // text
-    display_steami_addTextAt: (block, screen) => `${screen}.text(${steamiText(block, "TEXT")}, '${block.getFieldValue("AT")}', ${steamiColour(block)}, ${block.getFieldValue("SCALE")})`,
-    display_steami_addColorText: (block, screen) => `${screen}.text(${steamiText(block, "TEXT")}, (${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"])}), ${steamiColour(block)}, ${block.getFieldValue("SCALE")})`,
-    display_steami_addPixelText: (block, screen) => `${screen}.text(${steamiText(block, "TEXT")}, (${steamiInput(block, "X")}, ${steamiInput(block, "Y")}), ${steamiColour(block)})`,
+    display_steami_addTextAt: (block, screen) => {
+        const at = block.getFieldValue("AT");
+        const scale = block.getFieldValue("SCALE") === "1" ? "" : `, scale=${block.getFieldValue("SCALE")}`;
+        return `${screen}.text(${steamiTextArg(block, "TEXT")}, at='${STEAMI_TEXT_POSITIONS.has(at) ? at : "CENTER"}'${steamiColourKeyword(block)}${scale})`;
+    },
+    display_steami_addColorText: (block, screen) => {
+        const scale = block.getFieldValue("SCALE") === "1" ? "" : `, scale=${block.getFieldValue("SCALE")}`;
+        return `${screen}.text(${steamiTextArg(block, "TEXT")}, at=(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"])})${steamiColourKeyword(block)}${scale})`;
+    },
+    // real pixels: no u() scaling
+    display_steami_addPixelText: (block, screen) => `${screen}.text(${steamiTextArg(block, "TEXT")}, at=(${steamiValue(block, "X", "0")}, ${steamiValue(block, "Y", "0")})${steamiColourKeyword(block)})`,
     // shapes
-    display_steami_setPixelColor: (block, screen) => `${screen}.pixel(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"])}, ${steamiColour(block)})`,
-    display_steami_drawLine: (block, screen) => `${screen}.line(${Blockly.Python.display_steami_coordinates(block, screen, ["XA", "YA", "XB", "YB"])}, ${steamiColour(block)})`,
-    display_steami_drawCircle: (block, screen) => `${screen}.circle(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y", "R"])}, ${steamiColour(block)}, ${steamiFilled(block)})`,
-    display_steami_drawRectangle: (block, screen) => `${screen}.rect(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y", "W", "H"])}, ${steamiColour(block)}, ${steamiFilled(block)})`,
-    display_steami_drawTriangle: (block, screen) => `${screen}.triangle(${Blockly.Python.display_steami_coordinates(block, screen, ["XA", "YA", "XB", "YB", "XC", "YC"])}, ${steamiColour(block)}, ${steamiFilled(block)})`,
-    display_steami_drawArc: (block, screen) => `${screen}.arc(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y", "R"])}, ${steamiInput(block, "START")}, ${steamiInput(block, "SWEEP")}, ${steamiColour(block)}, ${Blockly.Python.display_steami_coordinates(block, screen, ["WIDTH"])})`
-});
-
-Blockly.Python.display_steami_refreshScreen = function () {
-    return `${getSteamiObject("Screen")}.show()` + NEWLINE;
+    display_steami_setPixelColor: (block, screen) => `${screen}.pixel(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"])}${steamiColourKeyword(block)})`,
+    display_steami_drawLine: (block, screen) => `${screen}.line(${Blockly.Python.display_steami_coordinates(block, screen, ["XA", "YA", "XB", "YB"])}${steamiColourKeyword(block)})`,
+    display_steami_drawCircle: (block, screen) => `${screen}.circle(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y", "R"])}${steamiColourKeyword(block)}${steamiFillKeyword(block)})`,
+    display_steami_drawRectangle: (block, screen) => `${screen}.rect(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y", "W", "H"])}${steamiColourKeyword(block)}${steamiFillKeyword(block)})`,
+    display_steami_drawTriangle: (block, screen) => `${screen}.triangle(${Blockly.Python.display_steami_coordinates(block, screen, ["XA", "YA", "XB", "YB", "XC", "YC"])}${steamiColourKeyword(block)}, fill=${steamiFilled(block)})`,
+    display_steami_drawArc: (block, screen) => {
+        const width = Blockly.Python.display_steami_coordinates(block, screen, ["WIDTH"]);
+        return `${screen}.arc(${Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y", "R"])}, ${steamiValue(block, "START", "0")}, ${steamiValue(block, "SWEEP", "90")}, width=${width}${steamiColourKeyword(block)})`;
+    }
 };
 
+for (const [type, draw] of Object.entries(steamiDrawings)) {
+    Blockly.Python[type] = (block) => draw(block, steamiInstance("Screen")) + NEWLINE;
+}
+
+const STEAMI_TEXT_POSITIONS = new Set(["CENTER", "N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
+
+// A subtitle takes one argument per line. A plain text block's field may hold real newlines (multi-line subtitle).
+// quote_ turns them into line continuations and a triple-quoted literal would get Blockly's indentation inside the
+// string: emit a one-line literal with escaped newlines instead.
+function steamiSubtitleLines(block) {
+    const target = block.getInputTargetBlock("TEXT");
+    if (target && target.type === "text") {
+        const raw = target.getFieldValue("TEXT")
+            .replace(/\\/g, "\\\\")
+            .replace(/\r/g, "\\r")
+            .replace(/\n/g, "\\n");
+        // Same quoting as Python's repr(), like the normalizer's ast.unparse.
+        const literal = !raw.includes("'") ? `'${raw}'`
+            : !raw.includes('"') ? `"${raw}"` : `'${raw.replace(/'/g, "\\'")}'`;
+        // The split is only needed when the literal holds several lines.
+        return target.getFieldValue("TEXT").includes("\n") ? `*str(${literal}).split('\\n')` : literal;
+    }
+    return `*str(${steamiValue(block, "TEXT", "''")}).split('\\n')`;
+}
+
+Blockly.Python.display_steami_refreshScreen = function () {
+    return `${steamiInstance("Screen")}.show()` + NEWLINE;
+};
+
+// Like the micro:bit's display.scroll(): str() around anything that is not a text. The method flushes the middle band
+// itself and blocks until the text has left the screen (no show() of its own to add).
 Blockly.Python.display_steami_scrollText = function (block) {
-    return `${getSteamiObject("Screen")}.scroll(${steamiText(block, "TEXT")}, ${steamiInput(block, "DELAY", "80")}, ${steamiColour(block)})` + NEWLINE;
+    const delay = steamiValue(block, "DELAY", "80");
+    return `${steamiInstance("Screen")}.scroll(${steamiTextArg(block, "TEXT")}${delay === "80" ? "" : `, delay_ms=${delay}`}${steamiColourKeyword(block)})` + NEWLINE;
 };
 
 Blockly.Python.display_steami_getColorRGB = function (block) {
-    return [`(${["R", "G", "B"].map(name => steamiInput(block, name)).join(", ")})`, Blockly.Python.ORDER_ATOMIC];
+    return [`(${["R", "G", "B"].map(name => steamiValue(block, name, "0")).join(", ")})`, Blockly.Python.ORDER_ATOMIC];
 };
 
 Blockly.Python.display_steami_controlLed = function (block) {
@@ -98,7 +347,7 @@ Blockly.Python.display_steami_turnOffLeds = function () {
 };
 
 Blockly.Python.display_steami_getLedColor = function (block) {
-    Blockly.Python.addImport("steami_led", IMPORT_STEAMI("Led"));
+    steamiImport("Led");
     return [`Led.${block.getFieldValue("LED")}`, Blockly.Python.ORDER_ATOMIC];
 };
 
@@ -106,12 +355,15 @@ Blockly.Python.display_steami_getScreenInfo = function (block) {
     return [`${getSteamiObject("Screen")}.${block.getFieldValue("INFO")}`, Blockly.Python.ORDER_ATOMIC];
 };
 
+// The scale is written only when it is not 1, the default of the library
 Blockly.Python.display_steami_getTextWidth = function (block) {
-    return [`${getSteamiObject("Screen")}.text_width(${steamiText(block, "TEXT")}, ${block.getFieldValue("SCALE")})`, Blockly.Python.ORDER_ATOMIC];
+    const scale = block.getFieldValue("SCALE");
+    return [`${getSteamiObject("Screen")}.text_width(${steamiValue(block, "TEXT", "''")}${scale === "1" ? "" : `, ${scale}`})`, Blockly.Python.ORDER_ATOMIC];
 };
 
 Blockly.Python.display_steami_getTextHeight = function (block) {
-    return [`${getSteamiObject("Screen")}.text_height(${block.getFieldValue("SCALE")})`, Blockly.Python.ORDER_ATOMIC];
+    const scale = block.getFieldValue("SCALE");
+    return [`${getSteamiObject("Screen")}.text_height(${scale === "1" ? "" : scale})`, Blockly.Python.ORDER_ATOMIC];
 };
 
 Blockly.Python.display_steami_getCenter = function () {
@@ -121,7 +373,6 @@ Blockly.Python.display_steami_getCenter = function () {
 Blockly.Python.display_steami_convertToPixels = function (block) {
     return [`${getSteamiObject("Screen")}.u(${steamiInput(block, "VALUE")})`, Blockly.Python.ORDER_ATOMIC];
 };
-
 
 // Face given by a value, without refreshing the screen (block of this editor, with no equivalent on the beta)
 Blockly.Python.display_steami_showFaceFromValue = function (block) {

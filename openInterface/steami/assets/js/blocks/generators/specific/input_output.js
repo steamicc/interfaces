@@ -35,7 +35,7 @@ function addSteamiValues(values) {
 
 // Board shared by the functions of the library
 const getSteamiBoard = () => {
-    Blockly.Python.addImport("steami", IMPORT_STEAMI("Steami"));
+    steamiImport("Steami");
     return "Steami";
 };
 
@@ -74,7 +74,12 @@ addSteamiValues({
         return "steami_board_name()";
     },
     io_steami_isV1c: () => `${getSteamiBoard()}.is_v1c()`,
-    io_steami_hasFunction: (block) => `${getSteamiBoard()}.has('${block.getFieldValue("FUNCTION")}')`,
+    // the name of the function is a constant of the library: Function.TEMPERATURE
+    io_steami_hasFunction: (block) => {
+        getSteamiBoard();
+        Blockly.Python.addImport("steami_Function", IMPORT_STEAMI("Function"));
+        return `Steami.has(Function.${block.getFieldValue("FUNCTION").toUpperCase()})`;
+    },
     io_steami_scanI2C: (block) => {
         if (block.getFieldValue("BUS") !== "external") return `${getSteamiBoard()}.i2c().scan()`;
         Blockly.Python.addImport("machine", IMPORT_MACHINE);
@@ -86,11 +91,15 @@ addSteamiValues({
 // Milliseconds between two values of utime.ticks_ms(), which wraps around
 Blockly.Python.io_steami_getTicksDiff = function (block) {
     Blockly.Python.addImport("utime", IMPORT_UTIME);
-    return [`utime.ticks_diff(${steamiInput(block, "END")}, ${steamiInput(block, "START")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+    return [`utime.ticks_diff(${steamiInput(block, "END", "None")}, ${steamiInput(block, "START", "None")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+// Runs a text as Python code. A text typed in the block goes through the usual text writer, which escapes its quotes,
+// backslashes and line breaks (the kit's injection text has an apostrophe and a line break) and uses quotation marks
+// when the text holds apostrophes. The micro:bit block raises a global flag instead, which writes the text between
+// quotation marks without any escape and stays raised when the code is not a typed text.
 Blockly.Python.io_steami_exec = function (block) {
-    return `exec(${steamiText(block, "CODE")})` + NEWLINE;
+    return `exec(${steamiValue(block, "CODE", "''")})` + NEWLINE;
 };
 
 Blockly.Python.io_steami_waitForPress = function () {
@@ -101,8 +110,10 @@ Blockly.Python.io_steami_writePad = function (block) {
     return `${getSteamiPad(block)}.write(${steamiInput(block, "STATE")})` + NEWLINE;
 };
 
+// A pad in input mode with its pull-up resistor says so: set_input(True)
 Blockly.Python.io_steami_setPadMode = function (block) {
-    return `${getSteamiPad(block)}.${block.getFieldValue("MODE")}` + NEWLINE;
+    const mode = block.getFieldValue("MODE");
+    return `${getSteamiPad(block)}.${mode === "set_input()" ? "set_input(True)" : mode}` + NEWLINE;
 };
 
 Blockly.Python.io_steami_printInfo = function () {
@@ -113,7 +124,7 @@ Blockly.Python.io_steami_printInfo = function () {
 Blockly.Python.io_steami_setBoardName = function (block) {
     getSteamiBoard();
     Blockly.Python.addFunction("steami_set_board_name", FUNCTIONS_STEAMI.DEF_STEAMI_SET_BOARD_NAME);
-    return `steami_set_board_name(${steamiText(block, "NAME")})` + NEWLINE;
+    return `steami_set_board_name(${steamiTextArg(block, "NAME")})` + NEWLINE;
 };
 
 // Chips and statuses of the library (blocks of this editor, with no equivalent on the beta)
@@ -151,4 +162,14 @@ Blockly.Python.io_steami_claimChip = function (block) {
 
 Blockly.Python.io_steami_getClaimStatus = function (block) {
     return [`Steami.claim(${getSteamiClaimedChip(block)})`, Blockly.Python.ORDER_ATOMIC];
+};
+
+// Blocks shared with the other boards, with the code of this editor
+
+// The map function is called map_value, as on the beta, so that the map() of Python stays usable
+Blockly.Python.math_map = function (block) {
+    Blockly.Python.addFunction("map_value", FUNCTIONS_STEAMI.MAP_VALUE);
+    const [value, min1, max1, min2, max2] = ["VALUE", "MIN1", "MAX1", "MIN2", "MAX2"]
+        .map((name) => Blockly.Python.valueToCode(block, name, Blockly.Python.ORDER_ADDITIVE) || "0");
+    return [`map_value(${value}, ${min1}, ${max1}, ${min2}, ${max2})`, Blockly.Python.ORDER_ATOMIC];
 };

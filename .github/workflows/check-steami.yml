@@ -12,6 +12,7 @@ on:
       - ".github/scripts/check-steami-autocomplete.py"
       - ".github/scripts/bundle-steami-libraries.py"
       - ".github/scripts/extract-steami-blocks.sh"
+      - ".github/scripts/compare-generated-python.mjs"
       - ".github/scripts/py2vitta.py"
       - ".github/scripts/render-blocks.mjs"
       - ".github/scripts/fixtures/**"
@@ -30,7 +31,7 @@ permissions:
 jobs:
   steami:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +65,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: baf0ee929eace99f9a779a89fb7c0c39293fc157 # lib v0.75.10 (the bundled firmware)
+          ref: 3d5cb09ca636043afcccc97ed918295480b948aa # lib main with the blocks test that accepts the names of the beta (micropython-steami-lib#821)
           path: validator
           persist-credentials: false
 
@@ -78,6 +79,13 @@ jobs:
           bash interfaces/.github/scripts/extract-steami-blocks.sh interfaces validator \
             > "$RUNNER_TEMP/vittascience-steami-blocks.json"
           cp "$RUNNER_TEMP/vittascience-steami-blocks.json" validator/tests/golden/
+
+      - name: Check that the blocks generate the Python of the previous editor, except for the names adopted from the beta
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/compare-generated-python.mjs compare \
+              --reference interfaces/.github/scripts/fixtures/steami-golden/reference.json \
+              --frozen interfaces/.github/scripts/fixtures/steami-golden/beta-new-blocks.json
 
       - name: Run generated programs against V1a, V1b and V1c mocks
         working-directory: validator

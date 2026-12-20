@@ -2,33 +2,36 @@
  * @fileoverview Communication generators for STeaMi.
  */
 
-// file of the USB drive of the board
-Blockly.Python.communication_setup_logs = function () {
-    const file = getSteamiObject("UsbFile");
-    Blockly.Python.addInit('log_file', file + '.set_name("DATA", "CSV")');
-    return file;
+// Serial write: no str() around text (literal, join, release name).
+Blockly.Python.communication_serialWrite = function (block) {
+    const text = steamiTextArg(block, "TEXT");
+    let newlines = block.getFieldValue("NEWLINES");
+    newlines = newlines === null ? 0 : parseInt(newlines);
+    const suffix = newlines ? ` + '${"\\n".repeat(newlines)}'` : "";
+    return `print(${text}${suffix})` + NEWLINE;
 };
 
-// values of the block, evaluated on the board (sensors, variables, texts)
-Blockly.Python.communication_extract_logs_data = function (block) {
-    const values = [];
-    for (let i = 0; i < block.itemCount_; i++) {
-        values.push("str(" + (Blockly.Python.valueToCode(block, "ADD" + i, Blockly.Python.ORDER_NONE) || "''") + ")");
-    }
-    return values;
-};
+// Legacy log blocks: no longer in the toolbox, still defined so that saved
+// projects load. They write to the same USB drive file as the
+// communication_steami_usb_* blocks, through steami.UsbFile.
+function steamiLegacyLogFile() {
+    const file = steamiInstance("UsbFile");
+    Blockly.Python.addInit("steami_usbfile_legacy_name", `${file}.set_name('DATA', 'CSV')`);
+    return file;
+}
 
 Blockly.Python.communication_log_setLabel = function (block) {
-    const file = Blockly.Python.communication_setup_logs();
-    const values = Blockly.Python.communication_extract_logs_data(block);
-    return `${file}.write_line(",".join([${values.join(", ")}]))` + NEWLINE;
+    const file = steamiLegacyLogFile();
+    const items = [];
+    for (let i = 0; i < block.itemCount_; i++) {
+        items.push(`str(${steamiValue(block, "ADD" + i, "''")})`);
+    }
+    return `${file}.write_line(${items.join(" + ',' + ") || "''"})` + NEWLINE;
 };
 
 Blockly.Python.communication_log_addData = Blockly.Python.communication_log_setLabel;
 
-Blockly.Python.communication_log_deleteLogs = function () {
-    return Blockly.Python.communication_setup_logs() + '.clear()' + NEWLINE;
-};
+Blockly.Python.communication_log_deleteLogs = () => steamiLegacyLogFile() + ".clear()" + NEWLINE;
 
 // UART and GPS: generators of the WB55, with the pins of the STeaMi in the comment (the first addInit wins)
 for (const type of ['communication_uartInit', 'communication_gps_getNMEA', 'communication_gps_getGGAInformations']) {
@@ -41,6 +44,16 @@ for (const type of ['communication_uartInit', 'communication_gps_getNMEA', 'comm
 
 // Radio between STeaMi boards, and Bluetooth advertising
 
+// Like micro:bit (radio_sendValue): a value that is neither a number, a text nor a boolean (a list, a certificate) goes
+// as text, str() around it. A number, a text or a boolean stays as it is, and a block of an unknown type too.
+function steamiRadioValue(block) {
+    const code = steamiInput(block, "VALUE");
+    const target = block.getInputTargetBlock("VALUE");
+    const check = target && target.outputConnection && target.outputConnection.getCheck();
+    const plain = !check || ["Number", "String", "Boolean"].some((type) => check.includes(type));
+    return plain ? code : `str(${code})`;
+}
+
 const steamiRadioCall = (call, isValue = false) => (block) => {
     const code = `${getSteamiObject("Radio")}.${call(block)}`;
     return isValue ? [code, Blockly.Python.ORDER_ATOMIC] : code + NEWLINE;
@@ -48,22 +61,30 @@ const steamiRadioCall = (call, isValue = false) => (block) => {
 
 Object.assign(Blockly.Python, {
     communication_steami_radioConfig: steamiRadioCall(block => `set_group(${steamiInput(block, "GROUP")})`),
-    communication_steami_radioSendString: steamiRadioCall(block => `send(${steamiText(block, "TEXT")})`),
+    // like micro:bit: str() around anything that is not a text block
+    communication_steami_radioSendString: steamiRadioCall(block => `send(${steamiTextArg(block, "TEXT")})`),
     communication_steami_radioSendNumber: steamiRadioCall(block => `send_value('', ${steamiInput(block, "NUMBER")})`),
-    communication_steami_radioSendValue: steamiRadioCall(block => `send_value(${steamiInput(block, "NAME", "''")}, ${steamiInput(block, "VALUE")})`),
-    communication_steami_radioShowActivity: steamiRadioCall(block => `show_activity(${getSteamiObject("Screen")}, ${block.getFieldValue("STATE")})`),
-    // size=1: a number on 1 byte (-128 to 127) in place of 2; a text ignores it
+    communication_steami_radioSendValue: steamiRadioCall(block => `send_value(${steamiInput(block, "NAME", "''")}, ${steamiRadioValue(block)})`),
+    // shown by default: written only to stop showing
+    communication_steami_radioShowActivity: steamiRadioCall(block => `show_activity(${getSteamiObject("Screen")}${block.getFieldValue("STATE") === "False" ? ", False" : ""})`),
+    // No name: advertise(value=...), the board's own name (Radio.name()). size=1 only from the menu: an int8; a text ignores it.
     communication_steami_bleAdvertise: steamiRadioCall(block => {
-        const value = steamiInput(block, "VALUE", "None");
-        const size = value !== "None" && block.getFieldValue("SIZE") === "1" ? ", size=1" : "";
-        return `advertise(${steamiInput(block, "NAME", "None")}, ${value}${size})`;
+        const name = steamiInput(block, "NAME", "");
+        const value = steamiInput(block, "VALUE", "");
+        const args = [];
+        if (name) args.push(name);
+        if (value) args.push(name ? value : `value=${value}`);
+        if (value && block.getFieldValue("SIZE") === "1") args.push("size=1");
+        return `advertise(${args.join(", ")})`;
     }),
     communication_steami_bleStopAdvertising: steamiRadioCall(() => "stop_advertising()"),
     communication_steami_bleSetInterval: steamiRadioCall(block => `set_interval(${steamiInput(block, "INTERVAL", "100")})`),
-    communication_steami_bleListen: steamiRadioCall(block => `listen(${block.getFieldValue("STATE")})`),
+    // listening is the default: written only to stop
+    communication_steami_bleListen: steamiRadioCall(block => `listen(${block.getFieldValue("STATE") === "False" ? "False" : ""})`),
     communication_steami_bleScan: steamiRadioCall(block => `scan(${steamiInput(block, "DURATION", "1000")})`, true),
-    communication_steami_bleScanFor: steamiRadioCall(block => `scan(${steamiInput(block, "DURATION", "1000")})`),
-    communication_steami_bleGetDevices: steamiRadioCall(block => `devices(${steamiInput(block, "PREFIX", "''")})`, true),
+    communication_steami_bleScanFor: steamiRadioCall(block => `scan(${steamiInput(block, "DURATION", "200")})`),
+    // empty prefix: devices(), every device heard
+    communication_steami_bleGetDevices: steamiRadioCall(block => `devices(${steamiInput(block, "PREFIX", "")})`, true),
     communication_steami_bleIsReceived: steamiRadioCall(block => `received(${steamiInput(block, "NAME", "''")})`, true),
     communication_steami_bleGetValue: steamiRadioCall(block => `value(${steamiInput(block, "NAME", "''")})`, true),
     communication_steami_bleGetRssi: steamiRadioCall(block => `rssi(${steamiInput(block, "NAME", "''")})`, true),
@@ -109,11 +130,11 @@ Blockly.Python.communication_steami_onRadioValueReceived = function (block) {
 // File of the USB drive
 
 Blockly.Python.communication_steami_usbSetName = function (block) {
-    return `${getSteamiObject("UsbFile")}.set_name(${steamiText(block, "NAME")}, ${steamiText(block, "EXT")})` + NEWLINE;
+    return `${getSteamiObject("UsbFile")}.set_name(${steamiValue(block, "NAME", "'DATA'")}, ${steamiValue(block, "EXT", "'CSV'")})` + NEWLINE;
 };
 
 Blockly.Python.communication_steami_usbWrite = function (block) {
-    return `${getSteamiObject("UsbFile")}.write_line(${steamiText(block, "TEXT")})` + NEWLINE;
+    return `${getSteamiObject("UsbFile")}.write_line(str(${steamiValue(block, "TEXT", "''")}))` + NEWLINE;
 };
 
 Blockly.Python.communication_steami_usbIsEmpty = function () {
@@ -125,7 +146,7 @@ Blockly.Python.communication_steami_usbClear = function () {
 };
 
 Blockly.Python.communication_steami_usbGetNameResult = function (block) {
-    return [`${getSteamiObject("UsbFile")}.set_name(${steamiText(block, "NAME")}, ${steamiText(block, "EXT")})`, Blockly.Python.ORDER_ATOMIC];
+    return [`${getSteamiObject("UsbFile")}.set_name(${steamiValue(block, "NAME", "'DATA'")}, ${steamiValue(block, "EXT", "'CSV'")})`, Blockly.Python.ORDER_ATOMIC];
 };
 
 Blockly.Python.communication_steami_usbGetClearResult = function () {
@@ -146,3 +167,19 @@ Blockly.Python.communication_steami_openFile = function (block) {
 Blockly.Python.communication_steami_writeFile = function (block) {
     return `${steamiVariable(block, "VAR")}.write(${steamiInput(block, "TEXT", "''")})` + NEWLINE;
 };
+
+// The helpers of the common RSA and Caesar cipher blocks (loaded before this file), in the form the Python to blocks
+// translation recognizes: same code, written as ast.unparse prints it (constants/generators/functions.js).
+Object.assign(FUNCTIONS, {
+    DEF_MATH_GCD: FUNCTIONS_STEAMI.RSA_GCD,
+    DEF_MATH_GCDE: FUNCTIONS_STEAMI.RSA_GCDE,
+    DEF_MATH_IS_PRIME: FUNCTIONS_STEAMI.RSA_IS_PRIME,
+    DEF_MATH_GENERATE_PRIME: FUNCTIONS_STEAMI.RSA_GENERATE_PRIME,
+    DEF_MATH_RSA_GENERATE_KEYS: FUNCTIONS_STEAMI.RSA_GENERATE_KEYS,
+    DEF_MATH_MOD_POW: FUNCTIONS_STEAMI.RSA_MOD_POW,
+    DEF_MATH_RSA_CIPHER_MESSAGE: FUNCTIONS_STEAMI.RSA_CIPHER,
+    DEF_MATH_RSA_DECIPHER_MESSAGE: FUNCTIONS_STEAMI.RSA_DECIPHER,
+    // The helpers of the Caesar cipher blocks, the same way (steamicc/interfaces#230).
+    DEF_TEXT_CAESAR_CIPHER: FUNCTIONS_STEAMI.CAESAR_CIPHER,
+    DEF_TEXT_CAESAR_CIPHER_BRUTE_FORCE: FUNCTIONS_STEAMI.CAESAR_CIPHER_BRUTE_FORCE,
+});

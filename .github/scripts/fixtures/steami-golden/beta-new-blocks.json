@@ -1,0 +1,604 @@
+{
+ "entries": [
+  {
+   "key": "display_steami_fillScreen|{}|toolbox|0",
+   "type": "display_steami_fillScreen",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.clear((0, 0, 255))\n"
+  },
+  {
+   "key": "display_steami_addColorText|{\"SCALE\":\"1\"}|toolbox|0",
+   "type": "display_steami_addColorText",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)))\n"
+  },
+  {
+   "key": "display_steami_addColorText|{\"SCALE\":\"2\"}|toolbox|0",
+   "type": "display_steami_addColorText",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=2)\n"
+  },
+  {
+   "key": "display_steami_addColorText|{\"SCALE\":\"3\"}|toolbox|0",
+   "type": "display_steami_addColorText",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=3)\n"
+  },
+  {
+   "key": "display_steami_showCustomFace|{\"COMPACT\":\"False\"}|toolbox|0",
+   "type": "display_steami_showCustomFace",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face([0b00000000, 0b00100100, 0b00100100, 0b00000000, 0b00000000, 0b01000010, 0b00111100, 0b00000000], compact=False)\n"
+  },
+  {
+   "key": "display_steami_showCustomFace|{\"COMPACT\":\"True\"}|toolbox|0",
+   "type": "display_steami_showCustomFace",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face([0b00000000, 0b00100100, 0b00100100, 0b00000000, 0b00000000, 0b01000010, 0b00111100, 0b00000000], compact=True)\n"
+  },
+  {
+   "key": "display_steami_setPixelColor|{\"UNIT\":\"GRID\"}|toolbox|0",
+   "type": "display_steami_setPixelColor",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.pixel(steami_screen.u(64), steami_screen.u(64))\n"
+  },
+  {
+   "key": "display_steami_setPixelColor|{\"UNIT\":\"PIXELS\"}|toolbox|0",
+   "type": "display_steami_setPixelColor",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.pixel(64, 64)\n"
+  },
+  {
+   "key": "display_steami_drawLine|{\"UNIT\":\"GRID\"}|toolbox|0",
+   "type": "display_steami_drawLine",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(steami_screen.u(20), steami_screen.u(64), steami_screen.u(108), steami_screen.u(64))\n"
+  },
+  {
+   "key": "display_steami_drawLine|{\"UNIT\":\"PIXELS\"}|toolbox|0",
+   "type": "display_steami_drawLine",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(20, 64, 108, 64)\n"
+  },
+  {
+   "key": "io_steami_waitForPress|{}|toolbox|0",
+   "type": "io_steami_waitForPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.wait_for_press()\n"
+  },
+  {
+   "key": "communication_steami_bleScan|{}|toolbox|0",
+   "type": "communication_steami_bleScan",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Radio\n\nsteami_radio = Radio()\n\nresult = steami_radio.scan(2000)\n"
+  },
+  {
+   "key": "sensors_steami_waitForGesture|{}|toolbox|0",
+   "type": "sensors_steami_waitForGesture",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b"
+   ],
+   "python": "from steami import Gesture\n\nsteami_gesture = Gesture()\n\nresult = steami_gesture.read(2000)\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"SCREEN_UP\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'SCREEN_UP'\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"SCREEN_DOWN\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'SCREEN_DOWN'\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"TOP_EDGE_DOWN\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'TOP_EDGE_DOWN'\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"BOTTOM_EDGE_DOWN\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'BOTTOM_EDGE_DOWN'\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"LEFT_EDGE_DOWN\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'LEFT_EDGE_DOWN'\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"RIGHT_EDGE_DOWN\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'RIGHT_EDGE_DOWN'\n"
+  },
+  {
+   "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"MOVING\"}|toolbox|0",
+   "type": "sensors_steami_isOrientation",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'MOVING'\n"
+  },
+  {
+   "key": "sensors_steami_getMicrophoneSamples|{}|toolbox|0",
+   "type": "sensors_steami_getMicrophoneSamples",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Microphone\nfrom array import array\n\nsteami_microphone = Microphone()\n\ndef steami_mic_samples(count):\n    samples = array('h', bytes(2 * count))\n    steami_microphone.readinto(samples)\n    return list(samples)\n\nresult = steami_mic_samples(128)\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Temperature\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Temperature\n\nsteami_temperature = Temperature()\n\nresult = steami_temperature.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Humidity\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Humidity\n\nsteami_humidity = Humidity()\n\nresult = steami_humidity.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Pressure\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Pressure\n\nsteami_pressure = Pressure()\n\nresult = steami_pressure.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Distance\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Distance\n\nsteami_distance = Distance()\n\nresult = steami_distance.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Proximity\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Proximity\n\nsteami_proximity = Proximity()\n\nresult = steami_proximity.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Light\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Light\n\nsteami_light = Light()\n\nresult = steami_light.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Color\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Color\n\nsteami_color = Color()\n\nresult = steami_color.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Gesture\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Gesture\n\nsteami_gesture = Gesture()\n\nresult = steami_gesture.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Accelerometer\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Gyroscope\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Gyroscope\n\nsteami_gyroscope = Gyroscope()\n\nresult = steami_gyroscope.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Magnetometer\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nresult = steami_magnetometer.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Compass\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nresult = steami_compass.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Microphone\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Microphone\n\nsteami_microphone = Microphone()\n\nresult = steami_microphone.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Battery\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Battery\n\nsteami_battery = Battery()\n\nresult = steami_battery.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Buttons\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nresult = steami_buttons.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"Screen\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nresult = steami_screen.status()\n"
+  },
+  {
+   "key": "sensors_steami_getStatus|{\"SENSOR\":\"UsbFile\"}|toolbox|0",
+   "type": "sensors_steami_getStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import UsbFile\n\nsteami_usbfile = UsbFile()\n\nresult = steami_usbfile.status()\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"WSEN-HIDS\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('WSEN-HIDS')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"WSEN-PADS\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('WSEN-PADS')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"APDS-9960\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('APDS-9960')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"VL53L1X\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('VL53L1X')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"ISM330DL\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('ISM330DL')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"LIS2MDL\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('LIS2MDL')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"BQ27441\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('BQ27441')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"MCP23009E\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('MCP23009E')\n"
+  },
+  {
+   "key": "sensors_steami_getChipStatus|{\"CHIP\":\"BME280\"}|toolbox|0",
+   "type": "sensors_steami_getChipStatus",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.claim('BME280')\n"
+  },
+  {
+   "key": "sensors_steami_isCalibrated|{\"CHIP\":\"ISM330DL\"}|toolbox|0",
+   "type": "sensors_steami_isCalibrated",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.calibrated('ISM330DL')\n"
+  },
+  {
+   "key": "sensors_steami_isCalibrated|{\"CHIP\":\"LIS2MDL\"}|toolbox|0",
+   "type": "sensors_steami_isCalibrated",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.calibrated('LIS2MDL')\n"
+  },
+  {
+   "key": "sensors_steami_isCalibrated|{\"CHIP\":\"WSEN-HIDS\"}|toolbox|0",
+   "type": "sensors_steami_isCalibrated",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.calibrated('WSEN-HIDS')\n"
+  },
+  {
+   "key": "sensors_steami_isCalibrated|{\"CHIP\":\"WSEN-PADS\"}|toolbox|0",
+   "type": "sensors_steami_isCalibrated",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.calibrated('WSEN-PADS')\n"
+  },
+  {
+   "key": "sensors_steami_isCalibrated|{\"CHIP\":\"BME280\"}|toolbox|0",
+   "type": "sensors_steami_isCalibrated",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.calibrated('BME280')\n"
+  },
+  {
+   "key": "sensors_steami_isCalibrated|{\"CHIP\":\"IMP34DT05\"}|toolbox|0",
+   "type": "sensors_steami_isCalibrated",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Steami\n\nresult = Steami.calibrated('IMP34DT05')\n"
+  },
+  {
+   "key": "sensors_steami_hts221_readData|{\"DATA_TYPE\":\"temperature\"}|bare|0",
+   "type": "sensors_steami_hts221_readData",
+   "source": "bare",
+   "revisions": [
+    "all"
+   ],
+   "python": "from steami import Temperature\n\nsteami_temperature = Temperature()\n\nresult = steami_temperature.read()\n"
+  },
+  {
+   "key": "sensors_steami_hts221_readData|{\"DATA_TYPE\":\"humidity\"}|bare|0",
+   "type": "sensors_steami_hts221_readData",
+   "source": "bare",
+   "revisions": [
+    "all"
+   ],
+   "python": "from steami import Humidity\n\nsteami_humidity = Humidity()\n\nresult = steami_humidity.read()\n"
+  }
+ ]
+}
