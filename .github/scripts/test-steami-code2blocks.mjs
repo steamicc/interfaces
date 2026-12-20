@@ -167,7 +167,7 @@ steami_screen.show()
 s = Screen()
 s.title('Bonjour')
 `,
-    expectTypes: ['display_steami_title'],
+    expectTypes: ['display_steami_showTitle'],
     regenMustInclude: ["steami_screen.title('Bonjour')"],
     regenMustExclude: ["str('Bonjour')"],
   },
@@ -177,7 +177,7 @@ s.title('Bonjour')
 s = Screen()
 s.subtitle('distance : oui')
 `,
-    expectTypes: ['display_steami_subtitle'],
+    expectTypes: ['display_steami_showSubtitle'],
     regenMustInclude: ["subtitle('distance : oui')"],
     regenMustExclude: ['split('],
   },
@@ -186,7 +186,7 @@ s.subtitle('distance : oui')
     code: `from steami import Steami
 print(Steami.release_name())
 `,
-    expectTypes: ['io_steami_release'],
+    expectTypes: ['io_steami_getBoardInfo'],
     regenMustInclude: ['print(Steami.release_name())'],
     regenMustExclude: ['str(Steami.release_name())'],
   },
@@ -212,7 +212,7 @@ if fichier.set_name('TEMP', 'CSV'):
 else:
     print(fichier.error())
 `,
-    expectTypes: ['io_steami_handleInfo', 'communication_steami_usb_nameOk', 'communication_steami_usb_write'],
+    expectTypes: ['sensors_steami_getSensorInfo', 'communication_steami_usbGetNameResult', 'communication_steami_usbWrite'],
     regenMustInclude: [
       'steami_screen.chip()',
       'steami_humidity.chip()',
@@ -231,7 +231,7 @@ if n != n:
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['io_steami_handleInfo'],
+    forbiddenTypes: ['sensors_steami_getSensorInfo'],
     regenMustInclude: ['micro = Microphone()', 'micro.dbfs()', 'micro.error()'],
   },
   {
@@ -245,7 +245,7 @@ if micro.error() != '':
     print('pas de micro')
 print(micro.read())
 `,
-    expectTypes: ['io_steami_handleBegin', 'io_steami_handleInfo', 'sensors_steami_microphoneLevel'],
+    expectTypes: ['sensors_steami_startSensor', 'sensors_steami_getSensorInfo', 'sensors_steami_getSoundLevel'],
     regenMustMatch: ["steami_microphone = Microphone\\(\\)\\n+steami_microphone\\.begin\\(\\)\\nif steami_microphone\\.error\\(\\) != '':"],
     regenMustExclude: ['micro.begin()'],
   },
@@ -260,7 +260,7 @@ if not batterie.begin():
 a_des_gestes = gestes.begin()
 print(a_des_gestes)
 `,
-    expectTypes: ['io_steami_handleBeginStatus', 'logic_negate', 'variables_set'],
+    expectTypes: ['sensors_steami_isAvailable', 'logic_negate', 'variables_set'],
     regenMustInclude: ['if not steami_battery.begin():\n', 'a_des_gestes = steami_gesture.begin()\n'],
   },
   {
@@ -272,8 +272,8 @@ ecran.begin()
 ecran.title('a')
 ecran.show()
 `,
-    expectTypes: ['display_steami_title'],
-    forbiddenTypes: ['io_steami_handleBegin'],
+    expectTypes: ['display_steami_showTitle'],
+    forbiddenTypes: ['sensors_steami_startSensor'],
     regenMustMatch: ['^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*\\.begin\\(\\))'],
   },
   {
@@ -287,12 +287,12 @@ if Steami.is_v1c():
         print('ok')
 `,
     expectTypes: [
-      'io_steami_boardBegin',
-      'io_steami_boardIsV1c',
-      'io_steami_chip',
-      'io_steami_status',
-      'io_steami_boardClaim',
-      'io_steami_boardClaimStatus',
+      'io_steami_startBoard',
+      'io_steami_isV1c',
+      'io_steami_getChip',
+      'io_steami_getStatusValue',
+      'io_steami_claimChip',
+      'io_steami_getClaimStatus',
     ],
     regenMustInclude: [
       'Steami.begin()',
@@ -310,7 +310,7 @@ Steami.begin('V1c')
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['io_steami_boardBegin'],
+    forbiddenTypes: ['io_steami_startBoard'],
     regenMustInclude: ["Steami.begin('V1c')"],
   },
   {
@@ -323,7 +323,7 @@ for name in ['A', 'B']:
     if buttons.was_pressed(name) or buttons.was_released(name):
         print(name)
 `,
-    expectTypes: ['io_steami_buttonStateDynamic', 'io_steami_buttonPressCountDynamic'],
+    expectTypes: ['io_steami_getButtonStateFromValue', 'io_steami_getPressesFromValue'],
     regenMustInclude: [
       'steami_buttons.is_pressed(name)',
       'steami_buttons.get_presses(name)',
@@ -340,7 +340,7 @@ print(buttons.was_released())
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['io_steami_buttonStateDynamic', 'io_steami_buttonPressCountDynamic'],
+    forbiddenTypes: ['io_steami_getButtonStateFromValue', 'io_steami_getPressesFromValue'],
     regenMustInclude: ['buttons.get_presses(name, 1)', 'buttons.was_released()'],
   },
   {
@@ -353,16 +353,17 @@ while True:
         print(mic.read(), mic.peak(), mic.is_loud(70))
 `,
     expectTypes: [
-      'sensors_steami_microphoneWindow',
-      'sensors_steami_microphoneReady',
-      'sensors_steami_microphonePeak',
-      'sensors_steami_microphoneLoudThreshold',
+      'sensors_steami_setMicrophoneWindow',
+      'sensors_steami_isMicrophoneReady',
+      'sensors_steami_getSoundLevel',
+      'sensors_steami_isLoud',
     ],
     regenMustInclude: [
       'steami_microphone.set_window(200)',
       'steami_microphone.level_ready()',
       'steami_microphone.peak()',
-      'steami_microphone.is_loud(70)',
+      // the threshold of 70 is the default of the block: it is not written
+      'steami_microphone.is_loud()',
     ],
   },
   {
@@ -377,10 +378,10 @@ print(mic.is_loud(70, 1))
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: [
-      'sensors_steami_microphoneWindow',
-      'sensors_steami_microphoneReady',
-      'sensors_steami_microphonePeak',
-      'sensors_steami_microphoneLoudThreshold',
+      'sensors_steami_setMicrophoneWindow',
+      'sensors_steami_isMicrophoneReady',
+      'sensors_steami_getSoundLevel',
+      'sensors_steami_isLoud',
     ],
     regenMustInclude: ['mic.set_window(200, 1)', 'mic.level_ready(1)', 'mic.peak(1)', 'mic.is_loud(70, 1)'],
   },
@@ -393,7 +394,7 @@ h2 = screen.text_height(2)
 h3 = screen.text_height(scale=3)
 print(h1, h2, h3)
 `,
-    expectTypes: ['display_steami_textHeight'],
+    expectTypes: ['display_steami_getTextHeight'],
     regenMustInclude: ['steami_screen.text_height()', 'steami_screen.text_height(2)', 'steami_screen.text_height(3)'],
   },
   {
@@ -405,7 +406,7 @@ print(screen.text_height(other=2))
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['display_steami_textHeight'],
+    forbiddenTypes: ['display_steami_getTextHeight'],
     regenMustInclude: ['screen.text_height(1, 2)', 'screen.text_height(other=2)'],
   },
   {
@@ -419,23 +420,36 @@ screen.face(CLIN_D_OEIL, compact=True)
 screen.face('happy', compact=compact)
 screen.show()
 `,
-    expectTypes: ['display_steami_faceCustom'],
-    forbiddenTypes: ['display_steami_face'],
+    expectTypes: ['display_steami_showFaceFromValue'],
+    forbiddenTypes: ['display_steami_showFace'],
     regenMustInclude: [
       'steami_screen.face(CLIN_D_OEIL, compact=True)',
       "steami_screen.face('happy', compact=compact)",
     ],
   },
   {
-    name: 'screen-face-with-explicit-color-stays-raw',
+    // The face of the beta has a colour input: whatever the colour is, it goes in the input.
+    name: 'screen-face-with-a-colour-expression-fills-the-colour-input',
     code: `from steami import Screen
 screen = Screen()
 screen.face('happy', compact=True, color=1)
 `,
+    expectTypes: ['display_steami_showFace'],
+    forbiddenTypes: ['display_steami_showFaceFromValue'],
+    regenMustInclude: ["steami_screen.face('happy', compact=True, color=1)"],
+  },
+  {
+    // The block of a face given as a value has no colour input.
+    name: 'screen-face-from-a-value-with-a-colour-stays-raw',
+    code: `from steami import Screen
+screen = Screen()
+visage = 'happy'
+screen.face(visage, compact=True, color=1)
+`,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['display_steami_face', 'display_steami_faceCustom'],
-    regenMustInclude: ["screen.face('happy', compact=True, color=1)"],
+    forbiddenTypes: ['display_steami_showFace', 'display_steami_showFaceFromValue'],
+    regenMustInclude: ["screen.face(visage, compact=True, color=1)"],
   },
   {
     name: 'calibrate-seconds-statement-converts-to-block',
@@ -445,9 +459,10 @@ champ = Magnetometer()
 boussole.calibrate(12)
 champ.calibrate(8, save=True)
 `,
-    expectTypes: ['sensors_steami_calibrateDuration'],
-    forbiddenTypes: ['sensors_steami_compassCalibrate', 'sensors_steami_magnetometerCalibrate'],
-    regenMustInclude: ['steami_compass.calibrate(12)', 'steami_magnetometer.calibrate(8, save=True)'],
+    expectTypes: ['sensors_steami_calibrate'],
+    countTypes: {sensors_steami_calibrate: 2},
+    // the 12 seconds of the library are the default of the block: they are not written
+    regenMustInclude: ['steami_compass.calibrate()', 'steami_magnetometer.calibrate(8, save=True)'],
   },
   {
     name: 'calibrate-invalid-kwargs-stays-raw',
@@ -458,7 +473,7 @@ boussole.calibrate(12, extra=1)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_calibrateDuration', 'sensors_steami_compassCalibrate'],
+    forbiddenTypes: ['sensors_steami_calibrate'],
     regenMustInclude: ['boussole.calibrate(12, flag)', 'boussole.calibrate(12, extra=1)'],
   },
   {
@@ -467,7 +482,7 @@ boussole.calibrate(12, extra=1)
     for seconde in range(10):
         fichier.write(str(seconde) + ';ok\\n')
 `,
-    expectTypes: ['communication_steami_withOpen', 'communication_steami_fileWrite'],
+    expectTypes: ['communication_steami_openFile', 'communication_steami_writeFile'],
     regenMustInclude: ["with open('/flash/mesures.csv', 'a') as fichier:", 'fichier.write('],
   },
   {
@@ -502,9 +517,9 @@ if a > 10_000:
     written = fichier.write('x')
 other.write('y')
 `,
-    expectTypes: ['communication_steami_withOpen'],
+    expectTypes: ['communication_steami_openFile'],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_fileWrite'],
+    forbiddenTypes: ['communication_steami_writeFile'],
     regenMustInclude: ["written = fichier.write('x')", "other.write('y')"],
   },
   {
@@ -516,8 +531,8 @@ while True:
     if direction != 'NONE':
         print(direction)
 `,
-    expectTypes: ['sensors_steami_gestureTimeout'],
-    forbiddenTypes: ['sensors_steami_gesture'],
+    expectTypes: ['sensors_steami_waitForGesture'],
+    forbiddenTypes: ['sensors_steami_apds9960_readData'],
     regenMustInclude: ['steami_gesture.read(200)'],
   },
   {
@@ -527,8 +542,8 @@ geste = Gesture()
 direction = geste.read(timeout_ms=150)
 print(direction)
 `,
-    expectTypes: ['sensors_steami_gestureTimeout'],
-    forbiddenTypes: ['sensors_steami_gesture'],
+    expectTypes: ['sensors_steami_waitForGesture'],
+    forbiddenTypes: ['sensors_steami_apds9960_readData'],
     regenMustInclude: ['steami_gesture.read(150)'],
   },
   {
@@ -540,7 +555,7 @@ print(geste.read(other=200))
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_gestureTimeout', 'sensors_steami_gesture'],
+    forbiddenTypes: ['sensors_steami_waitForGesture', 'sensors_steami_apds9960_readData'],
     regenMustInclude: ['geste.read(200, 1)', 'geste.read(other=200)'],
   },
   {
@@ -551,8 +566,8 @@ while True:
     rouge, vert, bleu = couleur.read()
     print(rouge, vert, bleu)
 `,
-    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
-    forbiddenTypes: ['sensors_steami_color'],
+    expectTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
+    forbiddenTypes: ['sensors_steami_getColor'],
     regenMustInclude: ['rouge, vert, bleu = steami_color.read()'],
   },
   {
@@ -564,7 +579,7 @@ print(r, g, b)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
     regenMustInclude: ['couleur = Color(custom_bus)', 'r, g, b = couleur.read()'],
   },
   {
@@ -577,7 +592,7 @@ print(r, g, b)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
     regenMustInclude: ['couleur = Color()', 'r, g, b = couleur.read()'],
   },
   {
@@ -592,8 +607,8 @@ while True:
     gx, gy, gz = gyro.read()
     print(ax, ay, az, mx, my, mz, gx, gy, gz)
 `,
-    expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
-    forbiddenTypes: ['sensors_steami_acceleration', 'sensors_steami_magneticField', 'sensors_steami_rotation'],
+    expectTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_ism330dl_readData', 'sensors_steami_lis2mdl_readData'],
     regenMustInclude: [
       'ax, ay, az = steami_accelerometer.read()',
       'mx, my, mz = steami_magnetometer.read()',
@@ -607,8 +622,8 @@ acc = steami.Accelerometer()
 (x, y, z) = acc.read()
 print(x, y, z)
 `,
-    expectTypes: ['variables_set_tuple', 'sensors_steami_axes'],
-    forbiddenTypes: ['sensors_steami_acceleration'],
+    expectTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_ism330dl_readData'],
     regenMustInclude: ['x, y, z = steami_accelerometer.read()'],
   },
   {
@@ -618,8 +633,8 @@ acc = Accelerometer()
 vec = acc.read()
 print(vec)
 `,
-    expectTypes: ['variables_set', 'sensors_steami_axes'],
-    forbiddenTypes: ['sensors_steami_acceleration'],
+    expectTypes: ['variables_set', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_ism330dl_readData'],
     regenMustInclude: ['vec = steami_accelerometer.read()'],
   },
   {
@@ -631,7 +646,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: ['acc = Accelerometer(custom_bus)', 'x, y, z = acc.read()'],
   },
   {
@@ -644,7 +659,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -700,7 +715,7 @@ def read_axes(acc):
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -713,7 +728,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: ['mag = Magnetometer()', 'x, y, z = mag.read()'],
   },
   {
@@ -726,7 +741,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = a1.read()'],
   },
   {
@@ -740,7 +755,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -755,7 +770,7 @@ print(x, a, head, ny, nz)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
+    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
     regenMustInclude: [
       'x, y, z = gyro.read(1)',
       'a, b = gyro.read()',
@@ -806,9 +821,11 @@ screen = Screen()
 screen.show()
 print(GREEN)
 `,
-    expectTypes: ['display_steami_show'],
+    // GREEN is the colour block of the beta, which writes the RGB tuple of the constant
+    expectTypes: ['display_steami_refreshScreen', 'colour_picker'],
     allowGeneric: true,
-    regenMustInclude: ['from steami_screen import GREEN', 'print(str(GREEN))'],
+    regenMustInclude: ['print(str((119, 255, 119)))'],
+    regenMustExclude: ['import GREEN'],
   },
   {
     name: 'with-open-preserves-context-and-loop',
@@ -819,7 +836,7 @@ print(GREEN)
 except OSError:
     print('No file')
 `,
-    expectTypes: ['communication_steami_withOpen', 'controls_forEach', 'exception_try'],
+    expectTypes: ['communication_steami_openFile', 'controls_forEach', 'exception_try'],
     regenMustInclude: ["with open('/flash/mesures.csv') as fichier:", 'for ligne in fichier:', 'except OSError:'],
   },
   {
@@ -827,7 +844,7 @@ except OSError:
     code: `with open('data', 'rb') as stream:
     print(stream)
 `,
-    expectTypes: ['communication_steami_withOpen'],
+    expectTypes: ['communication_steami_openFile'],
     regenMustInclude: ["with open('data', 'rb') as stream:"],
   },
   {
@@ -837,7 +854,7 @@ except OSError:
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_withOpen'],
+    forbiddenTypes: ['communication_steami_openFile'],
     regenMustInclude: ["with open('data') as stream, open('other') as other:"],
   },
   {
@@ -846,7 +863,7 @@ except OSError:
 start = utime.ticks_ms()
 print(utime.ticks_diff(utime.ticks_ms(), start))
 `,
-    expectTypes: ['io_initChronometer_simple', 'io_steami_ticksDiff'],
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
     regenMustInclude: ['utime.ticks_diff(utime.ticks_ms(), start)'],
     forbiddenTypes: ['io_getChronometer'],
   },
@@ -886,7 +903,7 @@ i = l[:-1]
 start = time.ticks_ms()
 print(time.ticks_diff(time.ticks_ms(), start))
 `,
-    expectTypes: ['io_initChronometer_simple', 'io_steami_ticksDiff'],
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
     regenMustInclude: ['utime.ticks_diff(utime.ticks_ms(), start)'],
     forbiddenTypes: ['io_getChronometer'],
   },
@@ -955,14 +972,14 @@ while True:
     time.sleep_ms(500)
 `,
     expectTypes: [
-      'sensors_steami_temperature', 'sensors_steami_humidity', 'sensors_steami_dewPoint',
-      'sensors_steami_pressure', 'sensors_steami_distance', 'sensors_steami_proximity',
-      'sensors_steami_isNear', 'sensors_steami_battery', 'sensors_steami_batteryCharging',
-      'sensors_steami_acceleration', 'sensors_steami_shaken', 'sensors_steami_orientation',
-      'sensors_steami_falling', 'sensors_steami_rotation', 'sensors_steami_magneticField',
-      'sensors_steami_compassHeading', 'sensors_steami_compassDirection', 'sensors_steami_light',
-      'sensors_steami_color', 'sensors_steami_gesture', 'sensors_steami_microphoneLevel',
-      'sensors_steami_microphoneLoud', 'sensors_steami_microphoneFrequency', 'io_pause',
+      'sensors_steami_getHumidityData', 'sensors_steami_getHumidityData', 'sensors_steami_getDewPoint',
+      'sensors_steami_getPressureData', 'sensors_steami_getAltitude', 'sensors_steami_vl53l1x_read', 'sensors_steami_apds9960_readData',
+      'sensors_steami_isNear', 'sensors_steami_bq27441_readData', 'sensors_steami_getBatteryData', 'sensors_steami_isCharging',
+      'sensors_steami_ism330dl_readData', 'sensors_steami_isShaken', 'sensors_steami_getOrientation',
+      'sensors_steami_isFalling', 'sensors_steami_getStrength',
+      'sensors_steami_getHeading', 'sensors_steami_getDirection', 'sensors_steami_apds9960_readData',
+      'sensors_steami_getColor', 'sensors_steami_apds9960_readData', 'sensors_steami_getSoundLevel',
+      'sensors_steami_isLoud', 'sensors_steami_getFrequency', 'io_pause',
     ],
   },
   {
@@ -991,10 +1008,10 @@ while True:
     sleep(1)
 `,
     expectTypes: [
-      'io_steami_padInput', 'io_steami_padOutput', 'io_steami_release', 'io_steami_hasFunction',
-      'io_steami_waitForButton', 'io_steami_buttonPressed', 'io_steami_tone', 'io_steami_padWrite',
-      'io_steami_buttonWasPressed', 'io_steami_noTone', 'io_steami_buttonWasReleased',
-      'io_steami_buttonPressCount', 'io_steami_padRead', 'io_pause',
+      'io_steami_setPadMode', 'io_steami_setPadMode', 'io_steami_getBoardInfo', 'io_steami_hasFunction',
+      'io_steami_getPressedButton', 'io_steami_getButtonState', 'actuators_steami_tone', 'io_steami_writePad',
+      'io_steami_getButtonState', 'actuators_steami_noTone', 'io_steami_getButtonState',
+      'io_steami_getPresses', 'io_steami_readPad', 'io_pause',
     ],
   },
   {
@@ -1006,7 +1023,7 @@ if f.is_empty():
     f.write_line("temps_s;temperature_C")
 vide = f.is_empty()
 `,
-    expectTypes: ['communication_steami_usb_isEmpty', 'communication_steami_usb_write'],
+    expectTypes: ['communication_steami_usbIsEmpty', 'communication_steami_usbWrite'],
     regenMustInclude: ['if steami_usbfile.is_empty():', 'vide = steami_usbfile.is_empty()'],
   },
   {
@@ -1020,7 +1037,7 @@ vide = f.is_empty(1)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_usb_isEmpty'],
+    forbiddenTypes: ['communication_steami_usbIsEmpty'],
     regenMustInclude: ['f.is_empty()', 'f.is_empty(1)'],
   },
   {
@@ -1057,13 +1074,13 @@ while True:
     s.show()
 `,
     expectTypes: [
-      'communication_steami_usb_name', 'communication_steami_usb_clear', 'communication_steami_usb_write',
-      'display_steami_ledOn', 'display_steami_ledToggle', 'display_steami_ledOff',
-      'display_steami_clearOledScreen', 'display_steami_title', 'display_steami_value',
-      'display_steami_subtitle', 'display_steami_gauge', 'display_steami_bar',
-      'display_steami_compass', 'display_steami_watch', 'display_steami_face',
-      'display_steami_circle', 'display_steami_rectangle', 'display_steami_triangle',
-      'display_steami_arc', 'display_steami_show',
+      'communication_steami_usbSetName', 'communication_steami_usbClear', 'communication_steami_usbWrite',
+      'display_steami_controlLed', 'display_steami_controlLed', 'display_steami_controlLed',
+      'display_steami_clearOledScreen', 'display_steami_showTitle', 'display_steami_showValue',
+      'display_steami_showSubtitle', 'display_steami_showGauge', 'display_steami_showBar',
+      'display_steami_showCompass', 'display_steami_showWatch', 'display_steami_showFace',
+      'display_steami_drawCircle', 'display_steami_drawRectangle', 'display_steami_drawTriangle',
+      'display_steami_drawArc', 'display_steami_refreshScreen',
     ],
   },
   {
@@ -1076,8 +1093,8 @@ c.calibrate(save=True)
 ok = m.calibrate(10, save=False)
 `,
     expectTypes: [
-      'sensors_steami_compassCalibrate',
-      'sensors_steami_magnetometerCalibrationOk',
+      'sensors_steami_calibrate',
+      'sensors_steami_getCalibrationResult',
     ],
   },
   {
@@ -1090,7 +1107,7 @@ t = Temperature()
 print(t.read())
 Steami.last_error()
 `,
-    expectTypes: ['sensors_steami_temperature'],
+    expectTypes: ['sensors_steami_getHumidityData'],
     allowGeneric: true,
     regenMustInclude: ['Steami.last_error()'],
     regenMustMatch: ['import[^\\n]*\\bSteami\\b'],
@@ -1102,7 +1119,7 @@ Steami.last_error()
 
 tone(880)
 `,
-    expectTypes: ['io_steami_tone'],
+    expectTypes: ['actuators_steami_tone'],
     regenMustMatch: ['tone\\(int\\(880\\)(, int\\(0\\))?\\)'],
   },
   {
@@ -1147,8 +1164,8 @@ nom = b.wait_for_press(5000)
 autre = b.wait_for_press()
 print(str(nom) + str(autre))
 `,
-    expectTypes: ['io_steami_waitForButton'],
-    countTypes: {io_steami_waitForButton: 2},
+    expectTypes: ['io_steami_getPressedButton'],
+    countTypes: {io_steami_getPressedButton: 2},
     regenMustInclude: ['nom = steami_buttons.wait_for_press(5000)\n', 'autre = steami_buttons.wait_for_press()\n'],
   },
   {
@@ -1162,7 +1179,7 @@ print(nom)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['io_steami_waitForButton'],
+    forbiddenTypes: ['io_steami_getPressedButton'],
     regenMustInclude: ['wait_for_press(None)'],
   },
   {
@@ -1174,7 +1191,7 @@ s = Screen()
 s.arc(s.u(64), s.u(64), s.u(30), 0, 90)
 s.arc(120, 120, 50, 0, 90, s.RED, 3)
 `,
-    expectTypes: ['display_steami_arc'],
+    expectTypes: ['display_steami_drawArc'],
     allowGeneric: true,
     regenMustMatch: ['width=\\w+\\.u\\(1\\)'],
     regenMustInclude: ['s.RED'],
@@ -1189,7 +1206,7 @@ s.arc(120, 120, 50, 0, 90, s.RED, 3)
 s = Screen()
 s.subtitle("ligne1", "ligne2")
 `,
-    expectTypes: ['display_steami_subtitle'],
+    expectTypes: ['display_steami_showSubtitle'],
     regenMustInclude: ["str('ligne1\\nligne2').split('\\n')"],
   },
   {
@@ -1203,7 +1220,7 @@ s = Screen()
 while True:
     s.subtitle("ligne1", "ligne2")
 `,
-    expectTypes: ['display_steami_subtitle'],
+    expectTypes: ['display_steami_showSubtitle'],
     regenMustInclude: ["str('ligne1\\nligne2').split('\\n')"],
   },
   {
@@ -1224,8 +1241,8 @@ while True:
     screen.show()
     sleep(1)
 `,
-    expectTypes: ['variables_set_tuple', 'display_steami_center', 'display_steami_textHeight',
-      'display_steami_textWidth', 'math_steami_intDivide', 'display_steami_textPixels'],
+    expectTypes: ['variables_set_tuple', 'display_steami_getCenter', 'display_steami_getTextHeight',
+      'display_steami_getTextWidth', 'math_steami_quotient', 'display_steami_addPixelText'],
     regenMustInclude: [
       'steami_screen.center',
       'h = steami_screen.text_height()',
@@ -1252,7 +1269,7 @@ while True:
     screen.show()
     sleep(1)
 `,
-    expectTypes: ['variables_set_tuple', 'display_steami_center', 'display_steami_textHeight', 'untranslatable_block'],
+    expectTypes: ['variables_set_tuple', 'display_steami_getCenter', 'display_steami_getTextHeight', 'untranslatable_block'],
     allowGeneric: true,
     regenMustInclude: [
       'for texte, y in (("Température", cy - h), (str(t) + " °C", cy)):',
@@ -1273,7 +1290,7 @@ q = 15 * hh // 2
 screen.text("ok", at=(screen.u(8), screen.u(16)))
 screen.text("px", at=(w // 2, r), scale=2)
 `,
-    expectTypes: ['display_steami_dimension', 'display_steami_toPixels', 'math_steami_intDivide',
+    expectTypes: ['display_steami_getScreenInfo', 'display_steami_convertToPixels', 'math_steami_quotient',
       'display_steami_addOledText'],
     allowGeneric: true,
     regenMustInclude: [
@@ -1292,7 +1309,7 @@ b = screen.text_width("abc", 2)
 c = screen.text_width("abc", scale=3)
 d = screen.text_width("abc", 1, 2)
 `,
-    expectTypes: ['display_steami_textWidth'],
+    expectTypes: ['display_steami_getTextWidth'],
     allowGeneric: true,
     regenMustInclude: [
       "a = steami_screen.text_width('abc')",
@@ -1308,7 +1325,7 @@ b = a // 2
 c = a / 2
 d = (a + 1) // (a - 1)
 `,
-    expectTypes: ['math_steami_intDivide', 'math_arithmetic'],
+    expectTypes: ['math_steami_quotient', 'math_arithmetic'],
     regenMustInclude: ['b = a // 2', 'c = a / 2', 'd = (a + 1) // (a - 1)'],
   },
   {
@@ -1330,7 +1347,7 @@ print(time.ticks_diff(time.ticks_ms(), t0))
 t = Temperature()
 print(t.read())
 `,
-    expectTypes: ['sensors_steami_temperature'],
+    expectTypes: ['sensors_steami_getHumidityData'],
     regenMustExclude: ['import *', 't = Temperature()'],
   },
   {
@@ -1340,7 +1357,7 @@ t = Temperature()
 print(t.read())
 Steami.last_error()
 `,
-    expectTypes: ['sensors_steami_temperature'],
+    expectTypes: ['sensors_steami_getHumidityData'],
     allowGeneric: true,
     regenMustInclude: ['from steami import *', 'Steami.last_error()'],
   },
@@ -1356,9 +1373,9 @@ s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), RED, True)
 s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=flag)
 s.triangle(s.u(0), s.u(0), s.u(10), s.u(0), s.u(5), s.u(8), fill=True)
 `,
-    expectTypes: ['display_steami_triangle', 'display_steami_screenColor'],
+    expectTypes: ['display_steami_drawTriangle', 'colour_picker'],
     allowGeneric: true,
-    regenMustInclude: ['steami_screen.u(8), color=RED, fill=True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
+    regenMustInclude: ['steami_screen.u(8), color=(255, 85, 85), fill=True)', 'fill=flag)', 'steami_screen.u(8), fill=True)'],
     regenMustExclude: ['fill=False'],
   },
   {
@@ -1372,27 +1389,16 @@ s.rect(1, 2, 3, 4, fill=flag)
 s.pixel(1, 2, (255, 0, 0))
 s.text('a', at='N', color=s.RED, scale=2)
 s.value(3, unit='C', label='T', scale=3)
-s.bar(3, 10, y_offset=5)
 s.gauge(3, 0, 10, s.RED, 4)
-s.graph([1, 2], 0, 10, color=s.RED)
-s.menu(['a', 'b'], 0, s.RED)
-s.compass(90, s.RED)
-s.watch(1, 2, 3, s.RED)
-s.title('x', color=s.RED)
-s.subtitle('a', color=s.RED)
 s.clear(s.RED)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['display_steami_circle', 'display_steami_rectangle', 'display_steami_drawOledLine',
-      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_textAt', 'display_steami_value',
-      'display_steami_bar', 'display_steami_gauge', 'display_steami_graph', 'display_steami_menu',
-      'display_steami_compass', 'display_steami_watch', 'display_steami_title', 'display_steami_subtitle',
-      'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
+    forbiddenTypes: ['display_steami_drawCircle', 'display_steami_drawRectangle', 'display_steami_drawOledLine',
+      'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_addTextAt', 'display_steami_showValue',
+      'display_steami_showGauge', 'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
     regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T', scale=3)",
-      'y_offset=5)', 'gauge(3, 0, 10, s.RED, 4)', 'graph([1, 2], 0, 10, color=s.RED)', '0, s.RED)',
-      'compass(90, s.RED)', 'watch(1, 2, 3, s.RED)', "title('x', color=s.RED)", "subtitle('a', color=s.RED)",
-      's.clear(s.RED)'],
+      'gauge(3, 0, 10, s.RED, 4)', 's.clear(s.RED)'],
   },
   {
     // Dynamic or lost arguments (a variable position, a splat, `a or b`) keep the call raw.
@@ -1411,7 +1417,7 @@ s.pixel(1, 2, c)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_subtitle',
+    forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_showSubtitle',
       'display_steami_setOledPixel'],
     regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
       's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
@@ -1426,7 +1432,7 @@ s.text('a')
 s.text('b', (10, 20))
 s.clear(WHITE)
 `,
-    expectTypes: ['display_steami_textAt', 'display_steami_textPixels', 'display_steami_setOledBackground'],
+    expectTypes: ['display_steami_addTextAt', 'display_steami_addPixelText', 'display_steami_setOledBackground'],
     forbiddenTypes: ['display_steami_addOledText'],
     regenMustInclude: ["text('a', at='CENTER')", "text('b', at=(10, 20))", 'clear((255, 255, 255))'],
   },
@@ -1450,18 +1456,19 @@ s.text('b', at=(10, 20), color=RED)
 s.line(s.u(1), s.u(2), s.u(3), s.u(4), color=WHITE)
 s.show()
 `,
-    expectTypes: ['display_steami_screenColor', 'display_steami_screenColorRgb', 'display_steami_rectangle',
-      'display_steami_circle', 'display_steami_triangle', 'display_steami_value', 'display_steami_gauge',
-      'display_steami_textAt', 'display_steami_textPixels', 'display_steami_drawOledLine'],
-    regenMustInclude: ['from steami_screen import RED', 'from steami_screen import WHITE', 'ORANGE = (255, 165, 0)',
-      'steami_screen.rect(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=RED, fill=True)',
+    expectTypes: ['colour_picker', 'display_steami_getColorRGB', 'display_steami_drawRectangle',
+      'display_steami_drawCircle', 'display_steami_drawTriangle', 'display_steami_showValue', 'display_steami_showGauge',
+      'display_steami_addTextAt', 'display_steami_addPixelText', 'display_steami_drawLine'],
+    // the colour blocks of the beta write the RGB tuple of the constants (white, the default, is not written)
+    regenMustInclude: ['ORANGE = (255, 165, 0)',
+      'steami_screen.rect(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=(255, 85, 85), fill=True)',
       'steami_screen.circle(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), color=ORANGE)\n',
       'steami_screen.circle(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), fill=True)',
-      'steami_screen.u(6), color=(0, 0, 255), fill=True)', "steami_screen.value('ON', unit='', color=RED)",
-      'steami_screen.gauge(3, 0, 10, color=RED)', "steami_screen.text('a', at='N', color=WHITE)",
-      "steami_screen.text('b', at=(10, 20), color=RED)",
-      'steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=WHITE)'],
-    regenMustExclude: ['WHITE = ', 'RED = '],
+      'steami_screen.u(6), color=(0, 0, 255), fill=True)', "steami_screen.value('ON', unit='', color=(255, 85, 85))",
+      'steami_screen.gauge(3, 0, 10, color=(255, 85, 85))', "steami_screen.text('a', at='N')\n",
+      "steami_screen.text('b', at=(10, 20), color=(255, 85, 85))",
+      'steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4))\n'],
+    regenMustExclude: ['WHITE = ', 'RED = ', 'import RED', 'import WHITE'],
   },
   {
     // A colour given by a function of the program (activites/sound-meter).
@@ -1477,9 +1484,9 @@ db = 70
 s.gauge(db, 30, 100, color=couleur(db))
 s.show()
 `,
-    expectTypes: ['display_steami_screenColor', 'display_steami_gauge', 'procedures_callreturn'],
-    regenMustInclude: ['from steami_screen import GREEN', 'from steami_screen import RED', 'return RED',
-      'steami_screen.gauge(db, 30, 100, color=couleur(db))'],
+    expectTypes: ['colour_picker', 'display_steami_showGauge', 'procedures_callreturn'],
+    regenMustInclude: ['return (255, 85, 85)', 'return (119, 255, 119)', 'steami_screen.gauge(db, 30, 100, color=couleur(db))'],
+    regenMustExclude: ['import GREEN', 'import RED'],
   },
   {
     // A name the program does not import from steami_screen is its own variable,
@@ -1492,8 +1499,8 @@ point = (1, 2, 300)
 s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
 s.show()
 `,
-    expectTypes: ['display_steami_rectangle', 'display_steami_screenColorRgb'],
-    forbiddenTypes: ['display_steami_screenColor'],
+    expectTypes: ['display_steami_drawRectangle', 'display_steami_getColorRGB'],
+    forbiddenTypes: ['colour_picker'],
     allowGeneric: true,
     regenMustInclude: ['RED = (200, 0, 0)', 'point = (1, 2, 300)', 'steami_screen.u(4), color=RED)'],
     regenMustExclude: ['from steami_screen import RED'],
@@ -1509,8 +1516,8 @@ s = Screen()
 s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=RED)
 s.show()
 `,
-    expectTypes: ['display_steami_rectangle'],
-    forbiddenTypes: ['display_steami_screenColor'],
+    expectTypes: ['display_steami_drawRectangle'],
+    forbiddenTypes: ['colour_picker'],
     allowGeneric: true,
     regenMustMatch: ['from steami_screen import RED\\n(.*\\n)*from steami_screen import GREEN as RED\\n'],
     regenMustInclude: ['steami_screen.u(4), color=RED)'],
@@ -1528,8 +1535,8 @@ BLUE = 3
 dessiner(BLUE)
 s.show()
 `,
-    expectTypes: ['display_steami_rectangle'],
-    forbiddenTypes: ['display_steami_screenColor'],
+    expectTypes: ['display_steami_drawRectangle'],
+    forbiddenTypes: ['colour_picker'],
     allowGeneric: true,
     regenMustInclude: ['def dessiner(RED):', 'BLUE = 3', 'steami_screen.u(4), color=RED)'],
   },
@@ -1554,12 +1561,12 @@ s.gauge(3, 0, 10, color=JAUGE)
 s.circle(s.u(1), s.u(2), s.u(3), color=(1, 2, 3))
 s.show()
 `,
-    expectTypes: ['display_steami_screenColorRgb'],
-    countTypes: { display_steami_screenColorRgb: 4 },
+    expectTypes: ['display_steami_getColorRGB'],
+    countTypes: { display_steami_getColorRGB: 4 },
     allowGeneric: true,
     genericMustInclude: ['untranslatable_expression:(1, 0, 2)'],
-    regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [RED, (0, 0, 255)]',
-      'JAUGE = RED if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
+    regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [(255, 85, 85), (0, 0, 255)]',
+      'JAUGE = (255, 85, 85) if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
   },
   {
     // Any three numeric items given as a colour: the RGB block.
@@ -1572,7 +1579,7 @@ b = 0
 s.rect(s.u(1), s.u(2), s.u(3), s.u(4), color=(r, g, b), fill=True)
 s.show()
 `,
-    expectTypes: ['display_steami_rectangle', 'display_steami_screenColorRgb'],
+    expectTypes: ['display_steami_drawRectangle', 'display_steami_getColorRGB'],
     regenMustInclude: ['steami_screen.u(4), color=(r, g, b), fill=True)'],
   },
   {
@@ -1590,7 +1597,7 @@ s.line(0, 0, s.u(10), s.u(10), RED)
 s.show()
 `,
     expectTypes: [],
-    forbiddenTypes: ['display_steami_rectangle', 'display_steami_circle', 'display_steami_triangle',
+    forbiddenTypes: ['display_steami_drawRectangle', 'display_steami_drawCircle', 'display_steami_drawTriangle',
       'display_steami_drawOledLine'],
     allowGeneric: true,
     regenMustInclude: ['s.rect(0, 10, 128, 10, RED, fill=True)', 's.circle(64, 64, 8)', 's.triangle(0, 0, 10, 0, 5, 8)',
@@ -1604,7 +1611,7 @@ s = Screen()
 s.subtitle(*str('A').split("\\n"))
 s.subtitle(*str('B').split("\\n"))
 `,
-    expectTypes: ['display_steami_subtitle'],
+    expectTypes: ['display_steami_showSubtitle'],
     regenMustInclude: ["subtitle('A')", "subtitle('B')"],
     regenMustExclude: ['split('],
   },
@@ -1617,7 +1624,7 @@ s = Screen()
 b = Battery()
 s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
 `,
-    expectTypes: ['display_steami_subtitle', 'io_steami_handleInfo'],
+    expectTypes: ['display_steami_showSubtitle', 'sensors_steami_getSensorInfo'],
     regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
   },
   {
@@ -1635,7 +1642,7 @@ def dessiner(niveau):
     s.show()
 dessiner(m.read())
 `,
-    expectTypes: ['display_steami_value', 'procedures_defnoreturn'],
+    expectTypes: ['display_steami_showValue', 'procedures_defnoreturn'],
     regenMustInclude: ["steami_screen.value(niveau, unit='')"],
     regenMustMatch: ['steami_microphone = Microphone\\(\\)\\n+def dessiner\\(niveau\\):[\\s\\S]*\\nN = 3\\n'],
   },
@@ -1654,22 +1661,23 @@ c = Led.RED
 leds.on(c)
 leds.on(Led.GREEN)
 `,
-    expectTypes: ['display_steami_ledOnDynamic', 'display_steami_ledToggleDynamic', 'display_steami_ledOffDynamic',
-      'display_steami_ledColor', 'display_steami_ledOn'],
+    expectTypes: ['display_steami_controlLed', 'display_steami_controlLed', 'display_steami_controlLed',
+      'display_steami_getLedColor', 'display_steami_controlLed'],
     regenMustInclude: ['steami_led.on(couleur)\n', 'steami_led.toggle(couleur)\n', 'steami_led.off(couleur)\n',
       'allumer(Led.BLUE)\n', 'c = Led.RED\n', 'steami_led.on(c)\n', 'steami_led.on(Led.GREEN)\n', 'from steami import Led\n'],
   },
   {
     // steamicc/interfaces#134: a connector pin read with its pull-up resistor.
     name: 'digital-pin-read-with-pull-up',
+    // the block of the beta names its variable after the pin and its pull-up resistor
     code: `import machine
-p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)
+p1_pullup = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)
 p2 = machine.Pin('P2', machine.Pin.IN)
-niveau = p1.value()
+niveau = p1_pullup.value()
 autre = p2.value()
 `,
-    expectTypes: ['io_steami_readDigitalPinPullUp', 'io_readDigitalPin'],
-    regenMustInclude: ["p1 = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\n", 'niveau = p1.value()\n',
+    expectTypes: ['io_steami_readPullUpPin', 'io_readDigitalPin'],
+    regenMustInclude: ["p1_pullup = machine.Pin('P1', machine.Pin.IN, machine.Pin.PULL_UP)\n", 'niveau = p1_pullup.value()\n',
       "p2 = machine.Pin('P2', machine.Pin.IN)\n", 'autre = p2.value()\n'],
   },
   {
@@ -1678,7 +1686,7 @@ autre = p2.value()
 s = Screen()
 s.subtitle("L'eau", "ok")
 `,
-    expectTypes: ['display_steami_subtitle'],
+    expectTypes: ['display_steami_showSubtitle'],
     regenMustInclude: ["str(\"L'eau\\nok\").split"],
   },
   {
@@ -1696,8 +1704,8 @@ s.value(b.get_presses("UP"))
 s.subtitle(*str(1).split("\\n"))
 print("fin" + "\\n")
 `,
-    expectTypes: ['display_steami_face', 'io_steami_buttonPressed', 'io_steami_buttonWasPressed',
-      'display_steami_subtitle', 'io_steami_buttonPressCount'],
+    expectTypes: ['display_steami_showFace', 'io_steami_getButtonState', 'io_steami_getButtonState',
+      'display_steami_showSubtitle', 'io_steami_getPresses'],
     regenMustInclude: ["get_presses('UP')", "steami_screen.face('happy', compact=False)", "steami_buttons.is_pressed('A')",
       "steami_buttons.was_pressed('B')", ".split('\\n'))", " + '\\n')"],
     regenMustExclude: ['"'],
@@ -1710,7 +1718,7 @@ s = Screen()
 s.title("l'écran")
 s.subtitle("l'écran")
 `,
-    expectTypes: ['display_steami_title', 'display_steami_subtitle'],
+    expectTypes: ['display_steami_showTitle', 'display_steami_showSubtitle'],
     regenMustInclude: ['steami_screen.title("l\'écran")', 'steami_screen.subtitle("l\'écran")'],
   },
   {
@@ -1722,7 +1730,7 @@ m = Microphone()
 s.value(round(m.read()), unit="dB")
 print(round(m.read()))
 `,
-    expectTypes: ['math_round', 'display_steami_value'],
+    expectTypes: ['math_round', 'display_steami_showValue'],
     regenMustInclude: ['round(steami_microphone.read())'],
     regenMustExclude: ['import math'],
   },
@@ -1821,7 +1829,7 @@ s.show()
 s.triangle(s.u(64), s.u(24), s.u(29), s.u(84), s.u(99), s.u(84), fill=False)
 s.show()
 `,
-    expectTypes: ['display_steami_drawOledLine', 'display_steami_addOledText', 'display_steami_triangle'],
+    expectTypes: ['display_steami_drawOledLine', 'display_steami_addOledText', 'display_steami_drawTriangle'],
     regenMustInclude: ['steami_screen.line(steami_screen.u(24), steami_screen.u(64), steami_screen.u(104), steami_screen.u(64))\n'
       + 'steami_screen.show()\nsteami_screen.text(',
     "steami_screen.text('a', at=(steami_screen.u(40), steami_screen.u(60)))\nsteami_screen.show()\nsteami_screen.triangle("],
@@ -1857,8 +1865,8 @@ print(steami.Steami.release_name())
 if steami.Steami.has(steami.Function.SCREEN) and steami.Steami.is_v1c():
     steami.Steami.claim(steami.Chip.BME280)
 `,
-    expectTypes: ['io_steami_boardBegin', 'io_steami_release', 'io_steami_hasFunction', 'io_steami_boardIsV1c',
-      'io_steami_boardClaim', 'io_steami_chip'],
+    expectTypes: ['io_steami_startBoard', 'io_steami_getBoardInfo', 'io_steami_hasFunction', 'io_steami_isV1c',
+      'io_steami_claimChip', 'io_steami_getChip'],
     regenMustInclude: ['Steami.release_name()', 'Steami.has(Function.SCREEN)', 'Steami.claim(Chip.BME280)'],
   },
   {
@@ -1889,7 +1897,7 @@ screen = steami_screen.Screen(display)
 screen.title("ok")
 screen.show()
 `,
-    expectTypes: ['display_steami_title', 'display_steami_show'],
+    expectTypes: ['display_steami_showTitle', 'display_steami_refreshScreen'],
     regenMustExclude: ['import steami_screen'],
   },
   {
@@ -1903,7 +1911,7 @@ screen.show()
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['display_steami_show'],
+    forbiddenTypes: ['display_steami_refreshScreen'],
     regenMustMatch: ['import steami_screen\\n+screen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
   },
   {
@@ -1947,13 +1955,13 @@ for capteur in (t,):
     capteur.begin()
 ecran.clear()
 ecran.title("T")
-ecran.graph([1, 2], min_val=0, max_val=3, color=RED)
+ecran.gauge(1, 0, 3, RED, 4)
 ecran.value(t.read(), unit="C")
 ecran.show()
 `,
-    expectTypes: ['display_steami_title', 'display_steami_value', 'sensors_steami_temperature'],
+    expectTypes: ['display_steami_showTitle', 'display_steami_showValue', 'sensors_steami_getHumidityData'],
     allowGeneric: true,
-    regenMustInclude: ['ecran = steami_screen', 't = steami_temperature', 'ecran.graph([1, 2], min_val=0, max_val=3, color=RED)',
+    regenMustInclude: ['ecran = steami_screen', 't = steami_temperature', 'ecran.gauge(1, 0, 3, RED, 4)',
       'from steami_screen import RED'],
     regenMustExclude: ['ecran = Screen()', 'ecran.begin()', 't = Temperature()'],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\.begin\\(\\)[\\s\\S]*screen\\.begin\\(\\))',
@@ -1971,7 +1979,7 @@ p = Pressure()
 p.begin()
 print(p.altitude(1013.25))
 `,
-    expectTypes: ['io_steami_handleBegin'],
+    expectTypes: ['sensors_steami_startSensor'],
     allowGeneric: true,
     regenMustInclude: ['from steami import Pressure', 'steami_pressure = Pressure()', 'p = steami_pressure',
       'steami_pressure.begin()', 'p.altitude(1013.25)'],
@@ -1983,12 +1991,12 @@ print(p.altitude(1013.25))
 from steami_screen import RED
 ecran = Screen()
 ecran.begin()
-ecran.graph([50], min_val=0, max_val=100, color=RED)
+ecran.gauge(50, 0, 100, RED, 4)
 `,
     expectTypes: [],
     allowGeneric: true,
     regenMustInclude: ['from steami import Screen', 'ecran = Screen()', 'ecran.begin()',
-      'ecran.graph([50], min_val=0, max_val=100, color=RED)'],
+      'ecran.gauge(50, 0, 100, RED, 4)'],
     regenMustExclude: ['= steami_screen', 'steami_screen = ', 'steami_screen.'],
   },
   {
@@ -1998,7 +2006,7 @@ ecran.graph([50], min_val=0, max_val=100, color=RED)
 t = Temperature()
 t.begin()
 `,
-    expectTypes: ['io_steami_handleBegin'],
+    expectTypes: ['sensors_steami_startSensor'],
     regenMustInclude: ['from steami import Temperature', 'steami_temperature = Temperature()', 'steami_temperature.begin()'],
     regenMustExclude: ['t = Temperature()', 't.begin()'],
   },
@@ -2013,7 +2021,7 @@ t = Temperature()
 h = Humidity()
 print(t.read(), h.read())
 `,
-    expectTypes: ['sensors_steami_temperature', 'sensors_steami_humidity'],
+    expectTypes: ['sensors_steami_getHumidityData', 'sensors_steami_getHumidityData'],
     regenMustExclude: ['from steami import (', 't = Temperature()'],
   },
   {
@@ -2026,7 +2034,7 @@ h = Humidity()
 print(t.read(), h.read())
 S.last_error()
 `,
-    expectTypes: ['sensors_steami_temperature', 'sensors_steami_humidity'],
+    expectTypes: ['sensors_steami_getHumidityData', 'sensors_steami_getHumidityData'],
     allowGeneric: true,
     regenMustInclude: ['from steami import Steami as S\n', 'S.last_error()'],
     regenMustExclude: ['Humidity, Steami', 't = Temperature()'],
@@ -2117,14 +2125,15 @@ finally:
     ecran.clear()
     ecran.show()
 `,
-    expectTypes: ['display_steami_title', 'display_steami_value', 'sensors_steami_temperature', 'io_steami_buttonWasPressed'],
+    expectTypes: ['display_steami_showTitle', 'display_steami_showValue', 'sensors_steami_getHumidityData', 'io_steami_getButtonState'],
     allowGeneric: true,
-    regenMustInclude: ['"{:.1f}".format(valeur)', 'ecran = steami_screen', 'temperature = steami_temperature',
+    regenMustInclude: ['"{:.1f}".format(valeur)', 'temperature = steami_temperature',
       'gestes = steami_gesture', 'steami_screen.gauge(h, 0, 100, color=COULEUR_JAUGE)',
-      // the colours have their blocks (steamicc/interfaces#151); RED stays imported for the raw graph
-      'COULEUR_JAUGE = BLUE if Steami.is_v1c() else (170, 170, 170)', 'from steami_screen import BLUE\n',
-      'from steami_screen import RED\n', "ecran.graph(historique, min_val=950, max_val=1050, color=RED)"],
-    regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran.begin()', 'from steami import ('],
+      // the colours have their blocks (steamicc/interfaces#151), which write the RGB tuple of the constant; the graph has
+      // its colour input in the beta, so no raw call is left on the screen
+      'COULEUR_JAUGE = (85, 85, 255) if Steami.is_v1c() else (170, 170, 170)',
+      'steami_screen.graph(historique, 950, 1050, color=(255, 85, 85))'],
+    regenMustExclude: ['str(valeur)', 'ecran = Screen()', 'ecran = steami_screen', 'from steami_screen import RED', 'ecran.begin()', 'from steami import ('],
     regenMustMatch: ['^(?![\\s\\S]*Screen\\(\\)[\\s\\S]*Screen\\(\\))', '^(?![\\s\\S]*\\ntemperature = Temperature\\(\\))',
       // Gesture stays imported for the raw Gesture.RIGHT; Steami.print_info() has
       // its block (steamicc/interfaces#157), which imports Steami.
@@ -2146,7 +2155,7 @@ else:
     ecran.title("Page 1")
     ecran.show()
 `,
-    expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
+    expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_refreshScreen'],
     regenMustMatch: ['steami_screen\\.clear\\(\\)\\nif page == 0:'],
   },
   {
@@ -2162,7 +2171,7 @@ if page == 0:
 else:
     ecran.title("Page 1")
 `,
-    expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_show'],
+    expectTypes: ['display_steami_clearOledScreen', 'controls_if', 'display_steami_refreshScreen'],
     regenMustInclude: ['steami_screen.clear()\nsteami_screen.show()\nif page == 0:'],
   },
   {
@@ -2343,7 +2352,7 @@ s.menu(e, selected=choix)
 s.menu(e, 1)
 s.menu(e, selected=choix * 2)
 `,
-    expectTypes: ['display_steami_menu'],
+    expectTypes: ['display_steami_showMenu'],
     regenMustInclude: ['steami_screen.menu(e, selected=choix)\n', 'steami_screen.menu(e, selected=1)\n',
       'steami_screen.menu(e, selected=choix * 2)\n'],
   },
@@ -2355,7 +2364,7 @@ c = Color()
 rouge, vert, bleu = c.read()
 print(rouge + vert + bleu)
 `,
-    expectTypes: ['variables_set_tuple', 'sensors_steami_colorRgb'],
+    expectTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
     regenMustInclude: ['rouge, vert, bleu = steami_color.read()\n'],
   },
   {
@@ -2431,7 +2440,7 @@ s.value(str(db), unit='dB')
 s.value(round(db), unit='dB')
 print(str(round(db)))
 `,
-    expectTypes: ['display_steami_value', 'variables_force_type', 'math_round'],
+    expectTypes: ['display_steami_showValue', 'variables_force_type', 'math_round'],
     countTypes: {variables_force_type: 3},
     regenMustInclude: ["steami_screen.value(str(round(db)), unit='dB')\n",
       "steami_screen.value(str(steami_microphone.read()), unit='dB')\n",
@@ -2461,7 +2470,7 @@ r = Steami.revision()
 o = Steami.origin()
 print(str(r) + ' ' + o)
 `,
-    expectTypes: ['io_steami_printInfo', 'io_steami_boardRevision', 'io_steami_boardOrigin'],
+    expectTypes: ['io_steami_printInfo', 'io_steami_getBoardInfo', 'io_steami_getBoardInfo'],
     regenMustInclude: ['from steami import Steami\n', 'Steami.print_info()\n', 'r = Steami.revision()\n',
       'o = Steami.origin()\n'],
   },
@@ -2470,9 +2479,9 @@ print(str(r) + ' ' + o)
     // function of FUNCTIONS_STEAMI that is in the program; it comes back with the helpers.
     name: 'board-config-name-and-calibration-blocks',
     code: BOARD_CONFIG_PROGRAM,
-    expectTypes: ['io_steami_boardName', 'io_steami_setBoardName', 'io_steami_calibrationStored'],
-    countTypes: {io_steami_boardName: 2, io_steami_setBoardName: 1, io_steami_calibrationStored: 2},
-    fieldsMustInclude: ['io_steami_calibrationStored.SENSOR=magnetometer', 'io_steami_calibrationStored.SENSOR=microphone'],
+    expectTypes: ['io_steami_getBoardInfo', 'io_steami_setBoardName', 'sensors_steami_isCalibrationStored'],
+    countTypes: {io_steami_getBoardInfo: 2, io_steami_setBoardName: 1, sensors_steami_isCalibrationStored: 2},
+    fieldsMustInclude: ['sensors_steami_isCalibrationStored.SENSOR=magnetometer', 'sensors_steami_isCalibrationStored.SENSOR=microphone'],
     regenMustInclude: ['def steami_board_name():\n', 'def steami_set_board_name(name):\n',
       'def steami_calibration_stored(sensor):\n', "if steami_board_name() == '':\n",
       "    steami_set_board_name('STeaMi-1')\n", "steami_calibration_stored('magnetometer')",
@@ -2489,10 +2498,10 @@ print(str(steami_calibration_stored('bme280')))
 print(str(steami_calibration_stored('wsen_hids')))
 print(str(steami_calibration_stored('wsen_pads')))
 `,
-    expectTypes: ['io_steami_calibrationStored'],
-    countTypes: {io_steami_calibrationStored: 6},
+    expectTypes: ['sensors_steami_isCalibrationStored'],
+    countTypes: {sensors_steami_isCalibrationStored: 6},
     fieldsMustInclude: ['magnetometer', 'accelerometer', 'microphone', 'bme280', 'wsen_hids', 'wsen_pads']
-      .map(k => 'io_steami_calibrationStored.SENSOR=' + k),
+      .map(k => 'sensors_steami_isCalibrationStored.SENSOR=' + k),
     regenMustInclude: ['def steami_calibration_stored(sensor):\n', "bool(config.get_temperature_calibration(sensor))",
       "steami_calibration_stored('wsen_pads')"],
   },
@@ -2500,8 +2509,8 @@ print(str(steami_calibration_stored('wsen_pads')))
     // The Bluetooth thermometer: the factory runs once before the program, the block updates the value in the loop.
     name: 'ble-thermometer-block',
     code: BLE_THERMOMETER_PROGRAM,
-    expectTypes: ['communication_steami_thermometer', 'sensors_steami_temperature'],
-    countTypes: {communication_steami_thermometer: 1},
+    expectTypes: ['communication_steami_bleSendTemperature', 'sensors_steami_getHumidityData'],
+    countTypes: {communication_steami_bleSendTemperature: 1},
     regenMustInclude: ['import bluetooth\n', 'def steami_ble_thermometer():\n',
       'bluetooth.UUID(6170)', 'bluetooth.UUID(10862)', 'steami_ble_publish = steami_ble_thermometer()\n',
       'steami_ble_publish(steami_temperature.read())\n'],
@@ -2517,7 +2526,7 @@ while True:
     steami_ble_publish(mesure + 1.5)
     utime.sleep_ms(500)
 `,
-    expectTypes: ['communication_steami_thermometer'],
+    expectTypes: ['communication_steami_bleSendTemperature'],
     regenMustInclude: ['steami_ble_publish(mesure + 1.5)\n', 'def steami_ble_thermometer():\n',
       'steami_ble_publish = steami_ble_thermometer()\n'],
   },
@@ -2526,14 +2535,14 @@ while True:
     // registrations of their kinds come back with the blocks.
     name: 'radio-message-blocks',
     code: RADIO_MESSAGES_PROGRAM,
-    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendString',
-      'communication_steami_radio_sendNumber', 'communication_steami_radio_sendValue',
-      'communication_steami_radio_onStringReceived', 'communication_steami_radio_onNumberReceived',
-      'communication_steami_radio_onValueReceived', 'communication_steami_radio_showActivity'],
-    countTypes: {communication_steami_radio_config: 1, communication_steami_radio_sendString: 2,
-      communication_steami_radio_sendNumber: 1, communication_steami_radio_sendValue: 1,
-      communication_steami_radio_onStringReceived: 1, communication_steami_radio_onNumberReceived: 1,
-      communication_steami_radio_onValueReceived: 1, communication_steami_radio_showActivity: 1},
+    expectTypes: ['communication_steami_radioConfig', 'communication_steami_radioSendString',
+      'communication_steami_radioSendNumber', 'communication_steami_radioSendValue',
+      'communication_steami_onRadioDataReceived', 'communication_steami_onRadioNumberReceived',
+      'communication_steami_onRadioValueReceived', 'communication_steami_radioShowActivity'],
+    countTypes: {communication_steami_radioConfig: 1, communication_steami_radioSendString: 2,
+      communication_steami_radioSendNumber: 1, communication_steami_radioSendValue: 1,
+      communication_steami_onRadioDataReceived: 1, communication_steami_onRadioNumberReceived: 1,
+      communication_steami_onRadioValueReceived: 1, communication_steami_radioShowActivity: 1},
     regenMustInclude: ['def steami_radio_take(want):\n', 'steami_radio_asked.append(0)\n', 'steami_radio_asked.append(1)\n',
       'steami_radio_asked.append(2)\n', 'steami_radio.set_group(3)\n', "steami_radio.send('salut')\n",
       'steami_radio.send(str(n))\n', "steami_radio.send_value('', n)\n", "steami_radio.send_value('compteur', n)\n",
@@ -2545,9 +2554,9 @@ while True:
     // The client of the kit's chapter 4: group 1, button A asks for the balance, the answer is shown.
     name: 'radio-kit-ch04-client',
     code: KIT_CH04_CLIENT_PROGRAM,
-    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue',
-      'communication_steami_radio_onValueReceived', 'io_steami_buttonWasPressed'],
-    countTypes: {communication_steami_radio_onValueReceived: 1, communication_steami_radio_sendValue: 1},
+    expectTypes: ['communication_steami_radioConfig', 'communication_steami_radioSendValue',
+      'communication_steami_onRadioValueReceived', 'io_steami_getButtonState'],
+    countTypes: {communication_steami_onRadioValueReceived: 1, communication_steami_radioSendValue: 1},
     regenMustInclude: ['steami_radio.set_group(1)\n', "steami_radio.send_value('demande_solde', 1025)\n",
       'steami_radio_asked.append(2)\n', "if name == 'reponse_solde':\n", 'steami_screen.title(str(value))\n'],
     regenMustExclude: ['steami_radio_asked.append(0)', 'steami_radio_asked.append(1)'],
@@ -2557,7 +2566,7 @@ while True:
     // holds apostrophes and a line break, which the blocks write as a Python text (not as raw code).
     name: 'radio-kit-ch11-attacker',
     code: KIT_CH11_ATTACKER_PROGRAM,
-    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue', 'variables_set'],
+    expectTypes: ['communication_steami_radioConfig', 'communication_steami_radioSendValue', 'variables_set'],
     regenMustInclude: ['steami_radio.set_group(1)\n', "steami_radio.send_value('CALCUL', calcul)\n",
       String.raw`calcul = "1+1\nsteami_screen.face('skull')"` + '\n'],
     fieldsMustInclude: ["text.TEXT=1+1\nsteami_screen.face('skull')"],
@@ -2567,9 +2576,9 @@ while True:
     // hand-written translations of the send blocks (a learned translation left the call generic: interfaces#226).
     name: 'radio-kit-ch13-ciphers-in-the-send-blocks',
     code: KIT_CH13_PROGRAM,
-    expectTypes: ['communication_steami_radio_config', 'communication_steami_radio_sendValue',
-      'communication_steami_radio_sendString', 'math_RSA_cipher_message'],
-    countTypes: {communication_steami_radio_sendValue: 2, communication_steami_radio_sendString: 1,
+    expectTypes: ['communication_steami_radioConfig', 'communication_steami_radioSendValue',
+      'communication_steami_radioSendString', 'math_RSA_cipher_message'],
+    countTypes: {communication_steami_radioSendValue: 2, communication_steami_radioSendString: 1,
       math_RSA_cipher_message: 4},
     regenMustInclude: ["steami_radio.send_value(math_RSA_cipher_message('MDP_SET', cle_serveur), math_RSA_cipher_message(mdp, cle_serveur))\n",
       'steami_radio.send(math_RSA_cipher_message(mdp, cle_serveur))\n', "steami_radio.send_value('CLE', str(cle_serveur))\n"],
@@ -2584,8 +2593,8 @@ steami_radio.set_group(1)
 steami_radio.send_value('', 'abc')
 steami_radio.send_value('', 3)
 `,
-    expectTypes: ['communication_steami_radio_sendValue', 'communication_steami_radio_sendNumber'],
-    countTypes: {communication_steami_radio_sendValue: 1, communication_steami_radio_sendNumber: 1},
+    expectTypes: ['communication_steami_radioSendValue', 'communication_steami_radioSendNumber'],
+    countTypes: {communication_steami_radioSendValue: 1, communication_steami_radioSendNumber: 1},
     regenMustInclude: ["steami_radio.send_value('', 'abc')\n", "steami_radio.send_value('', 3)\n"],
   },
   {
@@ -2593,9 +2602,9 @@ steami_radio.send_value('', 3)
     name: 'rsa-kit-program',
     code: KIT_RSA_PROGRAM,
     expectTypes: ['math_RSA_generate_keys', 'math_RSA_cipher_message', 'math_RSA_decipher_message',
-      'communication_steami_keyFromText'],
+      'text_steami_getKeyFromText'],
     countTypes: {math_RSA_generate_keys: 1, math_RSA_cipher_message: 2, math_RSA_decipher_message: 2,
-      communication_steami_keyFromText: 1},
+      text_steami_getKeyFromText: 1},
     regenMustInclude: ['from steami import key_from_text\n', 'def math_RSA_generate_keys(bits):\n',
       'math_RSA_generate_keys(8)', 'math_RSA_cipher_message(', 'math_RSA_decipher_message(', 'key_from_text('],
     // The modular power helper is written once for the two blocks that use it.
@@ -2653,7 +2662,7 @@ print(caesar_cipher('abc', 1, 'ENCODE'))
   {
     name: 'caesar-kit-ch06-client',
     code: KIT_CH06_CLIENT_PROGRAM,
-    expectTypes: ['text_caesar_cipher', 'communication_steami_radio_sendValue'],
+    expectTypes: ['text_caesar_cipher', 'communication_steami_radioSendValue'],
     countTypes: {text_caesar_cipher: 4},
     regenMustInclude: ["steami_radio.send_value(caesar_cipher('demande_solde', 3, 'ENCODE'), caesar_cipher(identifiant, 3, 'ENCODE'))\n",
       "if caesar_cipher(name, 3, 'DECODE') == 'reponse_solde':\n"],
@@ -2663,7 +2672,7 @@ print(caesar_cipher('abc', 1, 'ENCODE'))
   {
     name: 'caesar-kit-ch06-server',
     code: KIT_CH06_SERVER_PROGRAM,
-    expectTypes: ['text_caesar_cipher', 'communication_steami_radio_sendValue'],
+    expectTypes: ['text_caesar_cipher', 'communication_steami_radioSendValue'],
     countTypes: {text_caesar_cipher: 6},
     regenMustInclude: ["index_solde = identifiants.index(caesar_cipher(value, 3, 'DECODE'))\n"],
     regenMustExclude: ['untranslatable'],
@@ -2673,7 +2682,7 @@ print(caesar_cipher('abc', 1, 'ENCODE'))
     // radio helper (py2vitta used to move the functions above the servo object).
     name: 'servo-kit-ch07-safe',
     code: KIT_CH07_SAFE_PROGRAM,
-    expectTypes: ['actuators_setServoAngle', 'communication_steami_radio_onStringReceived', 'procedures_defnoreturn'],
+    expectTypes: ['actuators_setServoAngle', 'communication_steami_onRadioDataReceived', 'procedures_defnoreturn'],
     countTypes: {actuators_setServoAngle: 2},
     regenMustInclude: ["servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)\n\ndef steami_radio_take(want):\n"],
     regenMustExclude: ['untranslatable'],
@@ -2681,14 +2690,14 @@ print(caesar_cipher('abc', 1, 'ENCODE'))
   {
     name: 'servo-kit-ch09-safe',
     code: KIT_CH09_SAFE_PROGRAM,
-    expectTypes: ['actuators_setServoAngle', 'communication_steami_radio_onStringReceived'],
+    expectTypes: ['actuators_setServoAngle', 'communication_steami_onRadioDataReceived'],
     countTypes: {actuators_setServoAngle: 2},
     regenMustExclude: ['untranslatable'],
   },
   {
     name: 'servo-kit-ch09-safe-start',
     code: KIT_CH09_SAFE_START_PROGRAM,
-    expectTypes: ['actuators_setServoAngle', 'communication_steami_radio_onStringReceived'],
+    expectTypes: ['actuators_setServoAngle', 'communication_steami_onRadioDataReceived'],
     countTypes: {actuators_setServoAngle: 2},
     regenMustExclude: ['untranslatable'],
   },
@@ -2698,8 +2707,8 @@ print(caesar_cipher('abc', 1, 'ENCODE'))
     code: `lettre = 'A'
 print(ord(lettre) + ord('b'))
 `,
-    expectTypes: ['text_steami_ord'],
-    countTypes: {text_steami_ord: 2},
+    expectTypes: ['text_steami_getCharacterCode'],
+    countTypes: {text_steami_getCharacterCode: 2},
     regenMustInclude: ["print(str(ord(lettre) + ord('b')))\n"],
     regenMustExclude: ['untranslatable'],
   },
@@ -2713,7 +2722,7 @@ print(ord('a'))
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['text_steami_ord'],
+    forbiddenTypes: ['text_steami_getCharacterCode'],
   },
   {
     name: 'ord-with-two-arguments-stays-code',
@@ -2721,7 +2730,7 @@ print(ord('a'))
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['text_steami_ord'],
+    forbiddenTypes: ['text_steami_getCharacterCode'],
   },
   {
     // steamicc/interfaces#257: a body holding only a comment needs its pass, and a named error stays named.
@@ -2767,8 +2776,8 @@ except:
   {
     name: 'ord-kit-ch09-transmitter',
     code: KIT_CH09_TRANSMITTER_PROGRAM,
-    expectTypes: ['text_steami_ord', 'procedures_defreturn'],
-    countTypes: {text_steami_ord: 1},
+    expectTypes: ['text_steami_getCharacterCode', 'procedures_defreturn'],
+    countTypes: {text_steami_getCharacterCode: 1},
     regenMustInclude: ["        h = h + ord(c)\n"],
     regenMustExclude: ['untranslatable'],
   },
@@ -2789,8 +2798,8 @@ steami_screen.title('Client')
 steami_screen.show()
 steami_radio.show_activity(steami_screen)
 `,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
-      'display_steami_show'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_clearOledScreen', 'display_steami_showTitle',
+      'display_steami_refreshScreen'],
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
     regenMustInclude: ["steami_screen.title('Client')\n", 'steami_radio.show_activity(steami_screen)\n'],
   },
@@ -2798,24 +2807,24 @@ steami_radio.show_activity(steami_screen)
     // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
     name: 'radio-activity-kit-ch04-client-full',
     code: KIT_CH04_CLIENT_FULL_PROGRAM,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
-      'display_steami_show'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_clearOledScreen', 'display_steami_showTitle',
+      'display_steami_refreshScreen'],
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
   },
   {
     // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
     name: 'radio-activity-kit-ch04-server',
     code: KIT_CH04_SERVER_PROGRAM,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
-      'display_steami_show'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_clearOledScreen', 'display_steami_showTitle',
+      'display_steami_refreshScreen'],
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
   },
   {
     // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
     name: 'radio-activity-kit-ch10-client',
     code: KIT_CH10_CLIENT_PROGRAM,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
-      'display_steami_show'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_clearOledScreen', 'display_steami_showTitle',
+      'display_steami_refreshScreen'],
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
     // One screen and one radio, each created and begun once, as the program wrote them.
     regenMustInclude: ['steami_radio.show_activity(steami_screen)\n'],
@@ -2827,8 +2836,8 @@ steami_radio.show_activity(steami_screen)
     // The kit program with its activity icon: the screen blocks stay blocks (steamicc/interfaces#224).
     name: 'radio-activity-kit-ch10-server',
     code: KIT_CH10_SERVER_PROGRAM,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_title',
-      'display_steami_show'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_clearOledScreen', 'display_steami_showTitle',
+      'display_steami_refreshScreen'],
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
   },
   {
@@ -2849,8 +2858,8 @@ steami_screen.face('happy', compact=False)
 steami_screen.show()
 steami_radio.show_activity(steami_screen)
 `,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_clearOledScreen', 'display_steami_value',
-      'display_steami_textAt', 'display_steami_circle', 'display_steami_face', 'display_steami_show'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_clearOledScreen', 'display_steami_showValue',
+      'display_steami_addTextAt', 'display_steami_drawCircle', 'display_steami_showFace', 'display_steami_refreshScreen'],
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
     regenMustInclude: ["steami_screen.value(5, unit='')\n", "steami_screen.face('happy', compact=False)\n"],
   },
@@ -2867,24 +2876,36 @@ steami_screen.scroll(str(n))
 steami_screen.scroll(text='a')
 steami_screen.show()
 `,
-    expectTypes: ['display_steami_scroll', 'display_steami_show'],
-    countTypes: {display_steami_scroll: 3},
+    expectTypes: ['display_steami_scrollText', 'display_steami_refreshScreen'],
+    countTypes: {display_steami_scrollText: 3},
     forbiddenTypes: ['untranslatable_block', 'call_expression', 'call_expression_editable_return'],
     regenMustInclude: ["steami_screen.scroll('Bonjour !')\n", 'steami_screen.scroll(str(n))\n', "steami_screen.scroll('a')\n"],
   },
   {
-    name: 'scroll-text-with-a-delay-or-a-colour-stays-code',
+    // A delay given by position has no input (delay_ms= has one).
+    name: 'scroll-text-with-a-positional-delay-stays-code',
     code: `from steami import Screen
 
 steami_screen = Screen()
 steami_screen.begin()
 steami_screen.scroll('a', 40)
-steami_screen.scroll('b', color=(255, 0, 0))
 `,
     allowGeneric: true,
     expectTypes: [],
-    forbiddenTypes: ['display_steami_scroll'],
-    regenMustInclude: ["steami_screen.scroll('a', 40)\n", "steami_screen.scroll('b', color=(255, 0, 0))\n"],
+    forbiddenTypes: ['display_steami_scrollText'],
+    regenMustInclude: ["steami_screen.scroll('a', 40)\n"],
+  },
+  {
+    // The beta block has a delay and a colour input.
+    name: 'scroll-text-with-a-delay-and-a-colour-fills-the-inputs',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_screen.scroll('b', delay_ms=40, color=(255, 0, 0))
+`,
+    expectTypes: ['display_steami_scrollText', 'display_steami_getColorRGB'],
+    regenMustInclude: ["steami_screen.scroll('b', delay_ms=40, color=(255, 0, 0))"],
   },
   {
     // The radio is used by code that stays raw: its init does not come back as `steami_radio = steami_radio`, nor twice.
@@ -2900,7 +2921,7 @@ steami_screen.title('x')
 steami_radio.show_activity(steami_screen)
 `,
     allowGeneric: true,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_title'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_showTitle'],
     regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.mystery(1)\n'],
     regenMustExclude: ['steami_radio = steami_radio'],
     regenMustMatch: [String.raw`^(?![\s\S]*steami_radio = Radio\(\)[\s\S]*steami_radio = Radio\(\))[\s\S]*steami_radio = Radio\(\)`],
@@ -2920,7 +2941,7 @@ steami_screen.title('x')
 steami_radio.show_activity(steami_screen)
 `,
     allowGeneric: true,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_title'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_showTitle'],
     genericMustInclude: ['untranslatable_block:steami_radio2 = Radio()'],
     regenMustInclude: ['steami_radio2 = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
   },
@@ -2935,7 +2956,7 @@ steami_screen.begin()
 steami_screen.title('x')
 steami_radio.show_activity(steami_screen)
 `,
-    expectTypes: ['communication_steami_radio_showActivity', 'display_steami_title'],
+    expectTypes: ['communication_steami_radioShowActivity', 'display_steami_showTitle'],
     regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
   },
   {
@@ -2953,7 +2974,7 @@ radio.show_activity(steami_screen)
 `,
     allowGeneric: true,
     expectTypes: [],
-    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    forbiddenTypes: ['communication_steami_radioShowActivity'],
     regenMustInclude: ['radio.show_activity(steami_screen)\n'],
   },
   {
@@ -2971,13 +2992,32 @@ steami_radio.show_activity(5)
 `,
     allowGeneric: true,
     expectTypes: [],
-    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    forbiddenTypes: ['communication_steami_radioShowActivity'],
     genericMustInclude: ['call_expression:steami_radio'],
     regenMustInclude: ['steami_radio.show_activity(5)\n'],
   },
   {
-    // The block has no "on" input: a second argument keeps the call as code.
+    // The state of the block is a literal: a second argument that is not one keeps the call as code.
     name: 'radio-activity-two-arguments',
+    code: `from steami import Radio
+from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+steami_radio = Radio()
+steami_radio.set_group(1)
+steami_screen.title('x')
+steami_radio.show_activity(steami_screen, actif)
+`,
+    allowGeneric: true,
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radioShowActivity'],
+    genericMustInclude: ['call_expression:steami_radio'],
+    regenMustInclude: ['steami_radio.show_activity(steami_screen, actif)\n'],
+  },
+  {
+    // The beta block has a state: False hides the activity, True is what the call does without it.
+    name: 'radio-activity-hidden-state',
     code: `from steami import Radio
 from steami import Screen
 
@@ -2988,10 +3028,7 @@ steami_radio.set_group(1)
 steami_screen.title('x')
 steami_radio.show_activity(steami_screen, False)
 `,
-    allowGeneric: true,
-    expectTypes: [],
-    forbiddenTypes: ['communication_steami_radio_showActivity'],
-    genericMustInclude: ['call_expression:steami_radio'],
+    expectTypes: ['communication_steami_radioShowActivity'],
     regenMustInclude: ['steami_radio.show_activity(steami_screen, False)\n'],
   },
   {
@@ -3009,7 +3046,7 @@ x = steami_radio.show_activity(steami_screen)
 `,
     allowGeneric: true,
     expectTypes: [],
-    forbiddenTypes: ['communication_steami_radio_showActivity'],
+    forbiddenTypes: ['communication_steami_radioShowActivity'],
     regenMustInclude: ['x = steami_radio.show_activity(steami_screen)\n'],
   },
   {
@@ -3040,7 +3077,7 @@ exec(calcul)
     code: `from steami import key_from_text
 cle = key_from_text('(3233, 17)')
 `,
-    expectTypes: ['communication_steami_keyFromText'],
+    expectTypes: ['text_steami_getKeyFromText'],
     regenMustInclude: ['from steami import key_from_text\n', "cle = key_from_text('(3233, 17)')\n"],
   },
   {
@@ -3052,9 +3089,9 @@ steami_screen.clear()
 steami_screen.face('skull', compact=False)
 steami_screen.show()
 `,
-    expectTypes: ['display_steami_face'],
-    forbiddenTypes: ['display_steami_faceCustom'],
-    fieldsMustInclude: ['display_steami_face.EXPRESSION=skull'],
+    expectTypes: ['display_steami_showFace'],
+    forbiddenTypes: ['display_steami_showFaceFromValue'],
+    fieldsMustInclude: ['display_steami_showFace.FACE=skull'],
     regenMustInclude: ["steami_screen.face('skull', compact=False)\n"],
   },
   {
@@ -3062,15 +3099,15 @@ steami_screen.show()
     name: 'i2c-scan-of-both-buses',
     code: `import machine
 from steami import Steami
-steami_external_i2c = machine.I2C("I2CEXT", freq=100000)
+steami_i2c_ext = machine.I2C("I2CEXT", freq=100000)
 interne = Steami.i2c().scan()
-externe = steami_external_i2c.scan()
+externe = steami_i2c_ext.scan()
 print(str(len(interne)) + ' ' + str(len(externe)))
 `,
-    expectTypes: ['io_steami_i2cScan'],
-    countTypes: {io_steami_i2cScan: 2},
-    regenMustInclude: ['interne = Steami.i2c().scan()\n', 'externe = steami_external_i2c.scan()\n',
-      'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)\n'],
+    expectTypes: ['io_steami_scanI2C'],
+    countTypes: {io_steami_scanI2C: 2},
+    regenMustInclude: ['interne = Steami.i2c().scan()\n', 'externe = steami_i2c_ext.scan()\n',
+      'steami_i2c_ext = machine.I2C("I2CEXT", freq=100000)\n'],
   },
   {
     // The Bluetooth blocks: every Radio method with a block.
@@ -3088,11 +3125,11 @@ cartes = radio.devices('STeaMi')
 radio.stop_advertising()
 radio.listen(False)
 `,
-    expectTypes: ['communication_steami_radio_name', 'communication_steami_radio_interval',
-      'communication_steami_radio_listen', 'communication_steami_radio_advertise', 'communication_steami_radio_scan',
-      'communication_steami_radio_received', 'communication_steami_radio_value', 'communication_steami_radio_rssi',
-      'communication_steami_radio_devices', 'communication_steami_radio_stopAdvertising'],
-    countTypes: {communication_steami_radio_listen: 2},
+    expectTypes: ['communication_steami_bleGetName', 'communication_steami_bleSetInterval',
+      'communication_steami_bleListen', 'communication_steami_bleAdvertise', 'communication_steami_bleScanFor',
+      'communication_steami_bleIsReceived', 'communication_steami_bleGetValue', 'communication_steami_bleGetRssi',
+      'communication_steami_bleGetDevices', 'communication_steami_bleStopAdvertising'],
+    countTypes: {communication_steami_bleListen: 2},
     regenMustInclude: ['from steami import Radio\n', 'steami_radio = Radio()\n', 'steami_radio.set_interval(200)\n',
       'steami_radio.listen()\n', "steami_radio.advertise('STeaMi-A', 12)\n", 'steami_radio.scan(1000)\n',
       "if steami_radio.received('STeaMi-B'):\n", "steami_radio.value('STeaMi-B')", "steami_radio.rssi('STeaMi-B')",
@@ -3114,9 +3151,9 @@ radio.listen(on=True)
 print(radio.devices())
 print(radio.value(name='STeaMi-B'))
 `,
-    expectTypes: ['communication_steami_radio_advertise', 'communication_steami_radio_listen',
-      'communication_steami_radio_devices', 'communication_steami_radio_value'],
-    countTypes: {communication_steami_radio_advertise: 6},
+    expectTypes: ['communication_steami_bleAdvertise', 'communication_steami_bleListen',
+      'communication_steami_bleGetDevices', 'communication_steami_bleGetValue'],
+    countTypes: {communication_steami_bleAdvertise: 6},
     regenMustInclude: ['steami_radio.advertise(value=3)\n', "steami_radio.advertise(value='bonjour')\n",
       "steami_radio.advertise('STeaMi-A')\n", 'steami_radio.advertise()\n',
       "steami_radio.advertise('STeaMi-A', -5, size=1)\n", "steami_radio.advertise('STeaMi-A', 7)\n",
@@ -3136,8 +3173,8 @@ radio.advertise(value=5, name=nom())
 radio.advertise(value=mesure(), name='STeaMi-B')
 radio.advertise(value=mesure(), name=nom())
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
-    countTypes: {communication_steami_radio_advertise: 2},
+    expectTypes: ['communication_steami_bleAdvertise'],
+    countTypes: {communication_steami_bleAdvertise: 2},
     allowGeneric: true,
     regenMustInclude: ['steami_radio.advertise(nom(), 5)\n', "steami_radio.advertise('STeaMi-B', mesure())\n",
       'radio.advertise(value=mesure(), name=nom())'],
@@ -3157,8 +3194,8 @@ print(n)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise', 'communication_steami_radio_listen',
-      'communication_steami_radio_scan'],
+    forbiddenTypes: ['communication_steami_bleAdvertise', 'communication_steami_bleListen',
+      'communication_steami_bleScanFor'],
     regenMustInclude: ["radio.advertise('STeaMi-A', 3, size=taille)", "radio.advertise('STeaMi-A', size=1)",
       'radio.listen(taille == 1)', 'n = radio.scan(500)', 'radio = Radio()'],
   },
@@ -3175,7 +3212,7 @@ if n == 0:
 else:
     print(str(n) + ' ' + str(tampon[0]))
 `,
-    expectTypes: ['sensors_steami_microphoneBuffer', 'sensors_steami_microphoneReadInto'],
+    expectTypes: ['sensors_steami_createSampleBuffer', 'sensors_steami_readSamplesInto'],
     regenMustInclude: ['from array import array\n', "tampon = array('h', bytes(2 * 1600))\n",
       'n = steami_microphone.readinto(tampon)\n'],
   },
@@ -3190,7 +3227,7 @@ print(str(taille))
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_microphoneBuffer'],
+    forbiddenTypes: ['sensors_steami_createSampleBuffer'],
     regenMustInclude: ["array('h', bytes(2 * 4))"],
     regenMustExclude: ['from array import array'],
   },
@@ -3204,8 +3241,8 @@ b = m.frequency(60)
 c = m.frequency(min_db=55)
 print(str(a) + str(b) + str(c))
 `,
-    expectTypes: ['sensors_steami_microphoneFrequency'],
-    countTypes: {sensors_steami_microphoneFrequency: 3},
+    expectTypes: ['sensors_steami_getFrequency'],
+    countTypes: {sensors_steami_getFrequency: 3},
     regenMustInclude: ['a = steami_microphone.frequency()\n', 'b = steami_microphone.frequency(60)\n',
       'c = steami_microphone.frequency(55)\n'],
   },  {
@@ -3351,8 +3388,8 @@ ecran.subtitle(humidite.chip())
 ecran.subtitle(*str(humidite.chip()).split('\\n'))
 ecran.subtitle(str((micro.read())))
 `,
-    expectTypes: ['display_steami_subtitle', 'variables_force_type', 'sensors_steami_microphoneLevel'],
-    countTypes: {display_steami_subtitle: 5, variables_force_type: 3},
+    expectTypes: ['display_steami_showSubtitle', 'variables_force_type', 'sensors_steami_getSoundLevel'],
+    countTypes: {display_steami_showSubtitle: 5, variables_force_type: 3},
     regenMustInclude: ["steami_screen.subtitle(*str(str(steami_microphone.read())).split('\\n'))\n",
       "steami_screen.subtitle(*str(str(round(steami_microphone.read()))).split('\\n'))\n",
       // the block's own str() is not kept twice
@@ -3370,10 +3407,10 @@ s.value(21.5, unit='°C', label='TEMP')
 s.value(3, unit='', label='N', color=BLUE)
 s.value('ON', unit='')
 `,
-    expectTypes: ['display_steami_value'],
-    countTypes: {display_steami_value: 3},
+    expectTypes: ['display_steami_showValue'],
+    countTypes: {display_steami_showValue: 3},
     regenMustInclude: ["steami_screen.value(21.5, unit='°C', label='TEMP')\n",
-      "steami_screen.value(3, unit='', label='N', color=BLUE)\n", "steami_screen.value('ON', unit='')\n"],
+      "steami_screen.value(3, unit='', label='N', color=(85, 85, 255))\n", "steami_screen.value('ON', unit='')\n"],
   },
   {
     // steamicc/interfaces#164: the heading corrected for the tilt of the board.
@@ -3384,7 +3421,7 @@ a = c.heading()
 b = c.heading_tilt_compensated()
 print(str(a) + str(b))
 `,
-    expectTypes: ['sensors_steami_compassHeading', 'sensors_steami_compassHeadingTilt'],
+    expectTypes: ['sensors_steami_getHeading', 'sensors_steami_getHeading'],
     regenMustInclude: ['a = steami_compass.heading()\n', 'b = steami_compass.heading_tilt_compensated()\n'],
   },
   {
@@ -3400,7 +3437,7 @@ t = str(a) + '\\n' + str(b)
 s.subtitle(*str(str(a) + '\\n' + str(b)).split('\\n'))
 print(t)
 `,
-    expectTypes: ['text_join_simple', 'display_steami_subtitle'],
+    expectTypes: ['text_join_simple', 'display_steami_showSubtitle'],
     forbiddenTypes: ['text_newline'],
     regenMustInclude: ["t = str(a) + '\\n' + str(b)\n", "steami_screen.subtitle(*str(str(a) + '\\n' + str(b)).split('\\n'))\n"],
   },
@@ -3414,7 +3451,7 @@ p = Proximity()
 print(p.is_near(threshold_mm=80))
 tone(frequency=440, duration_ms=200)
 `,
-    expectTypes: ['sensors_steami_isNear', 'io_steami_tone'],
+    expectTypes: ['sensors_steami_isNear', 'actuators_steami_tone'],
     regenMustInclude: ['steami_proximity.is_near(80)', 'tone(int(440), int(200))'],
   },
   {
@@ -3429,7 +3466,7 @@ tone(440, duration=200)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_isNear', 'io_steami_tone'],
+    forbiddenTypes: ['sensors_steami_isNear', 'actuators_steami_tone'],
     regenMustInclude: ['is_near(threshold=80)', 'tone(freq=440, duration=200)', 'tone(440, duration=200)'],
   },
   {
@@ -3443,7 +3480,7 @@ s.pixel(s.u(10), s.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))
 s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=s.u(2))
 s.show()
 `,
-    expectTypes: ['display_steami_setOledPixel', 'display_steami_arc', 'display_steami_show'],
+    expectTypes: ['display_steami_setOledPixel', 'display_steami_drawArc', 'display_steami_refreshScreen'],
     regenMustInclude: [
       'steami_screen.pixel(steami_screen.u(10), steami_screen.u(20), ((255, 255, 255) if (1) else (0, 0, 0)))',
       'steami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(30), 0, 180, width=steami_screen.u(2))',
@@ -3462,7 +3499,7 @@ s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=3)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['display_steami_setOledPixel', 'display_steami_arc'],
+    forbiddenTypes: ['display_steami_setOledPixel', 'display_steami_drawArc'],
     regenMustInclude: [
       's.pixel(10, 20)',
       's.arc(64, 64, 30, 0, 180)',
@@ -3482,7 +3519,7 @@ print(d.read())
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise', 'sensors_steami_distance'],
+    forbiddenTypes: ['communication_steami_bleAdvertise', 'sensors_steami_vl53l1x_read'],
     regenMustInclude: [
       'from radiolib import Radio',
       'from mylib import Distance',
@@ -3505,7 +3542,7 @@ r.advertise("HI")
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['class Radio:', 'r = Radio()', 'r.advertise('],
     regenMustExclude: ['from steami import', 'steami_radio'],
   },
@@ -3526,9 +3563,9 @@ def send_local():
 
 r.listen()
 `,
-    expectTypes: ['communication_steami_radio_listen'],
+    expectTypes: ['communication_steami_bleListen'],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['r.advertise(', 'steami_radio.listen()'],
   },
   {
@@ -3543,7 +3580,7 @@ r.advertise("HI")
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['from steami import Radio', 'r = Radio()', 'r = other', 'r.advertise('],
     regenMustExclude: ['steami_radio'],
   },
@@ -3560,7 +3597,7 @@ b.received("X")
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_listen', 'communication_steami_radio_received'],
+    forbiddenTypes: ['communication_steami_bleListen', 'communication_steami_bleIsReceived'],
     regenMustInclude: ['from steami import Radio', 'a = Radio()', 'b = Radio()', 'a.listen()', 'b.received('],
     regenMustExclude: ['steami_radio'],
   },
@@ -3577,7 +3614,7 @@ p2.write(1)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['io_steami_padOutput', 'io_steami_padWrite'],
+    forbiddenTypes: ['io_steami_setPadMode', 'io_steami_writePad'],
     regenMustInclude: ['p1 = Pad(PAD_P24)', 'p2 = Pad(PAD_P24)', 'p1.set_output()', 'p2.write(1)'],
     regenMustExclude: ['steami_pad_p24'],
   },
@@ -3596,9 +3633,9 @@ def f(d):
 
 print(d.cm())
 `,
-    expectTypes: ['sensors_steami_distance'],
+    expectTypes: ['sensors_steami_vl53l1x_read'],
     allowGeneric: true,
-    countTypes: {sensors_steami_distance: 1},
+    countTypes: {sensors_steami_vl53l1x_read: 1},
     regenMustInclude: ['x = d.cm() / 100', 'return d.cm() / 100 + x'],
   },
   {
@@ -3612,7 +3649,7 @@ def f(d):
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_distance'],
+    forbiddenTypes: ['sensors_steami_vl53l1x_read'],
     regenMustInclude: ['x = d.cm() / 100'],
   },
   {
@@ -3624,7 +3661,7 @@ def f(d):
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_distance'],
+    forbiddenTypes: ['sensors_steami_vl53l1x_read'],
     regenMustInclude: ['return d.cm() / 100'],
   },
   {
@@ -3636,7 +3673,7 @@ except ImportError:
 r = Radio()
 r.advertise('A', 200, size=2)
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
+    expectTypes: ['communication_steami_bleAdvertise'],
     allowGeneric: true,
     regenMustInclude: ["steami_radio.advertise('A', 200)"],
     regenMustExclude: ['size=2'],
@@ -3672,7 +3709,7 @@ r.advertise('A', 200, size=2)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['r = Radio()', 'x = Radio()', "r.advertise('A', 200, size=2)"],
     regenMustExclude: ['steami_radio'],
   },
@@ -3689,7 +3726,7 @@ def f():
 r.advertise('A', 200, size=2)
 print(f())
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
+    expectTypes: ['communication_steami_bleAdvertise'],
     allowGeneric: true,
     regenMustInclude: ['r = 3', "steami_radio.advertise('A', 200)"],
   },
@@ -3708,7 +3745,7 @@ r.advertise('B', 200, size=2)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)", "r.advertise('B', 200, size=2)"],
     regenMustExclude: ['steami_radio'],
   },
@@ -3720,9 +3757,9 @@ r = Radio()
 g = lambda r: r.advertise('A', 200, size=2)
 r.advertise('B', 200, size=2)
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
+    expectTypes: ['communication_steami_bleAdvertise'],
     allowGeneric: true,
-    countTypes: {communication_steami_radio_advertise: 1},
+    countTypes: {communication_steami_bleAdvertise: 1},
     regenMustInclude: ["lambda r: r.advertise('A', 200, size=2)", "steami_radio.advertise('B', 200)"],
   },
   {
@@ -3735,7 +3772,7 @@ print(d.cm())
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_distance'],
+    forbiddenTypes: ['sensors_steami_vl53l1x_read'],
     regenMustInclude: ['d = Distance()', '[d.cm() for d in range(3)]'],
     regenMustExclude: ['steami_distance'],
   },
@@ -3753,7 +3790,7 @@ r.advertise('A', 200, size=2)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)"],
     regenMustExclude: ['steami_radio'],
   },
@@ -3809,7 +3846,7 @@ def f():
 
 f()
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
+    expectTypes: ['communication_steami_bleAdvertise'],
     allowGeneric: true,
     regenMustInclude: ["steami_radio.advertise('A', 200)"],
     regenMustExclude: ['size=2'],
@@ -3824,7 +3861,7 @@ del r
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)", 'del r'],
     regenMustExclude: ['steami_radio'],
   },
@@ -3844,9 +3881,9 @@ def f(r):
 f(0)()
 r.advertise('B', 200, size=2)
 `,
-    expectTypes: ['communication_steami_radio_advertise'],
+    expectTypes: ['communication_steami_bleAdvertise'],
     allowGeneric: true,
-    countTypes: {communication_steami_radio_advertise: 1},
+    countTypes: {communication_steami_bleAdvertise: 1},
     regenMustInclude: ["r.advertise('A', 200, size=2)", "steami_radio.advertise('B', 200)"],
   },
   {
@@ -3865,7 +3902,7 @@ print(f(), d.cm())
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_distance'],
+    forbiddenTypes: ['sensors_steami_vl53l1x_read'],
     regenMustInclude: ['d = 3', 'd = Distance()', 'd.cm()'],
     regenMustExclude: ['steami_distance'],
   },
@@ -3884,7 +3921,7 @@ r.advertise('A', 200, size=2)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['communication_steami_radio_advertise'],
+    forbiddenTypes: ['communication_steami_bleAdvertise'],
     regenMustInclude: ['r = Radio()', "r.advertise('A', 200, size=2)"],
     regenMustExclude: ['steami_radio'],
   },
@@ -3896,10 +3933,10 @@ d = Distance()
 print(d.cm() / 100)
 print((d.cm()) / (100))
 `,
-    expectTypes: ['sensors_steami_distance'],
-    countTypes: {sensors_steami_distance: 2, math_arithmetic: 0},
-    fieldsMustInclude: ['sensors_steami_distance.UNIT=Meter'],
-    fieldsMustExclude: ['sensors_steami_distance.UNIT=Centimeter'],
+    expectTypes: ['sensors_steami_vl53l1x_read'],
+    countTypes: {sensors_steami_vl53l1x_read: 2, math_arithmetic: 0},
+    fieldsMustInclude: ['sensors_steami_vl53l1x_read.UNIT=Meter'],
+    fieldsMustExclude: ['sensors_steami_vl53l1x_read.UNIT=Centimeter'],
     regenMustInclude: ['steami_distance.cm() / 100'],
   },
   {
@@ -3910,9 +3947,9 @@ d = Distance()
 print(d.cm() / 100.0)
 `,
     // An arithmetic block, which writes the number back as 100.
-    expectTypes: ['sensors_steami_distance', 'math_arithmetic'],
-    fieldsMustInclude: ['sensors_steami_distance.UNIT=Centimeter'],
-    fieldsMustExclude: ['sensors_steami_distance.UNIT=Meter'],
+    expectTypes: ['sensors_steami_vl53l1x_read', 'math_arithmetic'],
+    fieldsMustInclude: ['sensors_steami_vl53l1x_read.UNIT=Centimeter'],
+    fieldsMustExclude: ['sensors_steami_vl53l1x_read.UNIT=Meter'],
   },
   {
     name: 'scope-188-meters-block-needs-a-steami-distance',
@@ -3921,7 +3958,7 @@ print(foo.cm() / 100)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_distance'],
+    forbiddenTypes: ['sensors_steami_vl53l1x_read'],
     regenMustInclude: ['foo.cm() / 100'],
   },
   {
@@ -3934,7 +3971,7 @@ print(d.cm() / 100)
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['sensors_steami_distance'],
+    forbiddenTypes: ['sensors_steami_vl53l1x_read'],
     regenMustInclude: ['d.cm() / 100'],
     regenMustExclude: ['steami_distance'],
   },
@@ -3948,7 +3985,7 @@ print(d.cm(5) / 100)
 `,
     expectTypes: [],
     allowGeneric: true,
-    fieldsMustExclude: ['sensors_steami_distance.UNIT=Meter'],
+    fieldsMustExclude: ['sensors_steami_vl53l1x_read.UNIT=Meter'],
     regenMustInclude: ['.cm(5) / 100'],
   },
   // steamicc/interfaces#245: a call keeps every argument.
@@ -4000,7 +4037,7 @@ if __name__ == '__main__':
 capteur = Distance()
 d = min(capteur.read(), 2000)
 `,
-    expectTypes: ['sensors_steami_distance'],
+    expectTypes: ['sensors_steami_vl53l1x_read'],
     allowGeneric: true,
     regenMustInclude: ['d = min(steami_distance.read(), 2000)\n'],
     regenMustExclude: ['capteur'],
@@ -4122,10 +4159,10 @@ ecran.clear()
 ecran.face('happy', color=GREEN)
 ecran.show()
 `,
-    expectTypes: [],
-    allowGeneric: true,
-    regenMustInclude: ["face('happy', color=GREEN)", 'GREEN'],
-    regenMustMatch: ['import [^\\n]*GREEN'],
+    // the face of the beta has a colour input: the colour is kept, as the RGB tuple of the constant
+    expectTypes: ['display_steami_showFace', 'colour_picker'],
+    regenMustInclude: ["face('happy', compact=False, color=(119, 255, 119))"],
+    regenMustExclude: ['import GREEN'],
   },
 ];
 
@@ -4229,7 +4266,8 @@ try {
   console.log(`${stableLoad ? 'PASS' : 'FAIL'} XML reload keeps saved top block order`);
   if (!stableLoad) failed += 1;
 
-  // Legacy log blocks left the toolbox: saved projects still load and write through steami.UsbFile.
+  // The log blocks of the beta (communication_log_*) write through steami.UsbFile; the toolbox of the beta lists them
+  // next to the USB blocks, saved projects load them too.
   const legacyLog = await tab.evaluate(`(() => {
     const ws = Blockly.getMainWorkspace();
     ws.clear();
@@ -4250,7 +4288,7 @@ try {
       return {error: e.message};
     }
   })()`);
-  const legacyOk = !legacyLog.error && !legacyLog.inToolbox && legacyLog.types.includes('communication_log_deleteLogs') &&
+  const legacyOk = !legacyLog.error && legacyLog.inToolbox && legacyLog.types.includes('communication_log_deleteLogs') &&
     [
       'from steami import UsbFile',
       "steami_usbfile.set_name('DATA', 'CSV')",
@@ -4273,8 +4311,8 @@ try {
   const textXml = s => `<block type="text"><field name="TEXT">${s}</field></block>`;
   const cond = name => `<block type="variables_get"><field name="VAR">${name}</field></block>`;
   const clear = stmt('display_steami_clearOledScreen');
-  const show = stmt('display_steami_show');
-  const title = (s, value = textXml(s)) => stmt('display_steami_title', `<value name="TEXT">${value}</value>`);
+  const show = stmt('display_steami_refreshScreen');
+  const title = (s, value = textXml(s)) => stmt('display_steami_showTitle', `<value name="TEXT">${value}</value>`);
   const setVar = (name, value) => stmt('variables_set', `<field name="VAR">${name}</field>` +
     `<value name="VALUE"><block type="math_number"><field name="NUM">${value}</field></block></value>`);
   const pause = (attrs = '') => stmt('io_pause', '<field name="UNIT">MILLI</field>' +
@@ -4297,7 +4335,8 @@ try {
       ? '<field name="VAR_NAME">name</field><field name="VAR_VALUE">value</field>'
       : `<field name="VAR">${variable}</field>`;
     const chain = typeof body === 'function' ? body(null) : body;
-    return stmt(`communication_steami_radio_${kind}Received`, `${fields}<statement name="DO">${chain}</statement>`, attrs);
+    const type = { onString: 'onRadioDataReceived', onNumber: 'onRadioNumberReceived', onValue: 'onRadioValueReceived' }[kind];
+    return stmt(`communication_steami_${type}`, `${fields}<statement name="DO">${chain}</statement>`, attrs);
   };
   // The clear() of the blocks followed by a show(), at any indentation.
   const CLEAR_THEN_SHOW = /steami_screen\.clear\([^)]*\)\n\s*steami_screen\.show\(\)/;
@@ -4306,27 +4345,27 @@ try {
   const GENERATED = [
     {
       name: 'claim without chip imports Chip',
-      xml: '<block type="io_steami_boardClaim"></block>',
+      xml: '<block type="io_steami_claimChip"></block>',
       include: ['from steami import Chip', 'Steami.claim(Chip.BME280)'],
     },
     {
       name: 'claim status without chip imports Chip',
       xml: '<block type="variables_set"><field name="VAR">ok</field>' +
-        '<value name="VALUE"><block type="io_steami_boardClaimStatus"></block></value></block>',
+        '<value name="VALUE"><block type="io_steami_getClaimStatus"></block></value></block>',
       include: ['from steami import Chip', 'ok = Steami.claim(Chip.BME280)'],
     },
     {
       name: 'clear shows when the only show is in a branch',
       xml: '<block type="display_steami_clearOledScreen"><next><block type="controls_if">' +
         '<value name="IF0"><block type="logic_boolean"><field name="BOOL">FALSE</field></block></value>' +
-        '<statement name="DO0"><block type="display_steami_show"></block></statement></block></next></block>',
+        '<statement name="DO0"><block type="display_steami_refreshScreen"></block></statement></block></next></block>',
       include: ['steami_screen.clear()\nsteami_screen.show()\nif False:'],
     },
     {
       name: 'clear leaves the show to the drawing that follows',
-      xml: '<block type="display_steami_clearOledScreen"><next><block type="display_steami_title">' +
+      xml: '<block type="display_steami_clearOledScreen"><next><block type="display_steami_showTitle">' +
         '<value name="TEXT"><block type="text"><field name="TEXT">T</field></block></value>' +
-        '<next><block type="display_steami_show"></block></next></block></next></block>',
+        '<next><block type="display_steami_refreshScreen"></block></next></block></next></block>',
       include: ["steami_screen.clear()\nsteami_screen.title('T')\nsteami_screen.show()"],
     },
     // clear() needs no show() of its own: every path shows the screen next.
@@ -4340,7 +4379,7 @@ try {
       // openInterface/steami/examples/07-temperature-barre-ecran.py
       name: 'clear leaves the show to a show after an if/else that computes and draws',
       xml: seq(clear, title('T'), ifBlock([title('A')(null)], seq(setVar('temp', 21), title('B'),
-        stmt('display_steami_bar', `<value name="VALUE">${cond('temp')}</value>`))), show),
+        stmt('display_steami_showBar', `<value name="VALUE">${cond('temp')}</value>`))), show),
       include: ["steami_screen.clear()\nsteami_screen.title('T')\nif c0:", 'temp = 21', '\nsteami_screen.show()'],
       exclude: [CLEAR_THEN_SHOW],
     },
@@ -4354,9 +4393,9 @@ try {
       // Without a colour and with the box unticked, the code of the drawings is
       // the one written before the colours (steamicc/interfaces#151).
       name: 'drawings without colour write no color= nor fill=',
-      xml: '<block type="display_steami_rectangle"><field name="FILL">FALSE</field><next>' +
-        '<block type="display_steami_circle"><next><block type="display_steami_value"><next>' +
-        '<block type="display_steami_gauge"><next><block type="display_steami_drawOledLine"><next>' +
+      xml: '<block type="display_steami_drawRectangle"><field name="FILL">FALSE</field><next>' +
+        '<block type="display_steami_drawCircle"><next><block type="display_steami_showValue"><next>' +
+        '<block type="display_steami_showGauge"><next><block type="display_steami_drawOledLine"><next>' +
         '<block type="display_steami_addOledText"></block></next></block></next></block></next></block></next>' +
         '</block></next></block>',
       include: ['steami_screen.rect(steami_screen.u(0), steami_screen.u(0), steami_screen.u(0), steami_screen.u(0))\n',
@@ -4367,18 +4406,19 @@ try {
       exclude: ['color=', 'fill=', 'steami_screen import'],
     },
     {
-      name: 'colour blocks import their constant and write an RGB tuple',
-      xml: '<block type="display_steami_rectangle"><field name="FILL">TRUE</field>' +
-        '<value name="COLOR"><block type="display_steami_screenColorRgb">' +
+      name: 'colour blocks write an RGB tuple, the colour block of the beta too',
+      xml: '<block type="display_steami_drawRectangle"><field name="FILL">FILLED</field>' +
+        '<value name="COLOR"><block type="display_steami_getColorRGB">' +
         '<value name="R"><block type="math_number"><field name="NUM">255</field></block></value>' +
         '<value name="G"><block type="math_number"><field name="NUM">165</field></block></value>' +
         '<value name="B"><block type="math_number"><field name="NUM">0</field></block></value></block></value><next>' +
-        '<block type="display_steami_textAt"><field name="AT">S</field>' +
+        '<block type="display_steami_addTextAt"><field name="AT">S</field>' +
         '<value name="TEXT"><block type="text"><field name="TEXT">a</field></block></value>' +
-        '<value name="COLOR"><block type="display_steami_screenColor"><field name="COLOR">YELLOW</field></block>' +
+        '<value name="COLOR"><block type="colour_picker"><field name="COLOUR">#ffff55</field></block>' +
         '</value></block></next></block>',
-      include: ['from steami_screen import YELLOW', 'steami_screen.u(0), color=(255, 165, 0), fill=True)\n',
-        "steami_screen.text('a', at='S', color=YELLOW)\n"],
+      include: ['steami_screen.u(0), color=(255, 165, 0), fill=True)\n',
+        "steami_screen.text('a', at='S', color=(255, 255, 85))\n"],
+      exclude: ['from steami_screen import'],
       exclude: [/text\('a'[^\n]*\n\s*steami_screen\.show\(\)/],
     },
     {
@@ -4475,7 +4515,7 @@ try {
     },
     {
       name: 'clear shows when a drawing waits for a button',
-      xml: seq(clear, title('', '<block type="io_steami_waitForButton"></block>'), show),
+      xml: seq(clear, title('', '<block type="io_steami_getPressedButton"></block>'), show),
       include: ['steami_screen.clear()\nsteami_screen.show()\nsteami_screen.title(steami_buttons.wait_for_press())'],
     },
     {
@@ -4496,7 +4536,7 @@ try {
     {
       name: 'clear shows when a condition clears the USB file',
       xml: seq(clear, stmt('controls_if', '<mutation else="1"></mutation>' +
-        '<value name="IF0"><block type="communication_steami_usb_clearOk"></block></value>' +
+        '<value name="IF0"><block type="communication_steami_usbGetClearResult"></block></value>' +
         `<statement name="DO0">${seq(title('OK'), show)}</statement><statement name="ELSE">${seq(title('KO'), show)}</statement>`)),
       include: ['steami_screen.clear()\nsteami_screen.show()\nif steami_usbfile.clear():'],
     },
@@ -4571,7 +4611,7 @@ try {
     },
     {
       name: 'value converts a non-text unit',
-      xml: '<block type="display_steami_value"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
+      xml: '<block type="display_steami_showValue"><value name="VALUE"><block type="math_number"><field name="NUM">3</field></block></value>' +
         '<value name="UNIT"><block type="variables_get"><field name="VAR">u</field></block></value></block>',
       include: ['steami_screen.value(3, unit=str(u))'],
     },
@@ -4607,44 +4647,44 @@ try {
     },
     {
       name: 'i2c scan of the external bus declares the bus of the Grove blocks',
-      xml: stmt('variables_set', '<field name="VAR">a</field><value name="VALUE"><block type="io_steami_i2cScan">' +
-        '<field name="BUS">EXT</field></block></value>')(null),
-      include: ['import machine', 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)',
-        'a = steami_external_i2c.scan()'],
+      xml: stmt('variables_set', '<field name="VAR">a</field><value name="VALUE"><block type="io_steami_scanI2C">' +
+        '<field name="BUS">external</field></block></value>')(null),
+      include: ['import machine', 'steami_i2c_ext = machine.I2C("I2CEXT", freq=100000)',
+        'a = steami_i2c_ext.scan()'],
       exclude: ['Steami'],
     },
     {
       name: 'frequency without a threshold writes frequency()',
       xml: stmt('variables_set', '<field name="VAR">f</field><value name="VALUE">' +
-        '<block type="sensors_steami_microphoneFrequency"></block></value>')(null),
+        '<block type="sensors_steami_getFrequency"></block></value>')(null),
       include: ['f = steami_microphone.frequency()\n'],
     },
     // Radio messages (steami.Radio), shaped like the micro:bit radio blocks.
     {
       name: 'radio config sets the group',
-      xml: stmt('communication_steami_radio_config', '<value name="GROUP">' + numXml(7) + '</value>')(null),
+      xml: stmt('communication_steami_radioConfig', '<value name="GROUP">' + numXml(7) + '</value>')(null),
       include: ['from steami import Radio', 'steami_radio = Radio()', 'steami_radio.set_group(7)\n'],
     },
     {
       name: 'radio send string writes a text as it is and wraps anything else in str()',
-      xml: seq(stmt('communication_steami_radio_sendString', `<value name="STR">${textXml('salut')}</value>`),
-        stmt('communication_steami_radio_sendString', `<value name="STR">${cond('x')}</value>`)),
+      xml: seq(stmt('communication_steami_radioSendString', `<value name="TEXT">${textXml('salut')}</value>`),
+        stmt('communication_steami_radioSendString', `<value name="TEXT">${cond('x')}</value>`)),
       include: ["steami_radio.send('salut')\n", 'steami_radio.send(str(x))\n'],
     },
     {
       name: 'radio send number sends a value without a name',
-      xml: stmt('communication_steami_radio_sendNumber', '<value name="N">' + numXml(1025) + '</value>')(null),
+      xml: stmt('communication_steami_radioSendNumber', '<value name="NUMBER">' + numXml(1025) + '</value>')(null),
       include: ["steami_radio.send_value('', 1025)\n"],
     },
     {
       name: 'radio send value sends a name and its value',
-      xml: stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('demande_solde')}</value>` +
+      xml: stmt('communication_steami_radioSendValue', `<value name="NAME">${textXml('demande_solde')}</value>` +
         '<value name="VALUE">' + numXml(1025) + '</value>')(null),
       include: ["steami_radio.send_value('demande_solde', 1025)\n"],
     },
     {
       name: 'radio show activity gives the screen of the blocks to the radio',
-      xml: stmt('communication_steami_radio_showActivity')(null),
+      xml: stmt('communication_steami_radioShowActivity')(null),
       include: ['from steami import Screen', 'steami_screen.begin()', 'steami_radio.show_activity(steami_screen)\n'],
     },
     {
@@ -4703,31 +4743,31 @@ try {
     },
     {
       name: 'clear shows before a radio send, which waits for the air to be quiet',
-      xml: seq(clear, stmt('communication_steami_radio_sendString', `<value name="STR">${textXml('a')}</value>`), show),
+      xml: seq(clear, stmt('communication_steami_radioSendString', `<value name="TEXT">${textXml('a')}</value>`), show),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_radio.send('a')"],
     },
-    // « faire défiler le texte » (display_steami_scroll): scroll() flushes its own band and waits for the text to pass.
+    // « faire défiler le texte » (display_steami_scrollText): scroll() flushes its own band and waits for the text to pass.
     {
       name: 'scroll writes a text as it is and wraps anything else in str()',
-      xml: seq(stmt('display_steami_scroll', `<value name="TEXT">${textXml('Bonjour !')}</value>`),
-        stmt('display_steami_scroll', `<value name="TEXT">${cond('x')}</value>`)),
+      xml: seq(stmt('display_steami_scrollText', `<value name="TEXT">${textXml('Bonjour !')}</value>`),
+        stmt('display_steami_scrollText', `<value name="TEXT">${cond('x')}</value>`)),
       include: ['from steami import Screen', "steami_screen.scroll('Bonjour !')\n", 'steami_screen.scroll(str(x))\n'],
       exclude: ['.show()'],
     },
     {
       name: 'clear shows before a scroll, which only flushes the middle band and takes time',
-      xml: seq(clear, stmt('display_steami_scroll', `<value name="TEXT">${textXml('a')}</value>`), show),
+      xml: seq(clear, stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`), show),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\nsteami_screen.show()"],
     },
     {
       name: 'a title before a scroll gets no show of its own and the scroll adds none',
-      xml: seq(title('A'), stmt('display_steami_scroll', `<value name="TEXT">${textXml('a')}</value>`)),
+      xml: seq(title('A'), stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`)),
       include: ["steami_screen.title('A')\nsteami_screen.scroll('a')\n"],
       exclude: ['.show()'],
     },
     {
       name: 'a scroll after a clear and a show does not change the show of the clear',
-      xml: seq(clear, show, stmt('display_steami_scroll', `<value name="TEXT">${textXml('a')}</value>`)),
+      xml: seq(clear, show, stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`)),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\n"],
     },
     // « exécuter le code python » (io_steami_exec): the text is written as a Python text, whatever it holds.
@@ -4765,7 +4805,7 @@ try {
     // send_value: a value that is neither a number, a text nor a boolean (a list, a certificate) goes as text.
     {
       name: 'send_value of a list goes as text',
-      xml: stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('cle')}</value><value name="VALUE">` +
+      xml: stmt('communication_steami_radioSendValue', `<value name="NAME">${textXml('cle')}</value><value name="VALUE">` +
         `<block type="lists_create_with"><mutation items="2"></mutation><value name="ADD0">${numXml(3233)}</value>` +
         `<value name="ADD1">${numXml(17)}</value></block></value>`)(null),
       include: ["steami_radio.send_value('cle', str([3233, 17]))\n"],
@@ -4773,11 +4813,11 @@ try {
     {
       name: 'send_value of a number, a text, a boolean and a variable stays as it is',
       xml: seq(
-        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('a')}</value><value name="VALUE">${numXml(5)}</value>`),
-        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('b')}</value><value name="VALUE">${textXml('x')}</value>`),
-        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('c')}</value><value name="VALUE">` +
+        stmt('communication_steami_radioSendValue', `<value name="NAME">${textXml('a')}</value><value name="VALUE">${numXml(5)}</value>`),
+        stmt('communication_steami_radioSendValue', `<value name="NAME">${textXml('b')}</value><value name="VALUE">${textXml('x')}</value>`),
+        stmt('communication_steami_radioSendValue', `<value name="NAME">${textXml('c')}</value><value name="VALUE">` +
           '<block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>'),
-        stmt('communication_steami_radio_sendValue', `<value name="NAME">${textXml('d')}</value><value name="VALUE">${cond('v')}</value>`)),
+        stmt('communication_steami_radioSendValue', `<value name="NAME">${textXml('d')}</value><value name="VALUE">${cond('v')}</value>`)),
       include: ["steami_radio.send_value('a', 5)\n", "steami_radio.send_value('b', 'x')\n",
         "steami_radio.send_value('c', True)\n", "steami_radio.send_value('d', v)\n"],
       exclude: ['str('],
@@ -4793,13 +4833,13 @@ try {
     {
       name: 'convert text to key calls key_from_text of the library',
       xml: stmt('variables_set', '<field name="VAR">cle</field><value name="VALUE">' +
-        `<block type="communication_steami_keyFromText"><value name="TEXT">${textXml('(3233, 17)')}</value></block></value>`)(null),
+        `<block type="text_steami_getKeyFromText"><value name="TEXT">${textXml('(3233, 17)')}</value></block></value>`)(null),
       include: ['from steami import key_from_text\n', "cle = key_from_text('(3233, 17)')\n"],
     },
     {
       name: 'convert text to key with an empty input gives the example key, which the library accepts',
       xml: stmt('variables_set', '<field name="VAR">cle</field><value name="VALUE">' +
-        '<block type="communication_steami_keyFromText"></block></value>')(null),
+        '<block type="text_steami_getKeyFromText"></block></value>')(null),
       include: ["cle = key_from_text('(3233, 17)')\n"],
     },
     {
@@ -4810,12 +4850,12 @@ try {
     {
       name: 'convert text to key of a variable',
       xml: stmt('variables_set', '<field name="VAR">cle</field><value name="VALUE">' +
-        `<block type="communication_steami_keyFromText"><value name="TEXT">${cond('recu')}</value></block></value>`)(null),
+        `<block type="text_steami_getKeyFromText"><value name="TEXT">${cond('recu')}</value></block></value>`)(null),
       include: ['cle = key_from_text(recu)\n'],
     },
     {
       name: 'the skull face',
-      xml: stmt('display_steami_face', '<field name="EXPRESSION">skull</field><field name="SIZE">False</field>')(null),
+      xml: stmt('display_steami_showFace', '<field name="FACE">skull</field><field name="COMPACT">False</field>')(null),
       include: ["steami_screen.face('skull', compact=False)\n"],
     },
     {
@@ -4827,7 +4867,7 @@ try {
     {
       name: 'samples read into an empty input use a buffer of 1600 samples',
       xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
-        '<block type="sensors_steami_microphoneReadInto"></block></value>')(null),
+        '<block type="sensors_steami_readSamplesInto"></block></value>')(null),
       include: ['from array import array', "n = steami_microphone.readinto(array('h', bytes(2 * 1600)))"],
     },
   ];
@@ -5095,7 +5135,7 @@ try {
   // The block « code of the character » (steamicc/interfaces#231): the program runs and gives the code of the character,
   // a lone block with nothing in its input gives the code of 'a', and every toolbox and message holds the block.
   {
-    const ord = text => `<block type="text_steami_ord"><value name="CHAR">${text}</value></block>`;
+    const ord = text => `<block type="text_steami_getCharacterCode"><value name="TEXT">${text}</value></block>`;
     const write = value => stmt('communication_serialWrite', `<value name="TEXT">${value}</value>`);
     const ORD_PROGRAMS = [
       {name: 'the code of A is 65', xml: write(ord(textXml('A')))(null), printed: '65\n'},
@@ -5127,7 +5167,7 @@ try {
     const okMessages = messages.every(Boolean);
     console.log(`${okMessages ? 'PASS' : 'FAIL'} Ord block: its messages are defined`);
     if (!okMessages) failed += 1;
-    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_ord'))`);
+    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_getCharacterCode'))`);
     const okToolboxes = inToolboxes.every(Boolean);
     console.log(`${okToolboxes ? 'PASS' : 'FAIL'} Ord block: it is in the Vittascience and Scratch toolboxes`);
     if (!okToolboxes) failed += 1;
@@ -5231,41 +5271,41 @@ try {
 
   // Toolboxes: the RSA blocks, « exécuter le code python » and « convertir le texte en clé » are in both, with the same
   // STeaMi blocks in each (the library extractor refuses toolboxes that differ), and the toolbox default for the length
-  // of the primes is 8 bits.
+  // of the primes is 16 bits, the default of the beta.
   const toolboxes = await tab.evaluate(`(() => {
     const types = (toolbox) => [...new Set(JSON.stringify(toolbox).match(/(?<=["'])[a-z0-9_]+(?=["'])/gi))];
-    const steami = (toolbox) => types(toolbox).filter(t => /^(display|io|sensors|communication)_steami_/.test(t)).sort();
+    const steami = (toolbox) => types(toolbox).filter(t => /^(display|io|sensors|communication)_steami_/.test(t) && Blockly.Blocks[t]).sort();
     const rsa = ['math_RSA_generate_keys', 'math_RSA_cipher_message', 'math_RSA_decipher_message'];
-    const mine = ['io_steami_exec', 'communication_steami_keyFromText', ...rsa];
+    const mine = ['io_steami_exec', 'text_steami_getKeyFromText', ...rsa];
     return {
       missing: [TOOLBOX_VITTASCIENCE_CONTENT, TOOLBOX_SCRATCH_CONTENT].map(t => mine.filter(b => !types(t).includes(b))),
       differ: JSON.stringify(steami(TOOLBOX_VITTASCIENCE_CONTENT)) !== JSON.stringify(steami(TOOLBOX_SCRATCH_CONTENT)),
       noBlock: mine.filter(b => !Blockly.Blocks[b]),
-      rsaCategory: JSON.stringify(TOOLBOX_VITTASCIENCE_SUBCATEGORIES).includes('"toolboxitemid":"math_encryption"'),
-      rsaContents: JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.math).includes('"subCategoryId":"math_encryption"'),
+      rsaCategory: JSON.stringify(TOOLBOX_VITTASCIENCE_SUBCATEGORIES).includes('"toolboxitemid":"text_encryption"'),
+      rsaContents: JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.text).includes('"subCategoryId":"text_encryption"'),
       radio: (() => {
-        const eight = ['config', 'sendString', 'sendNumber', 'sendValue', 'onStringReceived', 'onNumberReceived',
-          'onValueReceived', 'showActivity'].map(b => 'communication_steami_radio_' + b);
+        const eight = ['radioConfig', 'radioSendString', 'radioSendNumber', 'radioSendValue', 'onRadioDataReceived',
+          'onRadioNumberReceived', 'onRadioValueReceived', 'radioShowActivity'].map(b => 'communication_steami_' + b);
         const blocksOf = (list) => (list || []).flatMap(g => g.contents ? g.contents.flatMap(c => c.blocks || []) : (g.blocks || []));
-        const vitta = TOOLBOX_VITTASCIENCE_CONTENT.communication.find(g => g.subCategoryId === 'communication_radio');
-        const scratch = TOOLBOX_SCRATCH_CONTENT.communication.find(g => g.label === '%{BKY_SUBCATEGORY_INTEGRATED_RADIO}');
-        const category = TOOLBOX_VITTASCIENCE_SUBCATEGORIES.communication.find(c => c.toolboxitemid === 'communication_radio');
+        const vitta = TOOLBOX_VITTASCIENCE_CONTENT.communication.find(g => g.subCategoryId === 'communication_steami_radio');
+        const scratch = TOOLBOX_SCRATCH_CONTENT.communication.find(g => g.label === '%{BKY_STEAMI_LABEL_RADIO}');
+        const category = TOOLBOX_VITTASCIENCE_SUBCATEGORIES.communication.find(c => c.toolboxitemid === 'communication_steami_radio');
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const inBlueTooth = [TOOLBOX_VITTASCIENCE_CONTENT, TOOLBOX_SCRATCH_CONTENT].map(t => t.communication
-          .filter(g => g.subCategoryId !== 'communication_radio' && g.label !== '%{BKY_SUBCATEGORY_INTEGRATED_RADIO}')
+          .filter(g => g.subCategoryId !== 'communication_steami_radio' && g.label !== '%{BKY_STEAMI_LABEL_RADIO}')
           .flatMap(g => g.contents ? g.contents.flatMap(c => c.blocks || []) : g.blocks).filter(b => eight.includes(b)));
-        const key = 'communication_steami_keyFromText';
-        const rsaGroupScratch = TOOLBOX_SCRATCH_CONTENT.math.find(g => g.label === '%{BKY_SUBCATEGORY_ENCRYPTION}');
-        const rsaGroupVitta = TOOLBOX_VITTASCIENCE_CONTENT.math.find(g => g.subCategoryId === 'math_encryption');
+        const key = 'text_steami_getKeyFromText';
+        const rsaGroupScratch = TOOLBOX_SCRATCH_CONTENT.text.find(g => g.label === '%{BKY_SUBCATEGORY_ENCRYPTION}');
+        const rsaGroupVitta = TOOLBOX_VITTASCIENCE_CONTENT.text.find(g => g.subCategoryId === 'text_encryption');
         return {
           vitta: vitta && same(blocksOf([vitta]), eight), scratch: scratch && same(scratch.blocks, eight),
-          name: category?.name === '%{BKY_SUBCATEGORY_INTEGRATED_RADIO}', duplicated: inBlueTooth.map(l => l.length),
+          name: category?.name === '%{BKY_STEAMI_LABEL_RADIO}', duplicated: inBlueTooth.map(l => l.length),
           keyInRsa: [blocksOf([rsaGroupVitta]).includes(key), (rsaGroupScratch?.blocks || []).includes(key)],
           keyInRadio: JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.communication).includes(key)
             || JSON.stringify(TOOLBOX_SCRATCH_CONTENT.communication).includes(key),
           rsaLabelScratch: Boolean(rsaGroupScratch) && ['math_RSA_generate_keys', 'math_RSA_cipher_message',
             'math_RSA_decipher_message'].every(b => rsaGroupScratch.blocks.includes(b)),
-          group: ToolboxManager.DB_.get()['communication_steami_radio_config'] || '',
+          group: ToolboxManager.DB_.get()['communication_steami_radioConfig'] || '',
         };
       })(),
       primes: ToolboxManager.DB_.get()['math_RSA_generate_keys'] || '',
@@ -5276,27 +5316,28 @@ try {
     && toolboxes.rsaCategory && toolboxes.rsaContents
     && toolboxes.radio.vitta && toolboxes.radio.scratch && toolboxes.radio.name
     && toolboxes.radio.duplicated.every(n => n === 0) && toolboxes.radio.keyInRsa.every(Boolean) && !toolboxes.radio.keyInRadio
-    && toolboxes.radio.rsaLabelScratch && /name=.GROUP.[\s\S]*<field name=.NUM.>0</.test(toolboxes.radio.group)
-    && /name=.PRIME_LENGTH.[\s\S]*<field name=.NUM.>8</.test(toolboxes.primes) && /CODE/.test(toolboxes.exec);
-  console.log(`${toolboxesOk ? 'PASS' : 'FAIL'} toolbox: RSA, exec and key from text in both toolboxes, primes of 8 bits by default`);
+    && toolboxes.radio.rsaLabelScratch && /name=.GROUP.[\s\S]*<field name=.NUM.>1</.test(toolboxes.radio.group)
+    && /name=.PRIME_LENGTH.[\s\S]*<field name=.NUM.>16</.test(toolboxes.primes) && /CODE/.test(toolboxes.exec);
+  console.log(`${toolboxesOk ? 'PASS' : 'FAIL'} toolbox: RSA, exec and key from text in both toolboxes, primes of 16 bits by default`);
   if (!toolboxesOk) {
     failed += 1;
     console.log(JSON.stringify(toolboxes, null, 1));
   }
 
-  // Messages: each new block has its title and tooltip in English and in French, and the French has no long dash.
+  // Messages: each block of ours that the beta does not have (and the beta blocks we use for them) has its title and
+  // tooltip in English and in French, and the French has no long dash.
   {
-    const keys = ['IO_STEAMI_EXEC', 'COMMUNICATION_STEAMI_KEYFROMTEXT'].flatMap(k => [k + '_TITLE', k + '_TOOLTIP'])
+    const keys = ['IO_STEAMI_EXEC', 'TEXT_STEAMI_GETKEYFROMTEXT'].flatMap(k => [k + '_TITLE', k + '_TOOLTIP'])
       .concat(['DISPLAY_STEAMI_FACE_SKULL']);
     const expected = {
-      en: {IO_STEAMI_EXEC_TITLE: 'execute python code %1', COMMUNICATION_STEAMI_KEYFROMTEXT_TITLE: 'convert text %1 to key',
+      en: {IO_STEAMI_EXEC_TITLE: '[STeaMi] run the Python code %1', TEXT_STEAMI_GETKEYFROMTEXT_TITLE: 'convert the text %1 to a key (n, e)',
         DISPLAY_STEAMI_FACE_SKULL: 'skull'},
-      fr: {IO_STEAMI_EXEC_TITLE: 'exécuter le code python %1', COMMUNICATION_STEAMI_KEYFROMTEXT_TITLE: 'convertir le texte %1 en clé',
+      fr: {IO_STEAMI_EXEC_TITLE: '[STeaMi] exécuter le code Python %1', TEXT_STEAMI_GETKEYFROMTEXT_TITLE: 'convertir le texte %1 en clé (n, e)',
         DISPLAY_STEAMI_FACE_SKULL: 'tête de mort'},
     };
     for (const lang of ['en', 'fr']) {
       const messages = await readFile(new URL(`../../openInterface/steami/assets/js/blocks/msg/blocks/js/${lang}.js`, import.meta.url), 'utf8');
-      const value = key => messages.match(new RegExp(`Blockly\\.Msg\\["${key}"\\] = "(.*)";`))?.[1];
+      const value = key => messages.match(new RegExp(`Blockly\\.Msg\\[["']${key}["']\\] = (["'])(.*)\\1;`))?.[2];
       const missing = keys.filter(k => !value(k));
       const wrong = Object.entries(expected[lang]).filter(([k, v]) => value(k) !== v);
       const longDash = lang === 'fr' && keys.some(k => value(k)?.includes('—'));
@@ -5309,18 +5350,16 @@ try {
     }
   }
 
-  // Tooltips of the receive blocks (one message goes to one block of its kind, a message nobody takes in a turn is
-  // dropped) and of the key block (an empty socket gives the example key), in English and in French, without a long dash.
+  // Tooltips of the receive blocks and of the key block, in English and in French, without a long dash. The beta
+  // tooltips only say what the block does and that the receive blocks go in the loop.
   for (const lang of ['en', 'fr']) {
     const messages = await readFile(new URL(`../../openInterface/steami/assets/js/blocks/msg/blocks/js/${lang}.js`, import.meta.url), 'utf8');
-    const tooltip = key => messages.match(new RegExp(`Blockly\\.Msg\\["${key}"\\] = "(.*)";`))?.[1] || '';
-    const receive = lang === 'en' ? /one block of its kind[\s\S]*nobody takes during a loop turn is dropped/
-      : /un seul bloc de son type[\s\S]*personne ne prend pendant un tour de boucle est jeté/;
-    const empty = lang === 'en' ? /empty text gives the example key \(3233, 17\)/ : /texte vide donne la clé d’exemple \(3233, 17\)/;
-    const received = ['ONSTRINGRECEIVED', 'ONNUMBERRECEIVED', 'ONVALUERECEIVED'].map(k => tooltip(`COMMUNICATION_STEAMI_RADIO_${k}_TOOLTIP`));
-    const key = tooltip('COMMUNICATION_STEAMI_KEYFROMTEXT_TOOLTIP');
-    const ok = received.every(t => receive.test(t) && !t.includes('—')) && empty.test(key) && !key.includes('—');
-    console.log(`${ok ? 'PASS' : 'FAIL'} tooltips (${lang}): receive blocks and key from text explain the rules of the radio`);
+    const tooltip = key => messages.match(new RegExp(`Blockly\\.Msg\\[["']${key}["']\\] = (["'])(.*)\\1;`))?.[2] || '';
+    const receive = lang === 'en' ? /Place it in the loop/ : /À placer dans la boucle/;
+    const received = ['ONRADIODATARECEIVED', 'ONRADIONUMBERRECEIVED', 'ONRADIOVALUERECEIVED'].map(k => tooltip(`COMMUNICATION_STEAMI_${k}_TOOLTIP`));
+    const key = tooltip('TEXT_STEAMI_GETKEYFROMTEXT_TOOLTIP');
+    const ok = received.every(t => receive.test(t) && !t.includes('—')) && key.length > 0 && !key.includes('—');
+    console.log(`${ok ? 'PASS' : 'FAIL'} tooltips (${lang}): receive blocks and key from text are explained`);
     if (!ok) {
       failed += 1;
       console.log({received, key});
@@ -5352,14 +5391,21 @@ try {
 
   // The heading corrected for the tilt is in both toolboxes (steamicc/interfaces#164).
   const tiltInToolboxes = await tab.evaluate(`(() => [TOOLBOX_VITTASCIENCE_CONTENT, TOOLBOX_SCRATCH_CONTENT]
-    .every((toolbox) => JSON.stringify(toolbox).includes('"sensors_steami_compassHeadingTilt"')))()`);
+    .every((toolbox) => JSON.stringify(toolbox).includes('"sensors_steami_getHeading"')))()`);
   console.log(`${tiltInToolboxes ? 'PASS' : 'FAIL'} toolbox: the tilt-compensated heading is in both toolboxes`);
   if (!tiltInToolboxes) failed += 1;
 
+  // The conversion writes the names of the beta through the table of the project migration: it must be loaded in the page
+  // (the converter throws when it is not, it never falls back to the old names).
+  const tableLoaded = await tab.evaluate(`typeof STEAMI_PROJECT_BLOCKS === 'object' && Object.keys(STEAMI_PROJECT_BLOCKS).length > 100
+    && typeof STEAMI_PROJECT_BLOCKS.display_steami_title === 'function'`);
+  console.log(`${tableLoaded ? 'PASS' : 'FAIL'} the table of the project migration is loaded for the conversion`);
+  if (!tableLoaded) failed += 1;
+
   // The toolbox gives « remplir … » a buffer of 1600 samples (steamicc/interfaces#157).
   const readIntoDefault = await tab.evaluate(`(() => {
-    const xml = ToolboxManager.DB_.get()['sensors_steami_microphoneReadInto'] || '';
-    return /name=.BUFFER.[\\s\\S]*sensors_steami_microphoneBuffer[\\s\\S]*name=.SIZE.[\\s\\S]*1600/.test(xml);
+    const xml = ToolboxManager.DB_.get()['sensors_steami_readSamplesInto'] || '';
+    return /name=.BUFFER.[\\s\\S]*sensors_steami_createSampleBuffer[\\s\\S]*name=.SIZE.[\\s\\S]*1600/.test(xml);
   })()`);
   console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
   if (!readIntoDefault) failed += 1;

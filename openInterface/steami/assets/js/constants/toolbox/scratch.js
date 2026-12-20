@@ -328,7 +328,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "label": "%{BKY_SUBCATEGORY_TIME}",
             "blocks": [
                 'io_initChronometer',
-                'io_getChronometer'
+                'io_getChronometer',
+                'io_steami_getTicksDiff'
             ]
         },
         ...getSteamiGroups("io", "io_steami"),
@@ -545,7 +546,9 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'text_caesar_cipher_brute_force',
                 'math_RSA_generate_keys',
                 'math_RSA_cipher_message',
-                'math_RSA_decipher_message'
+                'math_RSA_decipher_message',
+                'text_steami_getCharacterCode',
+                'text_steami_getKeyFromText'
             ],
         }
     ],
