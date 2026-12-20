@@ -2604,6 +2604,47 @@ print(ord('a'))
     forbiddenTypes: ['text_steami_ord'],
   },
   {
+    // steamicc/interfaces#257: a body holding only a comment needs its pass, and a named error stays named.
+    name: 'except-keeps-its-pass-and-its-error',
+    code: String.raw`import asyncio
+n = 0
+try:
+    n = 1
+except OSError:
+    pass  # rien
+try:
+    n = 2
+except asyncio.TimeoutError:
+    n = 3
+if n:
+    pass  # rien
+try:
+    n = 4
+except OSError:
+    pass
+except:
+    n = 5
+`,
+    expectTypes: ['exception_try'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`except OSError:
+    pass
+    # rien
+`,
+      String.raw`except asyncio.TimeoutError:`,
+      String.raw`if n:
+    pass
+    # rien
+`,
+      String.raw`except OSError:
+    pass
+except:
+    n = 5
+`,
+    ],
+  },
+  {
     name: 'ord-kit-ch09-transmitter',
     code: KIT_CH09_TRANSMITTER_PROGRAM,
     expectTypes: ['text_steami_ord', 'procedures_defreturn'],

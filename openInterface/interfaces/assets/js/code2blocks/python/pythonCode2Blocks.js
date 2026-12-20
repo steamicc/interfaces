@@ -2671,6 +2671,9 @@ export default class Python2Blocks {
 	serializeMultipleNodes(nodes, parent, grandParent = null, skipNext = null) {
 		// statements generated together by a block (learned from its generator)
 		if (this.learned) nodes = this.learned.mergeStatements(nodes);
+		// "pass" has no block, the generators write it in an empty body: not in a body that holds a comment
+		const needsPass = nodes.some((node) => node.type === 'pass_statement') && nodes.some((node) => node.type === 'comment')
+			&& nodes.every((node) => node.type === 'pass_statement' || node.type === 'comment');
 		let previousBlock = skipNext;
 		let parentNode = null;
 		let next = null;
@@ -2678,7 +2681,7 @@ export default class Python2Blocks {
 		nodes.forEach((node) => {
 			this.requireLastBlockId = true;
 
-			let xml = this.serializeNode(node, parent, grandParent);
+			let xml = needsPass && node.type === 'pass_statement' ? this.rawStatementXml(node) : this.serializeNode(node, parent, grandParent);
 			// value block in place of a statement (ex: incomplete code being typed): kept as code
 			const isStatementMutation = xml?.querySelector?.(':scope > mutation')?.getAttribute('statement') === 'true';
 			if (xml && typeof node?.text === 'string' && !isStatementMutation && this.blockConnections(xml.getAttribute('type')).output) {
