@@ -13,6 +13,9 @@ on:
       - ".github/scripts/bundle-steami-libraries.py"
       - ".github/scripts/extract-steami-blocks.sh"
       - ".github/scripts/compare-generated-python.mjs"
+      - ".github/scripts/steami-golden.mjs"
+      - ".github/scripts/test-project-migration.mjs"
+      - ".github/scripts/export-beta-projects.mjs"
       - ".github/scripts/py2vitta.py"
       - ".github/scripts/render-blocks.mjs"
       - ".github/scripts/fixtures/**"
@@ -68,6 +71,11 @@ jobs:
             node interfaces/.github/scripts/compare-generated-python.mjs compare \
               --reference interfaces/.github/scripts/fixtures/steami-golden/reference.json \
               --frozen interfaces/.github/scripts/fixtures/steami-golden/beta-new-blocks.json
+
+      - name: Test that the projects saved before the beta names and the projects saved by the beta open
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/test-project-migration.mjs
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
