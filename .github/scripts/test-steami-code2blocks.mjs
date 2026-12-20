@@ -3973,6 +3973,28 @@ print(le_plus_grand())
       'd = max(min(a, 100), 0)\n', 'max(a, b) - min(a, b)', 'return max(a, b)\n'],
   },
   {
+    // steamicc/interfaces#253: the generator renames the names of its reserved list.
+    name: 'reserved-names-are-not-renamed-halfway',
+    code: String.raw`file = [(1, 2)]
+long = 3
+while file:
+    a, b = file.pop(0)
+print([x for x in file])
+if __name__ == '__main__':
+    print(__name__)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`file = [(1, 2)]`,
+      String.raw`while file:`,
+      String.raw`file.pop(0)`,
+      String.raw`[x for x in file])`,
+      String.raw`if __name__ == '__main__':`,
+    ],
+    regenMustExclude: [String.raw`file2`, String.raw`long2`, String.raw`__name__2`],
+  },
+  {
     name: 'max-min-of-several-values-keep-the-sensor-blocks',
     code: `from steami import Distance
 capteur = Distance()

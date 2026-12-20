@@ -1944,6 +1944,8 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineIdentifierBlockType(node) {
+		// "__name__" is not a variable of the program: the generator would rename it
+		if (/^__\w+__$/.test(node.text) && this._variables[node.text] === undefined) return this.untranslatableExpression(node);
 		let varId;
 		varId = this.getVariableID(node.text, node);
 		if (varId === null) {
