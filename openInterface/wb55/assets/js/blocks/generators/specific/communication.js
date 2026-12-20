@@ -157,7 +157,7 @@ Blockly.Python.communication_BLE_ReadData = function (block) {
     Blockly.Python.addInit('ble_uart', 'uart = UART_BLE(ble)');
     const branchCode = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
     const dataVar = Blockly.Python.nameDB_.getName(block.getFieldValue("VAR"), Blockly.VARIABLE_CATEGORY_NAME);
-    return "if uart.any():" + NEWLINE + "  " + dataVar + " = uart.read().decode().strip()" + NEWLINE + branchCode;
+    return "if uart.any():" + NEWLINE + Blockly.Python.INDENT + dataVar + " = uart.read().decode().strip()" + NEWLINE + branchCode;
 };
 
 Blockly.Python.communication_FizziqBT = function (block) {

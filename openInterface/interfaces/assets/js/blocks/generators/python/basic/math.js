@@ -5,6 +5,14 @@
 // If any new block imports any library, add that library name here.
 Blockly.Python.addReservedWords("math,random");
 
+// angles of the dials (math_angle, math_servo_angle): numbers
+Blockly.Python.math_angle = function (block) {
+    return [block.getFieldValue('ANGLE'), Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.math_servo_angle = Blockly.Python.math_angle;
+Blockly.Python.math_servo_angle_centered = Blockly.Python.math_angle;
+
 Blockly.Python.math_number = function (block) {
   let code = Number(block.getFieldValue("NUM"));
   let order;
@@ -331,7 +339,7 @@ Blockly.Python.math_RSA_cipher_message = function (block) {
   Blockly.Python.addFunction('RSA_cipher_message', FUNCTIONS.DEF_MATH_RSA_CIPHER_MESSAGE);
   const message = Blockly.Python.valueToCode(block, "MESSAGE", Blockly.Python.ORDER_NONE);
   const key = Blockly.Python.valueToCode(block, "KEY", Blockly.Python.ORDER_NONE);
-  const code = "math_RSA_cipher_message(" + message + ", " + key + ")";
+  const code = "math_RSA_cipher_message(" + (message || "''") + ", " + (key || "(3233, 17)") + ")";
   return [code, Blockly.Python.ORDER_FUNCTION_CALL];
 }
 
@@ -341,6 +349,6 @@ Blockly.Python.math_RSA_decipher_message = function (block) {
   Blockly.Python.addFunction('RSA_decipher_message', FUNCTIONS.DEF_MATH_RSA_DECIPHER_MESSAGE);
   const message = Blockly.Python.valueToCode(block, "MESSAGE", Blockly.Python.ORDER_NONE);
   const key = Blockly.Python.valueToCode(block, "KEY", Blockly.Python.ORDER_NONE);
-  const code = "math_RSA_decipher_message(" + message + ", " + key + ")";
+  const code = "math_RSA_decipher_message(" + (message || "''") + ", " + (key || "(3233, 2753)") + ")";
   return [code, Blockly.Python.ORDER_FUNCTION_CALL];
 }
