@@ -3225,6 +3225,75 @@ utils.translateFinallyClause = true;
 	}
 }
 
+// A block that writes `name(a, b, ...)`, with a block for each argument.
+function genericCallBlock(name, args) {
+	const inputs = Object.fromEntries(args.map((arg, index) => [`items${index}`, arg]));
+	return { ...makeBlock('call_expression_editable_return', { NAME: name }, inputs), mutations: { items: args.length } };
+}
+
+// max(), min() and sum() have a block for a list only, and the shared translation
+// gave it the first argument of any call: `max(a, b)` became `max(a)`. A call with
+// several values keeps them all. The constrain block stands for
+// `min(max(value, low), high)` only (steamicc/interfaces#245).
+function isConstrain(name, args) {
+	const inner = unwrapParens(args[0]);
+	if (name !== 'min' || args.length !== 2 || inner !== args[0] || inner?.type !== 'call' || inner.children[0]?.text !== 'max') return false;
+	const bounds = callArgs(inner);
+	return bounds.length === 2 && utils.getArgumentList(bounds, true).length === 2
+		&& bounds.every((arg) => arg.type !== 'keyword_argument' && arg.type !== 'parenthesized_expression');
+}
+
+for (const name of ['max', 'min', 'sum']) {
+	const listBlock = utils.prototypeBlocks[name];
+	if (typeof listBlock !== 'function') continue;
+	utils.prototypeBlocks[name] = function (type, identifier, values, mutations, statementsNode, ...rest) {
+		// a method of an object (`stats.max(1, 2)`), or a call without a list of arguments
+		if (identifier || !statementsNode) return null;
+		if (lostArguments(statementsNode) || statementsNode.some((arg) => arg.type === 'keyword_argument')) return rawCall(name, statementsNode);
+		if (statementsNode.length === 1 || isConstrain(name, statementsNode)) {
+			return listBlock.call(this, type, identifier, values, mutations, statementsNode, ...rest);
+		}
+		return genericCallBlock(name, statementsNode);
+	};
+}
+
+// The generic call blocks only take some kinds of arguments: `tuple(f(x) for x in l)`
+// became `tuple()`, `f(*args)` became `f()`. Such a call stays code
+// (steamicc/interfaces#62, steamicc/interfaces#245).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineCallExpressionBlockType;
+	if (typeof generic === 'function' && !generic.steamiKeepsArguments) {
+		const keepsArguments = function (node, ...rest) {
+			const block = generic.call(this, node, ...rest);
+			if (!/^(call_expression|procedures_call)/.test(block?.type) || typeof node.text !== 'string') return block;
+			const args = callArgs(node);
+			const lost = node.children.some((child) => child.type === 'generator_expression')
+				|| utils.getArgumentList(args, true).length !== args.length;
+			return lost ? this.untranslatableExpression(node) : block;
+		};
+		keepsArguments.steamiKeepsArguments = true;
+		p2b.determineCallExpressionBlockType = keepsArguments;
+	}
+}
+
+// The shared translation took the value of a keyword argument for its name when
+// the value is a name too: `f(fill=flag)` became `f(flag==)` (steamicc/interfaces#62).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineKeywordArgumentBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineKeywordArgumentBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsNames) {
+		const keepsNames = function (node, ...rest) {
+			const [name, , value] = node.children || [];
+			if (node.children?.length !== 3 || name.type !== 'identifier') return generic.call(this, node, ...rest);
+			return makeBlock('keyword_argument', { NAME: name.text }, { VALUE: value });
+		};
+		keepsNames.steamiKeepsNames = true;
+		p2b.determineKeywordArgumentBlockType = keepsNames;
+	}
+}
+
 // The shared translation moves every import to the head of the program and
 // leaves `pass` in its place: an import inside a try, an if or a with lost its
 // protection (`except ImportError` no longer caught it). An import below the
