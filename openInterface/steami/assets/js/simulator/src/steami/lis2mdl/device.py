@@ -52,10 +52,19 @@ class LIS2MDL:
         self._mode = "idle"
 
     def power_on(self, mode="continuous"):
-        self._mode = mode if mode == "single" else "continuous"
+        if mode not in ("continuous", "single"):
+            raise ValueError("invalid mode")
+        self._mode = mode
+
+    def set_mode(self, mode):
+        if mode not in ("continuous", "single", "idle"):
+            raise ValueError("invalid mode")
+        self._mode = mode
 
     def set_odr(self, hz):
-        self._odr_hz = hz if hz in (10, 20, 50, 100) else 10
+        if hz not in (10, 20, 50, 100):
+            raise ValueError("hz must be 10, 20, 50 or 100")
+        self._odr_hz = hz
 
     def set_continuous(self, hz=10):
         self.set_odr(hz)
