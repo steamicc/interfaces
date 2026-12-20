@@ -52,7 +52,7 @@ for line in sys.stdin:
     sys.stdout.flush()
 `;
 
-function createBoard(t, { full = false, corrupt = false, mute = false } = {}) {
+function createBoard(t, { full = false, corrupt = false, mute = false, cut = null } = {}) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steami-libraries-'));
 	const python = spawn('python3', ['-c', BOARD, root, full ? 'full' : ''], { stdio: ['pipe', 'pipe', 'inherit'] });
 	t.after(() => {
@@ -75,7 +75,8 @@ function createBoard(t, { full = false, corrupt = false, mute = false } = {}) {
 			python.stdin.write(JSON.stringify(code) + '\n');
 		});
 		board.names = answer.names;
-		board.output.push(answer.out.replace(/\n/g, '\r\n') + '>>> ');
+		const output = answer.out.replace(/\n/g, '\r\n') + '>>> ';
+		board.output.push(cut ? cut(output, code) : output);
 	};
 	board.serial = {
 		isConnected: true,
@@ -168,7 +169,8 @@ async function connect(t, { code = 'from demo import Thing\n', fetchLibrary, ext
 			return LIBRARY_FILES[file];
 		}),
 		pollIntervalMs: 1,
-		libraryTimeoutMs
+		libraryTimeoutMs,
+		librarySilenceMs: 40
 	});
 	const loop = repl.readingLoop();
 	t.after(async () => {
@@ -251,6 +253,31 @@ test('a module of the project that imports the library counts, its own library d
 	assert.strictEqual(await own.conn.installLibraries(), true);
 	assert.deepStrictEqual(own.files(), {});
 });
+
+// The firmware can drop the end of a text that it prints while it erases a page of
+// its flash: https://github.com/steamicc/interfaces/issues/282
+const MARKER = '__STEAMI_LIB__';
+const CUTS = {
+	'the end of the marker of a write': [/^_steami_lib\("write"/, (out) => out.replace(MARKER, '__STE')],
+	'the status of a write': [/^_steami_lib\("write"/, (out) => out.replace('OK\r\n', '\r\n')],
+	'the status of a check': [/^_steami_lib\("check"/, (out) => out.replace('DIFF', 'DI')],
+	'the prompt after a write': [/^_steami_lib\("write"/, (out) => out.replace('>>> ', '>>')],
+	'the answer of the pasted helper': [/def _steami_lib/, (out) => out.replace(MARKER, '_')],
+	'the answer of the last command': [/^(?!def).*del _steami_lib/, (out) => out.replace(MARKER, '_')]
+};
+for (const [name, [command, lose]] of Object.entries(CUTS)) {
+	test(`the library is installed although the board loses ${name}`, { timeout: 20000 }, async (t) => {
+		let lost = 0;
+		const cut = (out, code) => command.test(code) && !lost++ ? lose(out) : out;
+		const ctx = await connect(t, { boardOptions: { cut }, libraryTimeoutMs: 1500 });
+		assert.strictEqual(await ctx.conn.installLibraries(), true);
+		assert.ok(lost, 'the answer was cut');
+		assert.deepStrictEqual(ctx.files(), LIBRARY_FILES);
+		assert.deepStrictEqual(ctx.board.names, []);
+		const writes = ctx.board.lines.filter((l) => l.includes('"write"'));
+		assert.strictEqual(new Set(writes).size, writes.length, 'nothing is written twice');
+	});
+}
 
 const FAILURES = {
 	'the network fails': { fetchLibrary: async () => { throw new TypeError('Failed to fetch'); } },
