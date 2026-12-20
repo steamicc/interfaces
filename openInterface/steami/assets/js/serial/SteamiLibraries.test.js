@@ -25,6 +25,26 @@ const BOARD = `
 import builtins, contextlib, io, json, os, sys, traceback
 root = sys.argv[1]
 full = sys.argv[2] == 'full'
+revision = sys.argv[3]
+if revision:
+    # The steami package of the firmware: 'old' has no is_v1ab (before v0.78.0).
+    import types
+    class _Board:
+        def __init__(self):
+            self._logger = print
+        def set_logger(self, logger):
+            self._logger = logger
+        def end(self):
+            pass
+    if revision != 'old':
+        def is_v1ab(self):
+            if self._logger:
+                self._logger('[STeaMi] Board ' + revision)
+            return revision == 'v1b'
+        _Board.is_v1ab = is_v1ab
+    steami = types.ModuleType('steami')
+    steami.Steami = _Board()
+    sys.modules['steami'] = steami
 def real(p):
     return root + p[6:] if isinstance(p, str) and p.startswith('/flash') else p
 for name in ('mkdir', 'remove', 'stat', 'listdir'):
@@ -52,9 +72,9 @@ for line in sys.stdin:
     sys.stdout.flush()
 `;
 
-function createBoard(t, { full = false, corrupt = false, mute = false, cut = null } = {}) {
+function createBoard(t, { full = false, corrupt = false, mute = false, cut = null, revision = '' } = {}) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steami-libraries-'));
-	const python = spawn('python3', ['-c', BOARD, root, full ? 'full' : ''], { stdio: ['pipe', 'pipe', 'inherit'] });
+	const python = spawn('python3', ['-c', BOARD, root, full ? 'full' : '', revision], { stdio: ['pipe', 'pipe', 'inherit'] });
 	t.after(() => {
 		python.kill();
 		fs.rmSync(root, { recursive: true, force: true });
@@ -123,6 +143,19 @@ const LIBRARY_FILES = {
 	'demo.mpy': Uint8Array.from({ length: 700 }, (_, i) => (i * 7) % 256),
 	'demo_extra.mpy': new Uint8Array([77, 6, 0, 31])
 };
+const DRIVER_FILES = {
+	'wsen_pads/__init__.mpy': new Uint8Array([77, 6, 1]),
+	'wsen_pads/device.mpy': Uint8Array.from({ length: 300 }, (_, i) => (i * 3) % 256)
+};
+const DRIVER = {
+	name: 'wsen_pads',
+	condition: 'v1ab',
+	files: Object.entries(DRIVER_FILES).map(([name, bytes]) => ({
+		name,
+		size: bytes.length,
+		sha256: crypto.createHash('sha256').update(bytes).digest('hex')
+	}))
+};
 const LIBRARIES = [{
 	name: 'demo',
 	files: Object.entries(LIBRARY_FILES).map(([name, bytes]) => ({
@@ -132,7 +165,7 @@ const LIBRARIES = [{
 	}))
 }];
 
-async function connect(t, { code = 'from demo import Thing\n', fetchLibrary, externalLibraries = {}, boardOptions, libraryTimeoutMs = 3000 } = {}) {
+async function connect(t, { code = 'from demo import Thing\n', fetchLibrary, externalLibraries = {}, boardOptions, libraryTimeoutMs = 3000, libraries = LIBRARIES } = {}) {
 	const board = createBoard(t, boardOptions);
 	const messages = [];
 	const progress = [];
@@ -163,10 +196,10 @@ async function connect(t, { code = 'from demo import Thing\n', fetchLibrary, ext
 		monitor: { setup() {}, writeConsole(msg, color) { messages.push({ msg, color }); } },
 		vittaInterface: { externalLibraries },
 		getCode: () => code,
-		libraries: LIBRARIES,
+		libraries,
 		fetchLibrary: fetchLibrary || (async (library, file) => {
 			fetched.push(file);
-			return LIBRARY_FILES[file];
+			return LIBRARY_FILES[file] || DRIVER_FILES[file];
 		}),
 		pollIntervalMs: 1,
 		libraryTimeoutMs,
@@ -182,7 +215,10 @@ async function connect(t, { code = 'from demo import Thing\n', fetchLibrary, ext
 	printed.length = 0;
 	const files = () => {
 		const lib = path.join(board.root, 'lib');
-		return fs.existsSync(lib) ? Object.fromEntries(fs.readdirSync(lib).sort().map((f) => [f, new Uint8Array(fs.readFileSync(path.join(lib, f)))])) : {};
+		if (!fs.existsSync(lib)) return {};
+		const names = fs.readdirSync(lib, { recursive: true }).map((f) => f.split(path.sep).join('/'))
+			.filter((f) => fs.statSync(path.join(lib, f)).isFile()).sort();
+		return Object.fromEntries(names.map((f) => [f, new Uint8Array(fs.readFileSync(path.join(lib, f)))]));
 	};
 	return { conn, repl, board, messages, progress, fetched, printed, files };
 }
@@ -326,15 +362,85 @@ test('the upload starts once the library is installed, and not after a failure',
 	}
 });
 
+// --- The drivers of the V1a and V1b boards ---------------------------------------
+
+const WITH_DRIVER = () => [...LIBRARIES, DRIVER];
+const questions = (ctx) => ctx.board.lines.filter((l) => l === '_steami_lib("v1ab")').length;
+
+test('a driver is not chosen from the imports', () => {
+	assert.deepStrictEqual(neededLibraries(['import wsen_pads'], WITH_DRIVER()), []);
+	assert.deepStrictEqual(neededLibraries(['import demo, wsen_pads'], WITH_DRIVER()).map((l) => l.name), ['demo']);
+});
+
+test('a V1c installs no driver, and is asked once per connection', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t, { code: 'import time\n', libraries: WITH_DRIVER(), boardOptions: { revision: 'v1c' } });
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.files(), {});
+	assert.strictEqual(questions(ctx), 1);
+	assert.deepStrictEqual(ctx.board.names, [], 'no helper stays in the memory of the program');
+	assert.deepStrictEqual([ctx.messages, ctx.fetched, ctx.printed], [[], [], []], 'nothing said, downloaded nor printed');
+	ctx.board.lines.length = 0;
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.board.lines, [], 'nothing sent the second time');
+});
+
+test('a V1b installs the drivers in their folder, whatever the program imports', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t, { code: 'import time\n', libraries: WITH_DRIVER(), boardOptions: { revision: 'v1b' } });
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.files(), DRIVER_FILES);
+	assert.deepStrictEqual(ctx.board.names, []);
+	assert.deepStrictEqual(ctx.printed, [], 'the logger of steami stays silent');
+	assert.ok(ctx.messages[0].msg.includes('wsen_pads'));
+	ctx.fetched.length = 0;
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.strictEqual(questions(ctx), 1, 'asked once per connection');
+	assert.deepStrictEqual(ctx.fetched, [], 'up to date: nothing downloaded');
+});
+
+test('a V1b with a program that imports a library gets both', { timeout: 20000 }, async (t) => {
+	const ctx = await connect(t, { libraries: WITH_DRIVER(), boardOptions: { revision: 'v1b' } });
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.files(), { ...LIBRARY_FILES, ...DRIVER_FILES });
+});
+
+test('an older firmware, or a board without steami, installs no driver', { timeout: 20000 }, async (t) => {
+	for (const revision of ['old', '']) {
+		const ctx = await connect(t, { code: 'import time\n', libraries: WITH_DRIVER(), boardOptions: { revision } });
+		assert.strictEqual(await ctx.conn.installLibraries(), true, revision);
+		assert.deepStrictEqual(ctx.files(), {}, revision);
+		assert.deepStrictEqual(ctx.messages, [], revision);
+	}
+});
+
+test('the answer to the question is asked again when the board loses it', { timeout: 20000 }, async (t) => {
+	let lost = 0;
+	const cut = (out, code) => code === '_steami_lib("v1ab")' && !lost++ ? out.replace(MARKER, '_') : out;
+	const ctx = await connect(t, { code: 'import time\n', libraries: WITH_DRIVER(), boardOptions: { revision: 'v1b', cut }, libraryTimeoutMs: 1500 });
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.ok(lost);
+	assert.deepStrictEqual(ctx.files(), DRIVER_FILES);
+});
+
 test('the bundled libraries are those of the bundled firmware', () => {
 	const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
 	const version = init.match(/^const STEAMI_FIRMWARE_VERSION = "([^"]+)";$/m)[1];
 	assert.strictEqual(bundled.STEAMI_LIBRARIES_VERSION, version, 'run .github/scripts/bundle-steami-libraries.py');
-	assert.deepStrictEqual(bundled.STEAMI_LIBRARIES.map((l) => l.name), ['jacdac']);
-	for (const { name, files } of bundled.STEAMI_LIBRARIES) {
-		// Beside each file for the board, its source: the simulator runs it.
-		const expected = files.flatMap((f) => [f.name, f.name.replace(/\.mpy$/, '.py')]);
-		assert.deepStrictEqual(fs.readdirSync(path.join(LIB, name)).sort(), expected.sort());
+	const libraries = bundled.STEAMI_LIBRARIES.filter((l) => !l.condition);
+	const drivers = bundled.STEAMI_LIBRARIES.filter((l) => l.condition);
+	assert.deepStrictEqual(libraries.map((l) => l.name), ['jacdac']);
+	// The drivers that the bundled firmware no longer holds, after the libraries.
+	assert.deepStrictEqual(bundled.STEAMI_LIBRARIES.slice(0, 1), libraries);
+	for (const driver of drivers) {
+		assert.ok(['apds9960', 'wsen_hids', 'wsen_pads'].includes(driver.name), driver.name);
+		assert.strictEqual(driver.condition, 'v1ab');
+	}
+	for (const { name, condition, files } of bundled.STEAMI_LIBRARIES) {
+		// Beside each file of a library, its source: the simulator runs it. It has its
+		// own copy of the drivers.
+		const expected = files.flatMap((f) => condition ? [f.name] : [f.name, f.name.replace(/\.mpy$/, '.py')]);
+		const found = fs.readdirSync(path.join(LIB, name), { recursive: true }).map((f) => f.split(path.sep).join('/'))
+			.filter((f) => fs.statSync(path.join(LIB, name, f)).isFile());
+		assert.deepStrictEqual(found.sort(), expected.sort());
 		for (const file of files) {
 			const bytes = fs.readFileSync(path.join(LIB, name, file.name));
 			assert.strictEqual(bytes.length, file.size);
