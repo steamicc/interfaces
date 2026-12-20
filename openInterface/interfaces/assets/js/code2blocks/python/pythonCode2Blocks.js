@@ -774,7 +774,9 @@ export default class Python2Blocks {
 			}
 		}
 		if (utils.prototypeBlocks[identifier]) {
-			if (identifier === 'str') {
+			// text_join_simple writes str() back around its values, the other operators do not (ex: name + str(x))
+			const keepsStr = parent?.type === 'binary_operator' && (parent.children[1].text !== '+' || utils.checkForStringLiteralOnly(parent).length === 0);
+			if (identifier === 'str' && !keepsStr) {
 				for (const child of statementsNode) {
 					if (child.type === 'call') {
 						// crossroad: the learned blocks too (ex: "print(str(robot.get_angle()))")
@@ -783,7 +785,7 @@ export default class Python2Blocks {
 				}
 			}
 			// avoid forcing the type of the variable in case of print, maybe redondant with the previous condition - need to check - also dosent work for nested parent inside the print function
-			if (statementsNode.length > 0 && identifier === 'str' && (parent.text.match(/print/g) || parent.type === 'binary_operator')) {
+			if (statementsNode.length > 0 && identifier === 'str' && !keepsStr && (parent.text.match(/print/g) || parent.type === 'binary_operator')) {
 				return this.getBlockType(statementsNode[0], node);
 			}
 
@@ -917,7 +919,8 @@ export default class Python2Blocks {
 	determineIntegerFloatBlockType(node) {
 		return {
 			type: 'math_number',
-			fields: { NUM: node.text },
+			// the number field reads "1_000" as 0
+			fields: { NUM: node.text.replaceAll('_', '') },
 			values: {},
 			mutations: null,
 			statementNode: null,
@@ -1119,7 +1122,7 @@ export default class Python2Blocks {
 			if (child.type === '-') {
 				negate = true;
 			} else if (child.type === 'integer' || child.type === 'float') {
-				argument = '-' + child.text;
+				argument = '-' + child.text.replaceAll('_', '');
 				number = true;
 			}
 		}
@@ -1941,6 +1944,8 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineIdentifierBlockType(node) {
+		// "__name__" is not a variable of the program: the generator would rename it
+		if (/^__\w+__$/.test(node.text) && this._variables[node.text] === undefined) return this.untranslatableExpression(node);
 		let varId;
 		varId = this.getVariableID(node.text, node);
 		if (varId === null) {
@@ -2576,6 +2581,8 @@ export default class Python2Blocks {
 			case 'decorated_definition':
 				return this.determinedecoratedFunctionBlockType(node, parent);
 			case 'function_definition':
+				// no block for a coroutine: the function block would leave "async" out
+				if (/^async\s/.test(node.text)) return this.untranslatableBlock(node);
 				return this.determineFunctionBlockType(node, parent);
 			case 'expression_statement':
 				return this.determineExpressionStatementBlockType(node, parent);
@@ -2669,6 +2676,9 @@ export default class Python2Blocks {
 	serializeMultipleNodes(nodes, parent, grandParent = null, skipNext = null) {
 		// statements generated together by a block (learned from its generator)
 		if (this.learned) nodes = this.learned.mergeStatements(nodes);
+		// "pass" has no block, the generators write it in an empty body: not in a body that holds a comment
+		const needsPass = nodes.some((node) => node.type === 'pass_statement') && nodes.some((node) => node.type === 'comment')
+			&& nodes.every((node) => node.type === 'pass_statement' || node.type === 'comment');
 		let previousBlock = skipNext;
 		let parentNode = null;
 		let next = null;
@@ -2676,7 +2686,7 @@ export default class Python2Blocks {
 		nodes.forEach((node) => {
 			this.requireLastBlockId = true;
 
-			let xml = this.serializeNode(node, parent, grandParent);
+			let xml = needsPass && node.type === 'pass_statement' ? this.rawStatementXml(node) : this.serializeNode(node, parent, grandParent);
 			// value block in place of a statement (ex: incomplete code being typed): kept as code
 			const isStatementMutation = xml?.querySelector?.(':scope > mutation')?.getAttribute('statement') === 'true';
 			if (xml && typeof node?.text === 'string' && !isStatementMutation && this.blockConnections(xml.getAttribute('type')).output) {
@@ -2846,10 +2856,12 @@ export default class Python2Blocks {
 				const definitions = getHelperParts().statements.get(utils.rmSpaces(child.text));
 				return definitions !== undefined && definitions.some((definition) => programDefinitions.has(definition));
 			};
+			// the "forever" block is written at the end of the program: only the last statement can be one
+			const lastStatement = astJson.children.findLast((child) => !['function_definition', 'decorated_definition', 'class_definition', 'comment'].includes(child.type) && !isHelperStatement(child));
 			for (const child of astJson.children) {
 				if (isHelperStatement(child)) continue;
 				if (child.type === 'while_statement') {
-					if (child.children[1].type === 'true') {
+					if (child.children[1].type === 'true' && (toolboxMode === 'scratch' || child === lastStatement)) {
 						const newWile = { type: 'while_statement_forever', children: child.children.filter((child) => child.type !== 'true') };
 						if (toolboxMode === 'scratch') {
 							// with scratch, the forever block should be connected to the onStart block

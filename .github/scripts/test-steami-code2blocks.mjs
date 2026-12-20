@@ -471,6 +471,32 @@ boussole.calibrate(12, extra=1)
     regenMustInclude: ["with open('/flash/mesures.csv', 'a') as fichier:", 'fichier.write('],
   },
   {
+    // steamicc/interfaces#258: the number field reads 1_000 as 0.
+    name: 'numbers-with-underscores',
+    code: String.raw`from machine import SPI
+a = 1_000_000
+b = 0xFF_FF
+c = 1_000.5
+spi = SPI(2, baudrate=1_000_000)
+if a > 10_000:
+    a = -5_000
+`,
+    expectTypes: ['math_number'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`a = 1000000
+`,
+      String.raw`b = 65535
+`,
+      String.raw`c = 1000.5
+`,
+      String.raw`baudrate=1000000)`,
+      String.raw`a > 10000:`,
+      String.raw`a = -5000
+`,
+    ],
+  },
+  {
     name: 'file-write-outside-with-open-or-as-expr-stays-raw',
     code: `with open('/flash/mesures.csv', 'a') as fichier:
     written = fichier.write('x')
@@ -620,6 +646,49 @@ print(x, y, z)
     allowGeneric: true,
     forbiddenTypes: ['variables_set_tuple', 'sensors_steami_axes'],
     regenMustInclude: ['x, y, z = acc.read()'],
+  },
+  {
+    // steamicc/interfaces#252: a value without block is kept as code by the block of the call.
+    name: 'arguments-without-block-are-kept',
+    code: String.raw`a = 1
+b = None
+l = ['1', '2']
+c = b'1,2'
+print('A', [hex(x) for x in l])
+print('B', b or 'OK', l[0])
+print('C {}'.format(a), end='\r')
+print(*l)
+print('D', *l)
+print(a, {'x': 1}, lambda x: x)
+s = ';'.join((str(a), 'x'))
+t = '-'.join(sorted(l))
+u = ''.join(l)
+v = ';'.join(['a', str(a)])
+d = c.decode().split('\n')
+e = s.strip().split(',')
+f = s.split(',', 1)
+g = s.split(',')
+h = s.split()
+`,
+    expectTypes: ['print_with_separator', 'lists_split'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`print('A', [hex(x) for x in l])`,
+      String.raw`print('B', b or 'OK', l[0])`,
+      String.raw`end='\r')`,
+      String.raw`print(*l)`,
+      String.raw`print('D', *l)`,
+      String.raw`print(a, {'x': 1}, lambda x: x)`,
+      String.raw`s = ';'.join((str(a), 'x'))`,
+      String.raw`t = '-'.join(sorted(l))`,
+      String.raw`u = ''.join(l)`,
+      String.raw`v = ';'.join(['a', str(a)])`,
+      String.raw`d = c.decode().split(`,
+      String.raw`e = s.strip().split(',')`,
+      String.raw`f = s.split(',', 1)`,
+      String.raw`g = s.split(',')`,
+      String.raw`h = s.split()`,
+    ],
   },
   {
     name: 'three-axis-read-preserves-shadowed-parameter',
@@ -780,6 +849,36 @@ print(utime.ticks_diff(utime.ticks_ms(), start))
     expectTypes: ['io_initChronometer_simple', 'io_steami_ticksDiff'],
     regenMustInclude: ['utime.ticks_diff(utime.ticks_ms(), start)'],
     forbiddenTypes: ['io_getChronometer'],
+  },
+  {
+    // steamicc/interfaces#259: the block holds an index without its sign.
+    name: 'slices-from-a-negated-variable',
+    code: String.raw`n = 3
+l = [1, 2, 3, 4]
+a = l[-n:]
+b = l[:-n]
+c = l[-n]
+d = l[-n:-1]
+e = l[-(n + 1):]
+f = l[:]
+g = l[-3:]
+h = l[1:3]
+i = l[:-1]
+`,
+    expectTypes: ['lists_getSublist'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`a = l[-n:]`,
+      String.raw`b = l[:-n]`,
+      String.raw`c = l[-n]`,
+      String.raw`d = l[-n:-1]`,
+      String.raw`e = l[-(n + 1):]`,
+      String.raw`f = l[:]`,
+      String.raw`g = l[-3:]`,
+      String.raw`h = l[1:3]`,
+      String.raw`i = l[:-1]`,
+    ],
+    regenMustExclude: [String.raw`NaN`],
   },
   {
     name: 'ticks-from-time-module',
@@ -1314,7 +1413,7 @@ s.pixel(1, 2, c)
     allowGeneric: true,
     forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_subtitle',
       'display_steami_setOledPixel'],
-    regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", 's.text(a or b)',
+    regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
       's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
   },
   {
@@ -1657,6 +1756,31 @@ print('a' + str(x) + 'b')
     regenMustInclude: ["print('a' + str(x) + 'b')"],
   },
   {
+    // steamicc/interfaces#251: joined to a name, str() is not written back by a
+    // join block. Without it the program adds a text and a number.
+    name: 'str-joined-to-a-name',
+    code: `nom = 'LED'
+x = 1.234
+n = 3
+print(nom + str(round(x, 2)) + ' mA')
+print(nom + ' : ' + str(round(x - n, 2)) + " mA d'écart")
+print(nom + str(n))
+a = nom + str(n)
+b = str(round(x, 1)) + nom
+c = nom + str(n + 1)
+d = str(n) * 2
+if nom == str(round(x)):
+    print(str(round(x)) + ' V')
+print(str(round(x, 2)))
+`,
+    expectTypes: ['variables_force_type', 'math_arithmetic', 'text_join_simple'],
+    regenMustInclude: [
+      "nom + str(round(x, 2))", "str(round(x - n, 2))", 'a = nom + str(n)', 'b = str(round(x, 1)) + nom',
+      'c = nom + str(n + 1)', 'd = str(n) * 2', 'nom == str(round(x))',
+      "print(str(round(x)) + ' V')", 'print(str(round(x, 2)))'],
+    regenMustExclude: ['str(str('],
+  },
+  {
     // steamicc/interfaces#124: the graph block writes its own utime.sleep_ms(50).
     name: 'graph-serial-write-absorbs-its-pause',
     code: `from steami import Temperature
@@ -1738,6 +1862,27 @@ if steami.Steami.has(steami.Function.SCREEN) and steami.Steami.is_v1c():
     regenMustInclude: ['Steami.release_name()', 'Steami.has(Function.SCREEN)', 'Steami.claim(Chip.BME280)'],
   },
   {
+    // steamicc/interfaces#256: a decorator runs before the "on start" block.
+    name: 'imports-before-the-functions-kept-as-code',
+    code: String.raw`import micropython
+from time import ticks_ms, ticks_diff
+
+@micropython.native
+def somme(n):
+    return n
+
+def relire():
+    import gc
+    gc.collect()
+
+print(somme(1), ticks_diff(ticks_ms(), 0))
+relire()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustMatch: ['^\\s*import micropython\\n[^@]*@micropython\\.native\\ndef somme', 'ticks_ms, ticks_diff\\n[^@]*@', 'def relire\\(\\):\\n    import gc\\n'],
+  },
+  {
     name: 'steami-screen-module-screen',
     code: `import steami_screen
 screen = steami_screen.Screen(display)
@@ -1759,7 +1904,7 @@ screen.show()
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['display_steami_show'],
-    regenMustMatch: ['import steami_screen\\nscreen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
+    regenMustMatch: ['import steami_screen\\n+screen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
   },
   {
     // steamicc/interfaces#73: the shared converter turns any .format() call into
@@ -2577,6 +2722,47 @@ print(ord('a'))
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['text_steami_ord'],
+  },
+  {
+    // steamicc/interfaces#257: a body holding only a comment needs its pass, and a named error stays named.
+    name: 'except-keeps-its-pass-and-its-error',
+    code: String.raw`import asyncio
+n = 0
+try:
+    n = 1
+except OSError:
+    pass  # rien
+try:
+    n = 2
+except asyncio.TimeoutError:
+    n = 3
+if n:
+    pass  # rien
+try:
+    n = 4
+except OSError:
+    pass
+except:
+    n = 5
+`,
+    expectTypes: ['exception_try'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`except OSError:
+    pass
+    # rien
+`,
+      String.raw`except asyncio.TimeoutError:`,
+      String.raw`if n:
+    pass
+    # rien
+`,
+      String.raw`except OSError:
+    pass
+except:
+    n = 5
+`,
+    ],
   },
   {
     name: 'ord-kit-ch09-transmitter',
@@ -3572,6 +3758,46 @@ r.advertise('A', 200, size=2)
     regenMustExclude: ['steami_radio'],
   },
   {
+    // steamicc/interfaces#254: the function block has no async.
+    name: 'async-functions-stay-async',
+    code: String.raw`import asyncio
+
+async def attendre():
+    await asyncio.sleep_ms(100)
+
+async def lire(source):
+    async with source as s:
+        async for x in s:
+            print(x)
+
+def simple():
+    print('a')
+
+async def main():
+    simple()
+    await attendre()
+
+asyncio.run(main())
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`async def attendre():
+    await asyncio.sleep_ms(100)
+`,
+      String.raw`async def lire(source):
+    async with source as s:
+        async for x in s:`,
+      String.raw`def simple():
+    print('a')
+`,
+      String.raw`async def main():
+`,
+      String.raw`asyncio.run(main())`,
+    ],
+    regenMustExclude: [String.raw`async def simple`],
+  },
+  {
     name: 'scope-188-global-read',
     code: `from steami import Radio
 
@@ -3747,6 +3973,28 @@ print(le_plus_grand())
       'd = max(min(a, 100), 0)\n', 'max(a, b) - min(a, b)', 'return max(a, b)\n'],
   },
   {
+    // steamicc/interfaces#253: the generator renames the names of its reserved list.
+    name: 'reserved-names-are-not-renamed-halfway',
+    code: String.raw`file = [(1, 2)]
+long = 3
+while file:
+    a, b = file.pop(0)
+print([x for x in file])
+if __name__ == '__main__':
+    print(__name__)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`file = [(1, 2)]`,
+      String.raw`while file:`,
+      String.raw`file.pop(0)`,
+      String.raw`[x for x in file])`,
+      String.raw`if __name__ == '__main__':`,
+    ],
+    regenMustExclude: [String.raw`file2`, String.raw`long2`, String.raw`__name__2`],
+  },
+  {
     name: 'max-min-of-several-values-keep-the-sensor-blocks',
     code: `from steami import Distance
 capteur = Distance()
@@ -3805,6 +4053,31 @@ b = stats.min()
     allowGeneric: true,
     forbiddenTypes: ['math_on_list'],
     regenMustInclude: ['stats.max(1, 2)', 'stats.min()'],
+  },
+  {
+    // steamicc/interfaces#255: the "forever" block is written at the end of the program.
+    name: 'code-after-a-loop-stays-after-it',
+    code: String.raw`n = 0
+while True:
+    n = n + 1
+    if n > 3:
+        break
+print('fin')
+while True:
+    n = n - 1
+# fin du programme
+def f():
+    print('f')
+`,
+    expectTypes: ['forever'],
+    regenMustInclude: [
+      String.raw`        break
+print('fin')
+`,
+      String.raw`while True:
+    n = n - 1
+`,
+    ],
   },
   {
     name: 'call-with-a-generator-or-an-unpacked-argument-keeps-it',

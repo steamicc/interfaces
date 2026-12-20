@@ -294,7 +294,9 @@ test('the bundled libraries are those of the bundled firmware', () => {
 	assert.strictEqual(bundled.STEAMI_LIBRARIES_VERSION, version, 'run .github/scripts/bundle-steami-libraries.py');
 	assert.deepStrictEqual(bundled.STEAMI_LIBRARIES.map((l) => l.name), ['jacdac']);
 	for (const { name, files } of bundled.STEAMI_LIBRARIES) {
-		assert.deepStrictEqual(fs.readdirSync(path.join(LIB, name)).sort(), files.map((f) => f.name).sort());
+		// Beside each file for the board, its source: the simulator runs it.
+		const expected = files.flatMap((f) => [f.name, f.name.replace(/\.mpy$/, '.py')]);
+		assert.deepStrictEqual(fs.readdirSync(path.join(LIB, name)).sort(), expected.sort());
 		for (const file of files) {
 			const bytes = fs.readFileSync(path.join(LIB, name, file.name));
 			assert.strictEqual(bytes.length, file.size);

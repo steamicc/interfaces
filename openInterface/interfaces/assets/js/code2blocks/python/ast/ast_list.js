@@ -253,23 +253,25 @@ utils.prototypeBlocks['list_built_in'] = function (type, list, statementsNode, p
 				statement: null,
 			};
 		case 'split':
+			// no block for "split()" and "split(sep, max)"
+			if (statementsNode.length !== 1) return null;
 			let textValue = null;
 			let textBloc = false;
 			if (typeof list === 'string') {
 				textValue = { type: 'identifier', text: list };
-			} else if (list.type === 'call' && list.text.match(/str\(.*\)/)) {
-				console.log('childrenList', list.children.filter((child) => child.type === 'argument_list'));
+			} else if (list.type === 'call' && list.children[0]?.text === 'str') {
 				textValue = utils.getArgumentList(list.children.filter((child) => child.type === 'argument_list')[0].children)[0];
 				textBloc = true;
 			} else if (list.type === 'string') {
 				textValue = utils.extractString(list);
+			} else {
+				// text given by an expression, ex: "data.decode().split(sep)"
+				return null;
 			}
-			let delimiter = '';
-			
+			let delimiter = statementsNode[0];
+
 			if (statementsNode[0].type === 'string') {
 				delimiter = utils.extractString(statementsNode[0])
-			} else if (statementsNode[0].type === 'identifier') {
-				delimiter = statementsNode[0];
 			}
 
 			if (textBloc) {
@@ -296,14 +298,11 @@ utils.prototypeBlocks['list_built_in'] = function (type, list, statementsNode, p
 			if (typeof list === 'string') {
 				joinValue = { type: 'identifier', text: list };
 			} else {
-				joinValue = { type: 'string', text: list.children[1].text };
+				joinValue = utils.extractString(list);
 			}
-			let joinList = null;
+			let joinList = statementsNode[0];
 			if (statementsNode[0].type === 'string') {
 				joinList = { type: 'string', text: statementsNode[0].children[1].text };
-			} else if (statementsNode[0].type === 'identifier') {
-				joinList = statementsNode[0];
-			
 			}
 
 			return {
@@ -579,9 +578,12 @@ utils.prototypeBlocks['list_slice'] = function (identifier, sliceNode) {
 	// slices (expression end, step) are kept as code by the caller.
 	const parts = sliceNode.children.filter((child) => child.type !== ':');
 	const colons = sliceNode.children.filter((child) => child.type === ':').length;
-	if (colons !== 1) return null;
+	// "list[:]" has no block either
+	if (colons !== 1 || !parts.length) return null;
 	const endNode = sliceNode.children[sliceNode.children.length - 1];
 	if (endNode.type !== ':' && endNode.type !== 'unary_operator' && endNode.type !== 'integer') return null;
+	// the block holds the index without its sign: only "-3" is translated, not "-n"
+	if (parts.some((part) => part.type === 'unary_operator' && part.children[1]?.type !== 'integer')) return null;
 	// nodes copied: the translation changes their text
 	sliceNode = { ...sliceNode, children: sliceNode.children.map((child) => structuredClone(child)) };
 	const lastIndex = sliceNode.children.length - 1;

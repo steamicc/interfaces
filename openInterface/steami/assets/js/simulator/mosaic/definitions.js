@@ -111,6 +111,8 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/im34dt05.py': Simulator.PATH_LIB + 'steami/im34dt05.py',
     'src/lib/gc9a01.py': Simulator.PATH_LIB + 'steami/gc9a01.py',
     'src/lib/ism330dl.py': Simulator.PATH_LIB + 'steami/ism330dl.py',
+    'src/lib/struct.js': Simulator.PATH_LIB + 'steami/struct.js',
+    'src/lib/ustruct.js': Simulator.PATH_LIB + 'steami/struct.js',
     'src/lib/urandom.js': Simulator.PATH_LIB + 'steami/urandom.js',
     'src/lib/micropython.py': Simulator.PATH_LIB + 'steami/micropython.py',
     'src/lib/_steami_config_json.js': Simulator.PATH_LIB + 'steami/steami_config_json.js',
@@ -135,6 +137,20 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/wsen_pads/exceptions.py': Simulator.PATH_LIB + 'steami/wsen_pads/exceptions.py',
     'src/lib/lis2mdl/__init__.py': Simulator.PATH_LIB + 'steami/lis2mdl/__init__.py',
     'src/lib/lis2mdl/device.py': Simulator.PATH_LIB + 'steami/lis2mdl/device.py',
+    'src/lib/aioble.py': Simulator.PATH_LIB + 'steami/aioble.py',
+    'src/lib/asyncio.py': Simulator.PATH_LIB + 'steami/asyncio.py',
+    'src/lib/uasyncio.py': Simulator.PATH_LIB + 'steami/uasyncio.py',
+    'src/lib/_asyncio_threads.js': Simulator.PATH_LIB + 'steami/_asyncio_threads.js',
+    'src/lib/jacdac.py': Simulator.PATH_LIB + 'steami/jacdac.py',
+    'src/lib/_jacdac.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac.py',
+    'src/lib/jacdac_choose.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_choose.py',
+    'src/lib/jacdac_devices.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_devices.py',
+    'src/lib/jacdac_keycapbutton.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_keycapbutton.py',
+    'src/lib/jacdac_lightsensor.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_lightsensor.py',
+    'src/lib/jacdac_magnetsensor.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_magnetsensor.py',
+    'src/lib/jacdac_rgbring.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_rgbring.py',
+    'src/lib/jacdac_rotarybutton.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_rotarybutton.py',
+    'src/lib/jacdac_slider.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_slider.py',
     'src/lib/vl53l1x.js': Simulator.PATH_LIB + 'steami/vl53l1x.js',
     'src/lib/mcp23009e/__init__.js': Simulator.PATH_LIB + 'steami/mcp23009e/__init__.js',
     'src/lib/mcp23009e/pin.py': Simulator.PATH_LIB + 'steami/mcp23009e/pin.py',
@@ -178,13 +194,39 @@ Simulator.Mosaic.addSpecificInitializations = async function () {
 };
 
 Simulator.Mosaic.addSpecificSkulptFunctions = function () {
-    if (!Sk.builtins.KeyboardInterrupt) {
-        Sk.builtins.KeyboardInterrupt = Sk.abstr.buildNativeClass("KeyboardInterrupt", {
-            constructor: function KeyboardInterrupt(...args) {
-                Sk.builtin.BaseException.apply(this, args);
+    for (const [name, base] of [["KeyboardInterrupt", "BaseException"], ["StopAsyncIteration", "Exception"]]) {
+        Sk.builtins[name] ??= Sk.abstr.buildNativeClass(name, {
+            constructor: function (...args) {
+                Sk.builtin[base].apply(this, args);
             },
-            base: Sk.builtin.BaseException
+            base: Sk.builtin[base]
         });
+    }
+
+    // MicroPython has random.getrandbits(), Skulpt does not.
+    const randomSource = Sk.builtinFiles.files['src/lib/random.py'];
+    const getrandbits = "from urandom import getrandbits";
+    if (!randomSource.includes(getrandbits)) {
+        Sk.builtinFiles.files['src/lib/random.py'] = `${randomSource}\n${getrandbits}\n`;
+    }
+
+    // async and await: see asyncSyntax.js
+    const importMain = Sk.importMainWithBody;
+    Sk.importMainWithBody = (name, dump, body, suspend) => {
+        // The step by step mode stops on the lines of the program, not in these modules: they would be much slower.
+        const breakpoints = Sk.breakpoints;
+        if (!breakpoints.steami) {
+            Sk.breakpoints = (file, ...position) =>
+                !/^src\/lib\/(asyncio|aioble|_?jacdac\w*)\.py$/.test(file) && breakpoints(file, ...position);
+            Sk.breakpoints.steami = true;
+        }
+        return importMain(name, dump, SteamiAsyncSyntax.rewrite(body), suspend);
+    };
+    for (const name of ["_async", "_await", "_with", "_for"]) {
+        Sk.builtins["_sim" + name] = new Sk.builtin.func((value) => Sk.misceval.chain(
+            Sk.importModule("asyncio", false, true),
+            (module) => Sk.misceval.callsimOrSuspendArray(module.$d[name], [value])
+        ));
     }
 
     // ultrasonic
@@ -445,6 +487,7 @@ Simulator.Mosaic.specific = {
         this.stopSteamiTone?.();
         this.stopSteamiRadio?.();
         this.stopSteamiGpio?.();
+        this.stopSteamiTasks?.();
         this.restoreSteamiBuiltins?.();
         // The sliders outlive the run: callbacks of a stopped program must not fire in the next one.
         $(".ui-slider").off(".steamiExpander .steamiButtons");

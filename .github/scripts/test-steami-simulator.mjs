@@ -423,6 +423,330 @@ async function testFileErrors(revision, result) {
   }
 }
 
+async function testRandomBits(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // mcp23009e/simon and mcp23009e/reaction-timer draw their rounds this way.
+    await startProgram(browser, revision, [
+      'import random',
+      'from random import getrandbits, randint',
+      'for bits in (0, 1, 2, 11, 32):',
+      '    draws = [getrandbits(bits) for _ in range(200)]',
+      '    assert all(0 <= n < 2 ** bits for n in draws), bits',
+      '    assert bits == 0 or len(set(draws)) > 1, bits',
+      'assert len({random.getrandbits(2) for _ in range(400)}) == 4',
+      'assert 1 <= randint(1, 6) <= 6',
+      'for bits in (-1, 33):',
+      '    try:',
+      '        getrandbits(bits)',
+      '    except ValueError:',
+      '        print("refused", bits)',
+      'print("bits ok")',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until('random.getrandbits', async () => {
+      const text = await consoleText();
+      if (/Traceback|Error:/.test(text)) throw new Error('getrandbits failed: ' + text.slice(0, 300));
+      return /refused -1[\s\S]*refused 33[\s\S]*bits ok/.test(text);
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-getrandbits-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testComprehensions(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // A function called in the element of a dict or set comprehension: Skulpt did not know its name.
+    await startProgram(browser, revision, [
+      'r = {"a": (1, -2), "b": (3, 9)}',
+      'assert {n: max(v) for n, v in r.items()} == {"a": 1, "b": 9}',
+      'assert {abs(n) for n in (-1, 1, 2)} == {1, 2}',
+      'def nested(limit):',
+      '    return {str(n): {k: max(k, limit) for k in (1, 5)} for n, (x, y) in r.items() if abs(y) < limit}',
+      'assert nested(4) == {"a": {1: 4, 5: 5}}, nested(4)',
+      'assert [abs(n) for n in (-1, 2)] == [1, 2]',
+      'print("comprehensions ok")',
+      '',
+    ].join('\n'));
+    await until('comprehensions', async () => {
+      const error = await evaluate(`
+        [...document.querySelectorAll("#error-message")].filter(e => e.getClientRects().length).map(e => e.innerText).join("")
+      `);
+      if (error) throw new Error('comprehensions failed: ' + error.slice(0, 300));
+      return (await evaluate('document.querySelector("#console").innerText')).includes('comprehensions ok');
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-comprehensions-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+// Run a program that ends with print("<name> ok"), and fail on the error that the page shows.
+async function testProgram(revision, result, name, lines) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    await startProgram(browser, revision, [...lines, `print("${name} ok")`, ''].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until(name, async () => {
+      const error = await pageError(evaluate);
+      if (error) throw new Error(name + ' failed: ' + error.slice(0, 300) + ' | console: ' + (await consoleText()).slice(-300));
+      return (await consoleText()).includes(name + ' ok');
+    }, 40000);
+  } catch (error) {
+    const failure = revision + '-' + name + '-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+const pageError = evaluate => evaluate(`
+  [...document.querySelectorAll("#error-message")].filter(e => e.getClientRects().length).map(e => e.innerText).join("")
+`);
+
+const testAsyncio = (revision, result) => testProgram(revision, result, 'asyncio', [
+  'import asyncio, time',
+  'log = []',
+  '',
+  'async def worker(name, delay, count):',
+  '    for i in range(count):',
+  '        log.append(name)',
+  '        await asyncio.sleep_ms(delay)',
+  '    return name',
+  '',
+  'async def bad():',
+  '    await asyncio.sleep_ms(5)',
+  '    raise ValueError("boom")',
+  '',
+  'async def forever():',
+  '    try:',
+  '        while True:',
+  '            await asyncio.sleep(1)',
+  '    except asyncio.CancelledError:',
+  '        log.append("cancelled")',
+  '        raise',
+  '',
+  'class Counter:',
+  '    async def __aenter__(self):',
+  '        await asyncio.sleep_ms(1)',
+  '        return self',
+  '',
+  '    async def __aexit__(self, *_):',
+  '        log.append("exit")',
+  '',
+  '    def __aiter__(self):',
+  '        self.n = 0',
+  '        return self',
+  '',
+  '    async def __anext__(self):',
+  '        await asyncio.sleep_ms(1)',
+  '        self.n += 1',
+  '        if self.n > 3:',
+  '            raise StopAsyncIteration',
+  '        return self.n',
+  '',
+  'async def user(lock, n):',
+  '    async with lock:',
+  '        log.append(n)',
+  '        await asyncio.sleep_ms(5)',
+  '        log.append(n)',
+  '',
+  'async def set_later(event):',
+  '    await asyncio.sleep_ms(10)',
+  '    event.set()',
+  '',
+  'async def main():',
+  '    assert await asyncio.gather(worker("a", 30, 3), worker("b", 30, 3)) == ["a", "b"]',
+  '    assert log == ["a", "b", "a", "b", "a", "b"], log',
+  '    # A task that does not await blocks the others, as on the board.',
+  '    task = asyncio.create_task(worker("c", 5, 1000))',
+  '    await asyncio.sleep_ms(50)',
+  '    before = len(log)',
+  '    time.sleep_ms(100)',
+  '    assert len(log) == before > 6',
+  '    task.cancel()',
+  '    try:',
+  '        await task',
+  '        assert False',
+  '    except asyncio.CancelledError:',
+  '        assert task.done()',
+  '    try:',
+  '        await asyncio.gather(bad(), worker("d", 1, 1))',
+  '        assert False',
+  '    except ValueError as error:',
+  '        assert str(error) == "boom"',
+  '    results = await asyncio.gather(bad(), worker("d", 1, 1), return_exceptions=True)',
+  '    assert isinstance(results[0], ValueError) and results[1] == "d"',
+  '    try:',
+  '        await asyncio.wait_for(forever(), 0.05)',
+  '        assert False',
+  '    except asyncio.TimeoutError:',
+  '        assert log[-1] == "cancelled", log',
+  '    async with Counter() as counter:',
+  '        assert [n async for n in counter] == [1, 2, 3]',
+  '        total = 0',
+  '        async for n in counter:',
+  '            total += n',
+  '        assert total == 6',
+  '    assert log[-1] == "exit"',
+  '    event, lock = asyncio.Event(), asyncio.Lock()',
+  '    asyncio.create_task(set_later(event))',
+  '    assert await event.wait() and event.is_set()',
+  '    await asyncio.gather(user(lock, 1), user(lock, 2))',
+  '    assert log[-4:] == [1, 1, 2, 2], log',
+  '    asyncio.create_task(worker("left", 1, 1000))',
+  '    return "done"',
+  '',
+  'assert asyncio.run(main()) == "done"',
+  'asyncio.new_event_loop()',
+  'assert asyncio.run(worker("again", 1, 2)) == "again"',
+  'time.sleep_ms(50)',
+  'assert "left" not in log, "a task outlived its loop"',
+]);
+
+const testAioble = (revision, result) => testProgram(revision, result, 'aioble', [
+  'import asyncio, struct, time',
+  'import aioble',
+  'import bluetooth',
+  'service = aioble.Service(bluetooth.UUID(0x181A))',
+  'value = aioble.Characteristic(service, bluetooth.UUID(0x2A6E), read=True, notify=True)',
+  'aioble.register_services(service)',
+  'value.write(struct.pack("<hB", -300, 7), send_update=True)',
+  'assert struct.unpack("<hB", value.read()) == (-300, 7)',
+  'assert struct.unpack("<f", struct.pack("<f", 1.5)) == (1.5,) and struct.calcsize("<hHB") == 5',
+  '',
+  'async def main():',
+  '    start = time.ticks_ms()',
+  '    async with aioble.scan(300, interval_us=30000, window_us=30000, active=True) as scanner:',
+  '        async for found in scanner:',
+  '            assert False, "no device is there"',
+  '    assert time.ticks_diff(time.ticks_ms(), start) >= 300',
+  '    try:',
+  '        async with await aioble.advertise(100000, name="STeaMi", timeout_ms=200) as connection:',
+  '            assert False, "no device is there"',
+  '    except asyncio.TimeoutError:',
+  '        print("advertised")',
+  '',
+  'asyncio.run(main())',
+]);
+
+async function testTasksStop(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // avance/trois-taches of the sample: three tasks, one waits for an interrupt. They all stop with the program.
+    await startProgram(browser, revision, [
+      'import asyncio',
+      'from machine import Pin',
+      'button = Pin("A_BUTTON", Pin.IN, Pin.PULL_UP)',
+      'pressed = asyncio.ThreadSafeFlag()',
+      'button.irq(lambda pin: pressed.set(), Pin.IRQ_FALLING, hard=True)',
+      '',
+      'async def every(name, delay):',
+      '    while True:',
+      '        print(name)',
+      '        await asyncio.sleep_ms(delay)',
+      '',
+      'async def count():',
+      '    presses = 0',
+      '    while True:',
+      '        await pressed.wait()',
+      '        presses += 1',
+      '        print("presses:", presses)',
+      '',
+      'async def main():',
+      '    asyncio.create_task(every("fast", 100))',
+      '    asyncio.create_task(every("slow", 300))',
+      '    asyncio.create_task(count())',
+      '    await asyncio.sleep(60)',
+      '',
+      'asyncio.run(main())',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    const times = async word => (await consoleText()).split(word).length - 1;
+    await until('two tasks in turn', async () => await times('fast') > 6 && await times('slow') > 2, 30000);
+    for (let press = 1; press <= 2; press++) {
+      await evaluate('void $("#steami-a-button_slider").slider("value", 1)');
+      await until('press ' + press, async () => (await consoleText()).includes('presses: ' + press));
+      await evaluate('void $("#steami-a-button_slider").slider("value", 0)');
+    }
+    const error = await pageError(evaluate);
+    if (error) throw new Error(error);
+    await evaluate('void Simulator.stop()');
+    await delay(500);
+    const stopped = await consoleText();
+    await delay(1000);
+    if (await consoleText() !== stopped) throw new Error('The tasks go on after the stop');
+    await evaluate('document.querySelector("#simulator_replay").click()');
+    // The console may keep the text of the first run.
+    const added = async () => (await consoleText()).replace(stopped, '');
+    await until('second run', async () => (await added()).split('fast').length > 6, 30000);
+    if ((await added()).includes('presses:')) throw new Error('A press of the first run is counted in the second one');
+  } catch (error) {
+    const failure = revision + '-taches-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function testJacdac(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // The library of the board, with no module on the connector: it says so once, then gives its empty readings.
+    await startProgram(browser, revision, [
+      'import jacdac',
+      'from jacdac import KeycapButton, LightSensor, MagnetSensor, RgbRing, RotaryButton, Slider',
+      'assert jacdac.devices() == []',
+      'button, ring = KeycapButton(), RgbRing()',
+      'for _ in range(2):',
+      '    assert not button.is_connected() and not button.was_pressed() and button.get_presses() == 0',
+      'for value in (LightSensor().light_level(), MagnetSensor().strength(), RotaryButton().position(), Slider().position()):',
+      '    assert value != value, value',
+      'ring.fill((255, 0, 0))',
+      'ring.set_pixel(0, (0, 255, 0))',
+      'ring.show()',
+      'assert ring.num_pixels() == 0',
+      'assert not Slider.choose("Move a slider", timeout_ms=300).is_connected()',
+      'print("jacdac ok")',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    const failed = () => evaluate(`
+      [...document.querySelectorAll("#error-message")].filter(e => e.getClientRects().length).map(e => e.innerText).join("")
+    `);
+    await until('jacdac without a module', async () => {
+      const error = await failed();
+      if (error) throw new Error('jacdac failed: ' + error.slice(0, 300));
+      return (await consoleText()).includes('jacdac ok');
+    }, 30000);
+    const missing = (await consoleText()).match(/Keycap button: not on the Jacdac bus \(J01\)/g) ?? [];
+    if (missing.length !== 1) throw new Error('The missing button is said ' + missing.length + ' times');
+  } catch (error) {
+    const failure = revision + '-jacdac-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testBleBytes(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1431,7 +1755,6 @@ function isFirmwareBenchmark(code) {
 }
 
 function classifyWikiError(example, revision, message, consoleText) {
-  if (/SyntaxError/.test(message) && /^\s*async def\s/m.test(example.code)) return 'asyncio_non_pris_en_charge';
   const source = example.source ?? '';
   const intentionalExit = /^SystemExit:/.test(message);
   if (intentionalExit && source.endsWith('/steami_config/examples/erase_config.py') &&
@@ -1643,6 +1966,12 @@ if (options.wiki) {
     await testRunIsolation(revision, isolationResult);
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
+      ['random.getrandbits comme sur la carte', testRandomBits],
+      ['Fonctions appelées dans une compréhension de dictionnaire ou d’ensemble', testComprehensions],
+      ['Bibliothèque jacdac sans module branché', testJacdac],
+      ['Tâches asyncio : syntaxe, attentes, annulation', testAsyncio],
+      ['Tâches asyncio : arrêt et relance du programme', testTasksStop],
+      ['aioble sans voisin, et struct', testAioble],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
@@ -1674,7 +2003,6 @@ const labels = {
   a_verifier: 'Aucune sortie observée',
   benchmark_materiel: 'Benchmark à exécuter sur carte',
   demarrage_non_observe: 'Démarrage non observé',
-  asyncio_non_pris_en_charge: 'Syntaxe asynchrone indisponible',
   capteur_absent: 'Capteur absent sur cette révision',
   ecran_absent: 'Pilote incompatible avec l’écran de cette révision',
   fichiers_requis: 'Fichiers annexes requis',
