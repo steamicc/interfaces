@@ -8192,7 +8192,11 @@
         "flashSuccess": "MicroPython {{version}} installed successfully! Waiting for the board to restart...",
         "postFlashNoReply": "MicroPython did not respond after installation: press the Reset button on the STeaMi and try again.",
         "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again.",
-        "uploadFsError": "The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again."
+        "uploadFsError": "The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again.",
+        "libraryInstalling": "Installing the library {{libraries}} on the board...",
+        "libraryDownloadError": "The library {{libraries}} cannot be downloaded: check the Internet connection, reload the page and try again.",
+        "libraryFlashFull": "The memory of the board is full: the library {{libraries}} cannot be installed. Delete files from the board and try again.",
+        "libraryInstallError": "The library {{libraries}} cannot be installed on the board ({{error}}). Press Reset and try again."
       },
       "errors": {
         "noDevice": "No STeaMi board selected.",

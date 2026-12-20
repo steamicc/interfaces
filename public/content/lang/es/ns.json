@@ -8192,7 +8192,11 @@
         "flashSuccess": "¡MicroPython {{version}} se instaló correctamente! Esperando a que la placa se reinicie...",
         "postFlashNoReply": "MicroPython no responde tras la instalación: pulse el botón Reset de la STeaMi y vuelva a intentarlo.",
         "boardBusy": "La placa STeaMi no responde: es posible que otra herramienta o un programa en ejecución la esté ocupando. Pulse Reset y vuelva a intentarlo.",
-        "uploadFsError": "No se puede escribir el programa en la carpeta /flash de la placa STeaMi ({{error}}). Pulse Reset y vuelva a intentarlo."
+        "uploadFsError": "No se puede escribir el programa en la carpeta /flash de la placa STeaMi ({{error}}). Pulse Reset y vuelva a intentarlo.",
+        "libraryInstalling": "Instalando la biblioteca {{libraries}} en la placa...",
+        "libraryDownloadError": "No se puede descargar la biblioteca {{libraries}}: compruebe la conexión a Internet, recargue la página y vuelva a intentarlo.",
+        "libraryFlashFull": "La memoria de la placa está llena: no se puede instalar la biblioteca {{libraries}}. Borre archivos de la placa y vuelva a intentarlo.",
+        "libraryInstallError": "No se puede instalar la biblioteca {{libraries}} en la placa ({{error}}). Pulse Reset y vuelva a intentarlo."
       },
       "errors": {
         "noDevice": "No se ha seleccionado ninguna placa STeaMi.",

@@ -8192,7 +8192,11 @@
         "flashSuccess": "تم تثبيت MicroPython {{version}} بنجاح! في انتظار إعادة تشغيل اللوحة...",
         "postFlashNoReply": "لم يستجب MicroPython بعد التثبيت: اضغط على زر Reset في STeaMi ثم أعد المحاولة.",
         "boardBusy": "لوحة STeaMi لا تستجيب: ربما تشغلها أداة أخرى أو برنامج قيد التشغيل. اضغط على Reset ثم أعد المحاولة.",
-        "uploadFsError": "تعذّرت كتابة البرنامج في المجلد /flash على لوحة STeaMi ({{error}}). اضغط على Reset ثم أعد المحاولة."
+        "uploadFsError": "تعذّرت كتابة البرنامج في المجلد /flash على لوحة STeaMi ({{error}}). اضغط على Reset ثم أعد المحاولة.",
+        "libraryInstalling": "جارٍ تثبيت المكتبة {{libraries}} على اللوحة...",
+        "libraryDownloadError": "تعذّر تنزيل المكتبة {{libraries}}: تحقق من الاتصال بالإنترنت، وأعد تحميل الصفحة ثم أعد المحاولة.",
+        "libraryFlashFull": "ذاكرة اللوحة ممتلئة: تعذّر تثبيت المكتبة {{libraries}}. احذف ملفات من اللوحة ثم أعد المحاولة.",
+        "libraryInstallError": "تعذّر تثبيت المكتبة {{libraries}} على اللوحة ({{error}}). اضغط على Reset ثم أعد المحاولة."
       },
       "errors": {
         "noDevice": "لم يتم تحديد أي لوحة STeaMi.",
