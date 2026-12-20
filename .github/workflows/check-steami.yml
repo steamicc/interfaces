@@ -62,10 +62,17 @@ jobs:
             openInterface/steami/assets/js/simulator/asyncSyntax.test.js \
             openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.test.js
 
+      - name: Check that the blocks generate the Python of the previous editor, except for the names adopted from the beta
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/compare-generated-python.mjs compare \
+              --reference interfaces/.github/scripts/fixtures/steami-golden/reference.json \
+              --frozen interfaces/.github/scripts/fixtures/steami-golden/beta-new-blocks.json
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: 3d5cb09ca636043afcccc97ed918295480b948aa # lib main with the blocks test that accepts the names of the beta (micropython-steami-lib#821)
+          ref: 3d5cb09ca636043afcccc97ed918295480b948aa # lib main with the blocks test that accepts the names of the beta (micropython-steami-lib#823 and #824 fix its extractor and the wait_for_press simulation)
           path: validator
           persist-credentials: false
 
@@ -79,13 +86,6 @@ jobs:
           bash interfaces/.github/scripts/extract-steami-blocks.sh interfaces validator \
             > "$RUNNER_TEMP/vittascience-steami-blocks.json"
           cp "$RUNNER_TEMP/vittascience-steami-blocks.json" validator/tests/golden/
-
-      - name: Check that the blocks generate the Python of the previous editor, except for the names adopted from the beta
-        run: |
-          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
-            node interfaces/.github/scripts/compare-generated-python.mjs compare \
-              --reference interfaces/.github/scripts/fixtures/steami-golden/reference.json \
-              --frozen interfaces/.github/scripts/fixtures/steami-golden/beta-new-blocks.json
 
       - name: Run generated programs against V1a, V1b and V1c mocks
         working-directory: validator
