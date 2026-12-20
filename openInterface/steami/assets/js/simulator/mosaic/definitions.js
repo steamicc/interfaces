@@ -222,6 +222,12 @@ Simulator.Mosaic.addSpecificSkulptFunctions = function () {
         }
         return importMain(name, dump, SteamiAsyncSyntax.rewrite(body), suspend);
     };
+    // The modules that come with a program may use async too. Skulpt takes this function after this call (initSkulpt).
+    const builtinRead = Simulator.builtinRead;
+    Simulator.builtinRead = (file) => Sk.misceval.chain(
+        builtinRead(file),
+        (source) => file.endsWith(".py") ? SteamiAsyncSyntax.rewrite(source) : source
+    );
     for (const name of ["_async", "_await", "_with", "_for"]) {
         Sk.builtins["_sim" + name] = new Sk.builtin.func((value) => Sk.misceval.chain(
             Sk.importModule("asyncio", false, true),
