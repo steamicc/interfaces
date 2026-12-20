@@ -113,18 +113,21 @@ const steamiRadioTake = (want, block) => {
 const steamiVariable = (block, name) => Blockly.Python.nameDB_.getName(block.getFieldValue(name), Blockly.Names.NameType.VARIABLE);
 
 // `!= None` as steami.cc writes it: its programs come back unchanged
+// The helper first: the functions of the blocks inside come after it in the program.
 const onSteamiRadio = (want) => (block) => {
+    const take = steamiRadioTake(want, block);
     const variable = steamiVariable(block, "VAR");
     const branchCode = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
-    return `${variable} = ${steamiRadioTake(want, block)}` + NEWLINE + `if ${variable} != None:` + NEWLINE + branchCode;
+    return `${variable} = ${take}` + NEWLINE + `if ${variable} != None:` + NEWLINE + branchCode;
 };
 Blockly.Python.communication_steami_onRadioDataReceived = onSteamiRadio(0);
 Blockly.Python.communication_steami_onRadioNumberReceived = onSteamiRadio(1);
 
 Blockly.Python.communication_steami_onRadioValueReceived = function (block) {
+    const take = steamiRadioTake(2, block);
     const name = steamiVariable(block, "VAR_NAME");
     const branchCode = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
-    return `${name}, ${steamiVariable(block, "VAR_VALUE")} = ${steamiRadioTake(2, block)}` + NEWLINE + `if ${name} != None:` + NEWLINE + branchCode;
+    return `${name}, ${steamiVariable(block, "VAR_VALUE")} = ${take}` + NEWLINE + `if ${name} != None:` + NEWLINE + branchCode;
 };
 
 // File of the USB drive
