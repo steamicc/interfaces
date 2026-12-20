@@ -774,7 +774,9 @@ export default class Python2Blocks {
 			}
 		}
 		if (utils.prototypeBlocks[identifier]) {
-			if (identifier === 'str') {
+			// text_join_simple writes str() back around its values, the other operators do not (ex: name + str(x))
+			const keepsStr = parent?.type === 'binary_operator' && (parent.children[1].text !== '+' || utils.checkForStringLiteralOnly(parent).length === 0);
+			if (identifier === 'str' && !keepsStr) {
 				for (const child of statementsNode) {
 					if (child.type === 'call') {
 						// crossroad: the learned blocks too (ex: "print(str(robot.get_angle()))")
@@ -783,7 +785,7 @@ export default class Python2Blocks {
 				}
 			}
 			// avoid forcing the type of the variable in case of print, maybe redondant with the previous condition - need to check - also dosent work for nested parent inside the print function
-			if (statementsNode.length > 0 && identifier === 'str' && (parent.text.match(/print/g) || parent.type === 'binary_operator')) {
+			if (statementsNode.length > 0 && identifier === 'str' && !keepsStr && (parent.text.match(/print/g) || parent.type === 'binary_operator')) {
 				return this.getBlockType(statementsNode[0], node);
 			}
 

@@ -1657,6 +1657,31 @@ print('a' + str(x) + 'b')
     regenMustInclude: ["print('a' + str(x) + 'b')"],
   },
   {
+    // steamicc/interfaces#251: joined to a name, str() is not written back by a
+    // join block. Without it the program adds a text and a number.
+    name: 'str-joined-to-a-name',
+    code: `nom = 'LED'
+x = 1.234
+n = 3
+print(nom + str(round(x, 2)) + ' mA')
+print(nom + ' : ' + str(round(x - n, 2)) + " mA d'écart")
+print(nom + str(n))
+a = nom + str(n)
+b = str(round(x, 1)) + nom
+c = nom + str(n + 1)
+d = str(n) * 2
+if nom == str(round(x)):
+    print(str(round(x)) + ' V')
+print(str(round(x, 2)))
+`,
+    expectTypes: ['variables_force_type', 'math_arithmetic', 'text_join_simple'],
+    regenMustInclude: [
+      "nom + str(round(x, 2))", "str(round(x - n, 2))", 'a = nom + str(n)', 'b = str(round(x, 1)) + nom',
+      'c = nom + str(n + 1)', 'd = str(n) * 2', 'nom == str(round(x))',
+      "print(str(round(x)) + ' V')", 'print(str(round(x, 2)))'],
+    regenMustExclude: ['str(str('],
+  },
+  {
     // steamicc/interfaces#124: the graph block writes its own utime.sleep_ms(50).
     name: 'graph-serial-write-absorbs-its-pause',
     code: `from steami import Temperature
