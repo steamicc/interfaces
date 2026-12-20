@@ -1763,6 +1763,27 @@ if steami.Steami.has(steami.Function.SCREEN) and steami.Steami.is_v1c():
     regenMustInclude: ['Steami.release_name()', 'Steami.has(Function.SCREEN)', 'Steami.claim(Chip.BME280)'],
   },
   {
+    // steamicc/interfaces#256: a decorator runs before the "on start" block.
+    name: 'imports-before-the-functions-kept-as-code',
+    code: String.raw`import micropython
+from time import ticks_ms, ticks_diff
+
+@micropython.native
+def somme(n):
+    return n
+
+def relire():
+    import gc
+    gc.collect()
+
+print(somme(1), ticks_diff(ticks_ms(), 0))
+relire()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustMatch: ['^\\s*import micropython\\n[^@]*@micropython\\.native\\ndef somme', 'ticks_ms, ticks_diff\\n[^@]*@', 'def relire\\(\\):\\n    import gc\\n'],
+  },
+  {
     name: 'steami-screen-module-screen',
     code: `import steami_screen
 screen = steami_screen.Screen(display)
@@ -1784,7 +1805,7 @@ screen.show()
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['display_steami_show'],
-    regenMustMatch: ['import steami_screen\\nscreen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
+    regenMustMatch: ['import steami_screen\\n+screen = steami_screen\\.Screen\\(display\\)\\n[^\\n]*color=steami_screen\\.RED\\)\\nscreen\\.show\\(\\)'],
   },
   {
     // steamicc/interfaces#73: the shared converter turns any .format() call into

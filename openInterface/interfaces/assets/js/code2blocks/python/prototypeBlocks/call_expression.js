@@ -274,6 +274,11 @@ Blockly.Python['untranslatable_block'] = function (block) {
 		Blockly.Python.userFunctions_['untranslatable_' + definition] = code + '\n';
 		return '';
 	}
+	// import of the "on start" block: with the other imports, before the functions using it
+	if (/^(import|from)\s/.test(code) && /^(scratch_)?on_start$/.test(block.getSurroundParent()?.type) && Blockly.Python.imports_) {
+		Blockly.Python.addImport('untranslatable_' + code, code);
+		return '';
+	}
 	return `${code}\n`;
 };
 
