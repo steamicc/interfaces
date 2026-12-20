@@ -460,6 +460,48 @@ async function testRandomBits(revision, result) {
   }
 }
 
+async function testJacdac(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // The library of the board, with no module on the connector: it says so once, then gives its empty readings.
+    await startProgram(browser, revision, [
+      'import jacdac',
+      'from jacdac import KeycapButton, LightSensor, MagnetSensor, RgbRing, RotaryButton, Slider',
+      'assert jacdac.devices() == []',
+      'button, ring = KeycapButton(), RgbRing()',
+      'for _ in range(2):',
+      '    assert not button.is_connected() and not button.was_pressed() and button.get_presses() == 0',
+      'for value in (LightSensor().light_level(), MagnetSensor().strength(), RotaryButton().position(), Slider().position()):',
+      '    assert value != value, value',
+      'ring.fill((255, 0, 0))',
+      'ring.set_pixel(0, (0, 255, 0))',
+      'ring.show()',
+      'assert ring.num_pixels() == 0',
+      'assert not Slider.choose("Move a slider", timeout_ms=300).is_connected()',
+      'print("jacdac ok")',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    const failed = () => evaluate(`
+      [...document.querySelectorAll("#error-message")].filter(e => e.getClientRects().length).map(e => e.innerText).join("")
+    `);
+    await until('jacdac without a module', async () => {
+      const error = await failed();
+      if (error) throw new Error('jacdac failed: ' + error.slice(0, 300));
+      return (await consoleText()).includes('jacdac ok');
+    }, 30000);
+    const missing = (await consoleText()).match(/Keycap button: not on the Jacdac bus \(J01\)/g) ?? [];
+    if (missing.length !== 1) throw new Error('The missing button is said ' + missing.length + ' times');
+  } catch (error) {
+    const failure = revision + '-jacdac-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testBleBytes(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1681,6 +1723,7 @@ if (options.wiki) {
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
       ['random.getrandbits comme sur la carte', testRandomBits],
+      ['Bibliothèque jacdac sans module branché', testJacdac],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
