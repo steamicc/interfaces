@@ -460,6 +460,38 @@ async function testRandomBits(revision, result) {
   }
 }
 
+async function testComprehensions(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // A function called in the element of a dict or set comprehension: Skulpt did not know its name.
+    await startProgram(browser, revision, [
+      'r = {"a": (1, -2), "b": (3, 9)}',
+      'assert {n: max(v) for n, v in r.items()} == {"a": 1, "b": 9}',
+      'assert {abs(n) for n in (-1, 1, 2)} == {1, 2}',
+      'def nested(limit):',
+      '    return {str(n): {k: max(k, limit) for k in (1, 5)} for n, (x, y) in r.items() if abs(y) < limit}',
+      'assert nested(4) == {"a": {1: 4, 5: 5}}, nested(4)',
+      'assert [abs(n) for n in (-1, 2)] == [1, 2]',
+      'print("comprehensions ok")',
+      '',
+    ].join('\n'));
+    await until('comprehensions', async () => {
+      const error = await evaluate(`
+        [...document.querySelectorAll("#error-message")].filter(e => e.getClientRects().length).map(e => e.innerText).join("")
+      `);
+      if (error) throw new Error('comprehensions failed: ' + error.slice(0, 300));
+      return (await evaluate('document.querySelector("#console").innerText')).includes('comprehensions ok');
+    }, 30000);
+  } catch (error) {
+    const failure = revision + '-comprehensions-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testJacdac(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1723,6 +1755,7 @@ if (options.wiki) {
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
       ['random.getrandbits comme sur la carte', testRandomBits],
+      ['Fonctions appelées dans une compréhension de dictionnaire ou d’ensemble', testComprehensions],
       ['Bibliothèque jacdac sans module branché', testJacdac],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
