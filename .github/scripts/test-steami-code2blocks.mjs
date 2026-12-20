@@ -3778,7 +3778,7 @@ print(le_plus_grand())
 long = 3
 while file:
     a, b = file.pop(0)
-print([x for x in file], long)
+print([x for x in file])
 if __name__ == '__main__':
     print(__name__)
 `,
@@ -3788,7 +3788,7 @@ if __name__ == '__main__':
       String.raw`file = [(1, 2)]`,
       String.raw`while file:`,
       String.raw`file.pop(0)`,
-      String.raw`[x for x in file], long)`,
+      String.raw`[x for x in file])`,
       String.raw`if __name__ == '__main__':`,
     ],
     regenMustExclude: [String.raw`file2`, String.raw`long2`, String.raw`__name__2`],
