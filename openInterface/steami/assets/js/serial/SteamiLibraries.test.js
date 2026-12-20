@@ -239,6 +239,17 @@ test('only the missing or different files are written', { timeout: 20000 }, asyn
 	assert.deepStrictEqual(ctx.files()['demo_extra.mpy'], LIBRARY_FILES['demo_extra.mpy']);
 });
 
+test('the temporary file of an installation that got no answer is gone after the next one', { timeout: 20000 }, async (t) => {
+	// https://github.com/steamicc/interfaces/issues/282: the page gave up, the board kept an empty file.
+	const ctx = await connect(t);
+	fs.mkdirSync(path.join(ctx.board.root, 'lib'));
+	fs.writeFileSync(path.join(ctx.board.root, 'lib/demo.mpy.steami-tmp'), '');
+	fs.writeFileSync(path.join(ctx.board.root, 'lib/demo_extra.mpy'), 'old');
+	fs.writeFileSync(path.join(ctx.board.root, 'lib/demo_extra.mpy.steami-tmp'), 'partial');
+	assert.strictEqual(await ctx.conn.installLibraries(), true);
+	assert.deepStrictEqual(ctx.files(), LIBRARY_FILES);
+});
+
 test('a program without library sends nothing to the board', { timeout: 20000 }, async (t) => {
 	const ctx = await connect(t, { code: 'import time\n' });
 	assert.strictEqual(await ctx.conn.installLibraries(), true);
