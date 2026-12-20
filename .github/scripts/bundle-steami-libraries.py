@@ -3,7 +3,8 @@
 Run it after a change of STEAMI_FIRMWARE_VERSION (init.js), with the network. It
 takes the .mpy files of the micropython-steami-lib release of that firmware, checks
 them against its SHA256SUMS, and writes:
-- openInterface/steami/assets/lib/<library>/<file>.mpy;
+- openInterface/steami/assets/lib/<library>/<file>.mpy, for the board;
+- the source of these files beside them, <file>.py, for the simulator;
 - openInterface/steami/assets/js/constants/main/libraries.js, their names and sha256.
 check-steami.yml fails when these files are not those of the bundled firmware.
 """
@@ -63,6 +64,8 @@ def main():
             if hashlib.sha256(content).hexdigest() != sums[name]:
                 raise SystemExit(f"{name}: not the sha256 of SHA256SUMS")
             contents[ASSETS / "lib" / library / name] = content
+            source = name.replace(".mpy", ".py")
+            contents[ASSETS / "lib" / library / source] = download(f"{SOURCES}/{version}/lib/{library}/{source}")
             files.append({"name": name, "size": len(content), "sha256": sums[name]})
         libraries.append({"name": library, "files": files})
 
