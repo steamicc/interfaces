@@ -7499,9 +7499,9 @@
    "key": "communication_graphSerialWrite|{}|toolbox|0",
    "type": "communication_graphSerialWrite",
    "source": "toolbox",
-   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"communication_graphSerialWrite\"><mutation items=\"1\"></mutation><value name=\"ADD0\"><block type=\"communication_graphSerialWrite_datasFormat\"><field name=\"NAME\">Donnée1</field></block></value></block>",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"communication_graphSerialWrite\"><mutation items=\"1\"></mutation><value name=\"ADD0\"><block type=\"communication_graphSerialWrite_datasFormat\"><field name=\"NAME\">Donn\u00e9e1</field></block></value></block>",
    "fields": {},
-   "python": "import utime\n\nprint('@Graph:Donnée1:' + str() + '|')\nutime.sleep_ms(50)\n",
+   "python": "import utime\n\nprint('@Graph:Donn\u00e9e1:' + str() + '|')\nutime.sleep_ms(50)\n",
    "revisions": [
     "v1a",
     "v1b",
@@ -13520,9 +13520,9 @@
    "key": "text_comment|{}|toolbox|0",
    "type": "text_comment",
    "source": "toolbox",
-   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"text_comment\"><field name=\"TEXT\">Cette partie du code sert à ...</field></block>",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"text_comment\"><field name=\"TEXT\">Cette partie du code sert \u00e0 ...</field></block>",
    "fields": {},
-   "python": "#Cette partie du code sert à ...\n",
+   "python": "#Cette partie du code sert \u00e0 ...\n",
    "revisions": [
     "v1a",
     "v1b",
@@ -14161,7 +14161,7 @@
    "fields": {
     "LANG": "fr"
    },
-   "python": "def caesar_cipher(text, shift, mode):\n    result = ''\n    for c in text:\n        if c.isalpha():\n            decalage = shift % 26\n            if mode == 'DECODE':\n                decalage = -decalage\n            base = ord('A') if c.isupper() else ord('a')\n            result = result + chr((ord(c) - base + decalage) % 26 + base)\n        else:\n            result = result + c\n    return result\n\ndef caesar_cipher_brute_force(text):\n    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']\n    best_results = []\n    best_score = 0\n    print('Message à décrypter : ' + str(text))\n    print('Tentatives de déchiffrement (force brute) :')\n    for key in range(1, 26):\n        attempt = caesar_cipher(text, key, 'DECODE')\n        score = 0\n        lower_text = attempt.lower()\n        for word in known_words:\n            if word in lower_text:\n                score = score + 1\n        key_text = str(key)\n        if key < 10:\n            key_text = ' ' + str(key_text)\n        print('Clé ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')\n        if score > best_score:\n            best_results = [(key, attempt)]\n            best_score = score\n        elif score == best_score:\n            best_results.append((key, attempt))\n    print('\\nMeilleure(s) correspondance(s) :')\n    for best in best_results:\n        key_text = str(best[0])\n        if best[0] < 10:\n            key_text = ' ' + str(key_text)\n        print('>> Clé ' + str(key_text) + ' : ' + str(best[1]))\n    return [best[1] for best in best_results]\n\nresult = caesar_cipher_brute_force('Erqmrxu hw elhqyhqxh vxu Ylwwdvflhqfh')\n",
+   "python": "def caesar_cipher(text, shift, mode):\n    result = ''\n    for c in text:\n        if c.isalpha():\n            decalage = shift % 26\n            if mode == 'DECODE':\n                decalage = -decalage\n            base = ord('A') if c.isupper() else ord('a')\n            result = result + chr((ord(c) - base + decalage) % 26 + base)\n        else:\n            result = result + c\n    return result\n\ndef caesar_cipher_brute_force(text):\n    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']\n    best_results = []\n    best_score = 0\n    print('Message \u00e0 d\u00e9crypter : ' + str(text))\n    print('Tentatives de d\u00e9chiffrement (force brute) :')\n    for key in range(1, 26):\n        attempt = caesar_cipher(text, key, 'DECODE')\n        score = 0\n        lower_text = attempt.lower()\n        for word in known_words:\n            if word in lower_text:\n                score = score + 1\n        key_text = str(key)\n        if key < 10:\n            key_text = ' ' + str(key_text)\n        print('Cl\u00e9 ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')\n        if score > best_score:\n            best_results = [(key, attempt)]\n            best_score = score\n        elif score == best_score:\n            best_results.append((key, attempt))\n    print('\\nMeilleure(s) correspondance(s) :')\n    for best in best_results:\n        key_text = str(best[0])\n        if best[0] < 10:\n            key_text = ' ' + str(key_text)\n        print('>> Cl\u00e9 ' + str(key_text) + ' : ' + str(best[1]))\n    return [best[1] for best in best_results]\n\nresult = caesar_cipher_brute_force('Erqmrxu hw elhqyhqxh vxu Ylwwdvflhqfh')\n",
    "revisions": [
     "v1a",
     "v1b",
@@ -14176,7 +14176,7 @@
    "fields": {
     "LANG": "en"
    },
-   "python": "def caesar_cipher(text, shift, mode):\n    result = ''\n    for c in text:\n        if c.isalpha():\n            decalage = shift % 26\n            if mode == 'DECODE':\n                decalage = -decalage\n            base = ord('A') if c.isupper() else ord('a')\n            result = result + chr((ord(c) - base + decalage) % 26 + base)\n        else:\n            result = result + c\n    return result\n\ndef caesar_cipher_brute_force(text):\n    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']\n    best_results = []\n    best_score = 0\n    print('Message à décrypter : ' + str(text))\n    print('Tentatives de déchiffrement (force brute) :')\n    for key in range(1, 26):\n        attempt = caesar_cipher(text, key, 'DECODE')\n        score = 0\n        lower_text = attempt.lower()\n        for word in known_words:\n            if word in lower_text:\n                score = score + 1\n        key_text = str(key)\n        if key < 10:\n            key_text = ' ' + str(key_text)\n        print('Clé ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')\n        if score > best_score:\n            best_results = [(key, attempt)]\n            best_score = score\n        elif score == best_score:\n            best_results.append((key, attempt))\n    print('\\nMeilleure(s) correspondance(s) :')\n    for best in best_results:\n        key_text = str(best[0])\n        if best[0] < 10:\n            key_text = ' ' + str(key_text)\n        print('>> Clé ' + str(key_text) + ' : ' + str(best[1]))\n    return [best[1] for best in best_results]\n\nresult = caesar_cipher_brute_force('Erqmrxu hw elhqyhqxh vxu Ylwwdvflhqfh')\n",
+   "python": "def caesar_cipher(text, shift, mode):\n    result = ''\n    for c in text:\n        if c.isalpha():\n            decalage = shift % 26\n            if mode == 'DECODE':\n                decalage = -decalage\n            base = ord('A') if c.isupper() else ord('a')\n            result = result + chr((ord(c) - base + decalage) % 26 + base)\n        else:\n            result = result + c\n    return result\n\ndef caesar_cipher_brute_force(text):\n    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']\n    best_results = []\n    best_score = 0\n    print('Message \u00e0 d\u00e9crypter : ' + str(text))\n    print('Tentatives de d\u00e9chiffrement (force brute) :')\n    for key in range(1, 26):\n        attempt = caesar_cipher(text, key, 'DECODE')\n        score = 0\n        lower_text = attempt.lower()\n        for word in known_words:\n            if word in lower_text:\n                score = score + 1\n        key_text = str(key)\n        if key < 10:\n            key_text = ' ' + str(key_text)\n        print('Cl\u00e9 ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')\n        if score > best_score:\n            best_results = [(key, attempt)]\n            best_score = score\n        elif score == best_score:\n            best_results.append((key, attempt))\n    print('\\nMeilleure(s) correspondance(s) :')\n    for best in best_results:\n        key_text = str(best[0])\n        if best[0] < 10:\n            key_text = ' ' + str(key_text)\n        print('>> Cl\u00e9 ' + str(key_text) + ' : ' + str(best[1]))\n    return [best[1] for best in best_results]\n\nresult = caesar_cipher_brute_force('Erqmrxu hw elhqyhqxh vxu Ylwwdvflhqfh')\n",
    "revisions": [
     "v1a",
     "v1b",
@@ -17421,6 +17421,868 @@
    "python": "from steami import Microphone\n\nsteami_microphone = Microphone()\n\nsteami_microphone.set_window(200)\n",
    "revisions": [
     "all"
+   ]
+  },
+  {
+   "key": "display_steami_circle|{}|custom|0",
+   "type": "display_steami_circle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_circle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"RADIUS\"><shadow type=\"math_number\"><field name=\"NUM\">15</field></shadow></value><field name=\"FILL\">TRUE</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">RED</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import RED\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.circle(steami_screen.u(10), steami_screen.u(20), steami_screen.u(15), color=RED, fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_circle|{}|custom|1",
+   "type": "display_steami_circle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_circle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"RADIUS\"><shadow type=\"math_number\"><field name=\"NUM\">15</field></shadow></value><field name=\"FILL\">TRUE</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">GRAY</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import GRAY\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.circle(steami_screen.u(10), steami_screen.u(20), steami_screen.u(15), color=GRAY, fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_circle|{}|custom|2",
+   "type": "display_steami_circle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_circle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"RADIUS\"><shadow type=\"math_number\"><field name=\"NUM\">15</field></shadow></value><field name=\"FILL\">TRUE</field></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.circle(steami_screen.u(10), steami_screen.u(20), steami_screen.u(15), fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_circle|{}|custom|3",
+   "type": "display_steami_circle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_circle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"RADIUS\"><shadow type=\"math_number\"><field name=\"NUM\">15</field></shadow></value><field name=\"FILL\">FALSE</field><value name=\"COLOR\"><block type=\"display_steami_screenColorRgb\"><value name=\"R\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"G\"><shadow type=\"math_number\"><field name=\"NUM\">200</field></shadow></value><value name=\"B\"><shadow type=\"math_number\"><field name=\"NUM\">30</field></shadow></value></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.circle(steami_screen.u(10), steami_screen.u(20), steami_screen.u(15), color=(10, 200, 30))\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_rectangle|{}|custom|0",
+   "type": "display_steami_rectangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_rectangle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"WIDTH\"><shadow type=\"math_number\"><field name=\"NUM\">30</field></shadow></value><value name=\"HEIGHT\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"FILL\">TRUE</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">BLUE</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import BLUE\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.rect(steami_screen.u(10), steami_screen.u(20), steami_screen.u(30), steami_screen.u(12), color=BLUE, fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_rectangle|{}|custom|1",
+   "type": "display_steami_rectangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_rectangle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"WIDTH\"><shadow type=\"math_number\"><field name=\"NUM\">30</field></shadow></value><value name=\"HEIGHT\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"FILL\">TRUE</field></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.rect(steami_screen.u(10), steami_screen.u(20), steami_screen.u(30), steami_screen.u(12), fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_rectangle|{}|custom|2",
+   "type": "display_steami_rectangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_rectangle\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><value name=\"WIDTH\"><shadow type=\"math_number\"><field name=\"NUM\">30</field></shadow></value><value name=\"HEIGHT\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"FILL\">FALSE</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">LIGHT</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import LIGHT\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.rect(steami_screen.u(10), steami_screen.u(20), steami_screen.u(30), steami_screen.u(12), color=LIGHT)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_triangle|{\"FILL\":\"True\"}|custom|0",
+   "type": "display_steami_triangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_triangle\"><value name=\"X0\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"Y0\"><shadow type=\"math_number\"><field name=\"NUM\">24</field></shadow></value><value name=\"X1\"><shadow type=\"math_number\"><field name=\"NUM\">25</field></shadow></value><value name=\"Y1\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"X2\"><shadow type=\"math_number\"><field name=\"NUM\">100</field></shadow></value><value name=\"Y2\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><field name=\"FILL\">True</field></block>",
+   "fields": {
+    "FILL": "True"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.triangle(steami_screen.u(64), steami_screen.u(24), steami_screen.u(25), steami_screen.u(90), steami_screen.u(100), steami_screen.u(90), fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_triangle|{\"FILL\":\"True\"}|custom|1",
+   "type": "display_steami_triangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_triangle\"><value name=\"X0\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"Y0\"><shadow type=\"math_number\"><field name=\"NUM\">24</field></shadow></value><value name=\"X1\"><shadow type=\"math_number\"><field name=\"NUM\">25</field></shadow></value><value name=\"Y1\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"X2\"><shadow type=\"math_number\"><field name=\"NUM\">100</field></shadow></value><value name=\"Y2\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><field name=\"FILL\">True</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">GREEN</field></block></value></block>",
+   "fields": {
+    "FILL": "True"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import GREEN\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.triangle(steami_screen.u(64), steami_screen.u(24), steami_screen.u(25), steami_screen.u(90), steami_screen.u(100), steami_screen.u(90), color=GREEN, fill=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_triangle|{\"FILL\":\"False\"}|custom|0",
+   "type": "display_steami_triangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_triangle\"><value name=\"X0\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"Y0\"><shadow type=\"math_number\"><field name=\"NUM\">24</field></shadow></value><value name=\"X1\"><shadow type=\"math_number\"><field name=\"NUM\">25</field></shadow></value><value name=\"Y1\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"X2\"><shadow type=\"math_number\"><field name=\"NUM\">100</field></shadow></value><value name=\"Y2\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><field name=\"FILL\">False</field></block>",
+   "fields": {
+    "FILL": "False"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.triangle(steami_screen.u(64), steami_screen.u(24), steami_screen.u(25), steami_screen.u(90), steami_screen.u(100), steami_screen.u(90), fill=False)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_triangle|{\"FILL\":\"False\"}|custom|1",
+   "type": "display_steami_triangle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_triangle\"><value name=\"X0\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"Y0\"><shadow type=\"math_number\"><field name=\"NUM\">24</field></shadow></value><value name=\"X1\"><shadow type=\"math_number\"><field name=\"NUM\">25</field></shadow></value><value name=\"Y1\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"X2\"><shadow type=\"math_number\"><field name=\"NUM\">100</field></shadow></value><value name=\"Y2\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><field name=\"FILL\">False</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">GREEN</field></block></value></block>",
+   "fields": {
+    "FILL": "False"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import GREEN\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.triangle(steami_screen.u(64), steami_screen.u(24), steami_screen.u(25), steami_screen.u(90), steami_screen.u(100), steami_screen.u(90), color=GREEN, fill=False)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_arc|{}|custom|0",
+   "type": "display_steami_arc",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_arc\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"RADIUS\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"START\"><shadow type=\"math_number\"><field name=\"NUM\">30</field></shadow></value><value name=\"SWEEP\"><shadow type=\"math_number\"><field name=\"NUM\">120</field></shadow></value><value name=\"WIDTH\"><shadow type=\"math_number\"><field name=\"NUM\">5</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(42), 30, 120, width=steami_screen.u(5))\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_arc|{}|custom|1",
+   "type": "display_steami_arc",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_arc\"><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">64</field></shadow></value><value name=\"RADIUS\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"START\"><shadow type=\"math_number\"><field name=\"NUM\">30</field></shadow></value><value name=\"SWEEP\"><shadow type=\"math_number\"><field name=\"NUM\">120</field></shadow></value><value name=\"WIDTH\"><shadow type=\"math_number\"><field name=\"NUM\">1</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(42), 30, 120, width=steami_screen.u(1))\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|0",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">CENTER</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">YELLOW</field></block></value></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import YELLOW\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER', color=YELLOW)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|1",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">CENTER</field></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|2",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">LEFT</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">YELLOW</field></block></value></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import YELLOW\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER', color=YELLOW)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|3",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">LEFT</field></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|4",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">RIGHT</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">YELLOW</field></block></value></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import YELLOW\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER', color=YELLOW)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|5",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">RIGHT</field></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|6",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">TOP</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">YELLOW</field></block></value></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import YELLOW\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER', color=YELLOW)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|7",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">TOP</field></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|8",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">BOTTOM</field><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">YELLOW</field></block></value></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\nfrom steami_screen import YELLOW\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER', color=YELLOW)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textAt|{\"AT\":\"CENTER\"}|custom|9",
+   "type": "display_steami_textAt",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textAt\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><field name=\"AT\">BOTTOM</field></block>",
+   "fields": {
+    "AT": "CENTER"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at='CENTER')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_addOledText|{}|custom|0",
+   "type": "display_steami_addOledText",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_addOledText\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">4</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">GRAY</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import GRAY\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at=(steami_screen.u(3), steami_screen.u(4)), color=GRAY)\nsteami_screen.show()\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textPixels|{}|custom|0",
+   "type": "display_steami_textPixels",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textPixels\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">4</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">RED</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import RED\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at=(3, 4), color=RED)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textPixels|{}|custom|1",
+   "type": "display_steami_textPixels",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textPixels\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">hi</field></shadow></value><value name=\"X\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value><value name=\"Y\"><shadow type=\"math_number\"><field name=\"NUM\">4</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColorRgb\"><value name=\"R\"><shadow type=\"math_number\"><field name=\"NUM\">1</field></shadow></value><value name=\"G\"><shadow type=\"math_number\"><field name=\"NUM\">2</field></shadow></value><value name=\"B\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('hi', at=(3, 4), color=(1, 2, 3))\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_drawOledLine|{}|custom|0",
+   "type": "display_steami_drawOledLine",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_drawOledLine\"><value name=\"XA\"><shadow type=\"math_number\"><field name=\"NUM\">1</field></shadow></value><value name=\"YA\"><shadow type=\"math_number\"><field name=\"NUM\">2</field></shadow></value><value name=\"XB\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value><value name=\"YB\"><shadow type=\"math_number\"><field name=\"NUM\">4</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">BLUE</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import BLUE\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4), color=BLUE)\nsteami_screen.show()\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_value|{}|custom|0",
+   "type": "display_steami_value",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_value\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"UNIT\"><shadow type=\"text\"><field name=\"TEXT\">C</field></shadow></value><value name=\"LABEL\"><shadow type=\"text\"><field name=\"TEXT\">temp</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">WHITE</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import WHITE\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.value(42, unit='C', label='temp', color=WHITE)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_gauge|{}|custom|0",
+   "type": "display_steami_gauge",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_gauge\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">WHITE</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import WHITE\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.gauge(42, 10, 90, color=WHITE)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_value|{}|custom|1",
+   "type": "display_steami_value",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_value\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"UNIT\"><shadow type=\"text\"><field name=\"TEXT\">C</field></shadow></value><value name=\"LABEL\"><shadow type=\"text\"><field name=\"TEXT\">temp</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">GRAY</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import GRAY\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.value(42, unit='C', label='temp', color=GRAY)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_gauge|{}|custom|1",
+   "type": "display_steami_gauge",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_gauge\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">GRAY</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import GRAY\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.gauge(42, 10, 90, color=GRAY)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_value|{}|custom|2",
+   "type": "display_steami_value",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_value\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"UNIT\"><shadow type=\"text\"><field name=\"TEXT\">C</field></shadow></value><value name=\"LABEL\"><shadow type=\"text\"><field name=\"TEXT\">temp</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">DARK</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import DARK\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.value(42, unit='C', label='temp', color=DARK)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_gauge|{}|custom|2",
+   "type": "display_steami_gauge",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_gauge\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">DARK</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import DARK\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.gauge(42, 10, 90, color=DARK)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_value|{}|custom|3",
+   "type": "display_steami_value",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_value\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"UNIT\"><shadow type=\"text\"><field name=\"TEXT\">C</field></shadow></value><value name=\"LABEL\"><shadow type=\"text\"><field name=\"TEXT\">temp</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">LIGHT</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import LIGHT\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.value(42, unit='C', label='temp', color=LIGHT)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_gauge|{}|custom|3",
+   "type": "display_steami_gauge",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_gauge\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">LIGHT</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import LIGHT\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.gauge(42, 10, 90, color=LIGHT)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_value|{}|custom|4",
+   "type": "display_steami_value",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_value\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"UNIT\"><shadow type=\"text\"><field name=\"TEXT\">C</field></shadow></value><value name=\"LABEL\"><shadow type=\"text\"><field name=\"TEXT\">temp</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">RED</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import RED\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.value(42, unit='C', label='temp', color=RED)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_gauge|{}|custom|4",
+   "type": "display_steami_gauge",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_gauge\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value><value name=\"COLOR\"><block type=\"display_steami_screenColor\"><field name=\"COLOR\">RED</field></block></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\nfrom steami_screen import RED\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.gauge(42, 10, 90, color=RED)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_value|{}|custom|5",
+   "type": "display_steami_value",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_value\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"UNIT\"><shadow type=\"text\"><field name=\"TEXT\">C</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.value(42, unit='C')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_gauge|{}|custom|5",
+   "type": "display_steami_gauge",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_gauge\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">10</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.gauge(42, 10, 90)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_bar|{}|custom|0",
+   "type": "display_steami_bar",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_bar\"><value name=\"VALUE\"><shadow type=\"math_number\"><field name=\"NUM\">42</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">90</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.bar(42, 90)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_title|{}|custom|0",
+   "type": "display_steami_title",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_title\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">Titre</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.title('Titre')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_subtitle|{}|custom|0",
+   "type": "display_steami_subtitle",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_subtitle\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">Sous titre</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.subtitle('Sous titre')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_scroll|{}|custom|0",
+   "type": "display_steami_scroll",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_scroll\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">long texte</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.scroll('long texte')\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_graph|{}|custom|0",
+   "type": "display_steami_graph",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_graph\"><value name=\"DATA\"><block type=\"lists_create_with\"><mutation items=\"2\"></mutation><value name=\"ADD0\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value><value name=\"ADD1\"><shadow type=\"math_number\"><field name=\"NUM\">9</field></shadow></value></block></value><value name=\"MIN\"><shadow type=\"math_number\"><field name=\"NUM\">-5</field></shadow></value><value name=\"MAX\"><shadow type=\"math_number\"><field name=\"NUM\">50</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.graph([3, 9], -5, 50)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_menu|{}|custom|0",
+   "type": "display_steami_menu",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_menu\"><value name=\"ITEMS\"><block type=\"lists_create_with\"><mutation items=\"2\"></mutation><value name=\"ADD0\"><shadow type=\"text\"><field name=\"TEXT\">A</field></shadow></value><value name=\"ADD1\"><shadow type=\"text\"><field name=\"TEXT\">B</field></shadow></value></block></value><value name=\"SELECTED\"><shadow type=\"math_number\"><field name=\"NUM\">1</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.menu(['A', 'B'], selected=0)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_compass|{}|custom|0",
+   "type": "display_steami_compass",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_compass\"><value name=\"HEADING\"><shadow type=\"math_number\"><field name=\"NUM\">270</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.compass(270)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_watch|{}|custom|0",
+   "type": "display_steami_watch",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_watch\"><value name=\"HOURS\"><shadow type=\"math_number\"><field name=\"NUM\">3</field></shadow></value><value name=\"MINUTES\"><shadow type=\"math_number\"><field name=\"NUM\">5</field></shadow></value><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">7</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.watch(3, 5, 7)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_face|{\"EXPRESSION\":\"happy\",\"SIZE\":\"True\"}|custom|0",
+   "type": "display_steami_face",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_face\"><field name=\"EXPRESSION\">happy</field><field name=\"SIZE\">True</field></block>",
+   "fields": {
+    "EXPRESSION": "happy",
+    "SIZE": "True"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face('happy', compact=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_face|{\"EXPRESSION\":\"sad\",\"SIZE\":\"True\"}|custom|0",
+   "type": "display_steami_face",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_face\"><field name=\"EXPRESSION\">sad</field><field name=\"SIZE\">True</field></block>",
+   "fields": {
+    "EXPRESSION": "sad",
+    "SIZE": "True"
+   },
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face('sad', compact=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textHeight|{}|custom|0",
+   "type": "display_steami_textHeight",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textHeight\"><value name=\"SCALE\"><shadow type=\"math_number\"><field name=\"NUM\">2</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nresult = steami_screen.text_height(2)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textHeight|{}|custom|1",
+   "type": "display_steami_textHeight",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textHeight\"><value name=\"SCALE\"><shadow type=\"math_number\"><field name=\"NUM\">1</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nresult = steami_screen.text_height(1)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textWidth|{}|custom|0",
+   "type": "display_steami_textWidth",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textWidth\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">abc</field></shadow></value><value name=\"SCALE\"><shadow type=\"math_number\"><field name=\"NUM\">2</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nresult = steami_screen.text_width('abc', 2)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_textWidth|{}|custom|1",
+   "type": "display_steami_textWidth",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_textWidth\"><value name=\"TEXT\"><shadow type=\"text\"><field name=\"TEXT\">abc</field></shadow></value><value name=\"SCALE\"><shadow type=\"math_number\"><field name=\"NUM\">1</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nresult = steami_screen.text_width('abc', 1)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "display_steami_screenColorRgb|{}|custom|0",
+   "type": "display_steami_screenColorRgb",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"display_steami_screenColorRgb\"><value name=\"R\"><shadow type=\"math_number\"><field name=\"NUM\">9</field></shadow></value><value name=\"G\"><shadow type=\"math_number\"><field name=\"NUM\">8</field></shadow></value><value name=\"B\"><shadow type=\"math_number\"><field name=\"NUM\">7</field></shadow></value></block>",
+   "fields": {},
+   "python": "result = (9, 8, 7)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_microphoneLoudThreshold|{}|custom|0",
+   "type": "sensors_steami_microphoneLoudThreshold",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_microphoneLoudThreshold\"><value name=\"THRESHOLD\"><shadow type=\"math_number\"><field name=\"NUM\">80</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Microphone\n\nsteami_microphone = Microphone()\n\nresult = steami_microphone.is_loud(80)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_microphoneLoudThreshold|{}|custom|1",
+   "type": "sensors_steami_microphoneLoudThreshold",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_microphoneLoudThreshold\"><value name=\"THRESHOLD\"><shadow type=\"math_number\"><field name=\"NUM\">70</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Microphone\n\nsteami_microphone = Microphone()\n\nresult = steami_microphone.is_loud(70)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_isNear|{}|custom|0",
+   "type": "sensors_steami_isNear",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_isNear\"><value name=\"THRESHOLD\"><shadow type=\"math_number\"><field name=\"NUM\">150</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import Proximity\n\nsteami_proximity = Proximity()\n\nresult = steami_proximity.is_near(150)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Compass\",\"SAVE\":\"True\"}|custom|0",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Compass</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><field name=\"SAVE\">True</field></block>",
+   "fields": {
+    "SENSOR": "Compass",
+    "SAVE": "True"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nsteami_compass.calibrate(20, save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Compass\",\"SAVE\":\"True\"}|custom|1",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Compass</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"SAVE\">True</field></block>",
+   "fields": {
+    "SENSOR": "Compass",
+    "SAVE": "True"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nsteami_compass.calibrate(12, save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Compass\",\"SAVE\":\"False\"}|custom|0",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Compass</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><field name=\"SAVE\">False</field></block>",
+   "fields": {
+    "SENSOR": "Compass",
+    "SAVE": "False"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nsteami_compass.calibrate(20)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Compass\",\"SAVE\":\"False\"}|custom|1",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Compass</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"SAVE\">False</field></block>",
+   "fields": {
+    "SENSOR": "Compass",
+    "SAVE": "False"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nsteami_compass.calibrate(12)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_compassCalibrate|{\"SAVE\":\"True\"}|custom|0",
+   "type": "sensors_steami_compassCalibrate",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_compassCalibrate\"><field name=\"SAVE\">True</field></block>",
+   "fields": {
+    "SAVE": "True"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nsteami_compass.calibrate(save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_compassCalibrationOk|{\"SAVE\":\"True\"}|custom|0",
+   "type": "sensors_steami_compassCalibrationOk",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_compassCalibrationOk\"><field name=\"SAVE\">True</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value></block>",
+   "fields": {
+    "SAVE": "True"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nresult = steami_compass.calibrate(20, save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_compassCalibrationOk|{\"SAVE\":\"False\"}|custom|0",
+   "type": "sensors_steami_compassCalibrationOk",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_compassCalibrationOk\"><field name=\"SAVE\">False</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value></block>",
+   "fields": {
+    "SAVE": "False"
+   },
+   "python": "from steami import Compass\n\nsteami_compass = Compass()\n\nresult = steami_compass.calibrate(20, save=False)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Magnetometer\",\"SAVE\":\"True\"}|custom|0",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Magnetometer</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><field name=\"SAVE\">True</field></block>",
+   "fields": {
+    "SENSOR": "Magnetometer",
+    "SAVE": "True"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nsteami_magnetometer.calibrate(20, save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Magnetometer\",\"SAVE\":\"True\"}|custom|1",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Magnetometer</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"SAVE\">True</field></block>",
+   "fields": {
+    "SENSOR": "Magnetometer",
+    "SAVE": "True"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nsteami_magnetometer.calibrate(12, save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Magnetometer\",\"SAVE\":\"False\"}|custom|0",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Magnetometer</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value><field name=\"SAVE\">False</field></block>",
+   "fields": {
+    "SENSOR": "Magnetometer",
+    "SAVE": "False"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nsteami_magnetometer.calibrate(20)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_calibrateDuration|{\"SENSOR\":\"Magnetometer\",\"SAVE\":\"False\"}|custom|1",
+   "type": "sensors_steami_calibrateDuration",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_calibrateDuration\"><field name=\"SENSOR\">Magnetometer</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">12</field></shadow></value><field name=\"SAVE\">False</field></block>",
+   "fields": {
+    "SENSOR": "Magnetometer",
+    "SAVE": "False"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nsteami_magnetometer.calibrate(12)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_magnetometerCalibrate|{\"SAVE\":\"True\"}|custom|0",
+   "type": "sensors_steami_magnetometerCalibrate",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_magnetometerCalibrate\"><field name=\"SAVE\">True</field></block>",
+   "fields": {
+    "SAVE": "True"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nsteami_magnetometer.calibrate(save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_magnetometerCalibrationOk|{\"SAVE\":\"True\"}|custom|0",
+   "type": "sensors_steami_magnetometerCalibrationOk",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_magnetometerCalibrationOk\"><field name=\"SAVE\">True</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value></block>",
+   "fields": {
+    "SAVE": "True"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nresult = steami_magnetometer.calibrate(20, save=True)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "sensors_steami_magnetometerCalibrationOk|{\"SAVE\":\"False\"}|custom|0",
+   "type": "sensors_steami_magnetometerCalibrationOk",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"sensors_steami_magnetometerCalibrationOk\"><field name=\"SAVE\">False</field><value name=\"SECONDS\"><shadow type=\"math_number\"><field name=\"NUM\">20</field></shadow></value></block>",
+   "fields": {
+    "SAVE": "False"
+   },
+   "python": "from steami import Magnetometer\n\nsteami_magnetometer = Magnetometer()\n\nresult = steami_magnetometer.calibrate(20, save=False)\n",
+   "revisions": [
+    "v1c"
+   ]
+  },
+  {
+   "key": "io_steami_tone|{}|custom|0",
+   "type": "io_steami_tone",
+   "source": "custom",
+   "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"io_steami_tone\"><value name=\"FREQ\"><shadow type=\"math_number\"><field name=\"NUM\">440.5</field></shadow></value><value name=\"DURATION\"><shadow type=\"math_number\"><field name=\"NUM\">250.5</field></shadow></value></block>",
+   "fields": {},
+   "python": "from steami import tone\n\ntone(int(440.5), int(250.5))\n",
+   "revisions": [
+    "v1c"
    ]
   }
  ]

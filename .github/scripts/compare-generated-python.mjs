@@ -16,6 +16,8 @@
 //   bash with-steami-browser.sh <interfaces checkout> node compare-generated-python.mjs extract > golden.json
 //   bash with-steami-browser.sh <interfaces checkout> node compare-generated-python.mjs compare \
 //       --reference fixtures/steami-golden/reference.json --frozen fixtures/steami-golden/beta-new-blocks.json
+//   ... extract --custom fixtures/steami-golden/non-default-inputs.json  adds the hand-written blocks with inputs
+//       that are not the defaults (run on the reference checkout; keep only the entries with source "custom")
 //   ... compare --update-frozen   rewrites the frozen golden (review the diff before committing it)
 import {readFileSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -27,6 +29,7 @@ const {positionals, values: options} = parseArgs({
     frozen: {type: 'string'},
     'update-frozen': {type: 'boolean', default: false},
     report: {type: 'string'},
+    custom: {type: 'string'},
   },
 });
 const command = positionals[0];
@@ -82,6 +85,31 @@ const EQUIVALENT = {
   sensors_steami_gesture: (python) => python.replace('.read()', '.read().upper()'),
   sensors_steami_gestureTimeout: (python) => python.replace(/\.read\((.*?)\)\n/, '.read($1).upper()\n'),
 };
+// The colour constants of the old screen (color=RED, from steami_screen import RED) are the tuples of the colour blocks of
+// the beta; a colour that is the default of the widget is not written (what the library does without it is the same)
+const WIDGET_DEFAULT_COLOURS = {
+  title: [153, 153, 153], subtitle: [102, 102, 102], gauge: [187, 187, 187], bar: [187, 187, 187], graph: [187, 187, 187],
+  compass: [187, 187, 187], watch: [187, 187, 187], face: [255, 255, 85],
+  value: [255, 255, 255], text: [255, 255, 255], circle: [255, 255, 255], rect: [255, 255, 255], line: [255, 255, 255],
+  triangle: [255, 255, 255], arc: [255, 255, 255], pixel: [255, 255, 255],
+};
+function screenColours(python) {
+  let text = python;
+  const used = new Set();
+  for (const [name, rgb] of Object.entries(SCREEN_COLOURS)) {
+    const pattern = new RegExp(`\\bcolor=${name}\\b`, 'g');
+    if (pattern.test(text)) used.add(name);
+    text = text.replace(pattern, `color=(${rgb.join(', ')})`);
+  }
+  text = text.replace(/^from steami_screen import (.+)\n/gm, (line, names) => {
+    const kept = names.split(', ').filter((name) => !used.has(name) || new RegExp(`\\b${name}\\b`).test(text.replace(line, '')));
+    return kept.length ? `from steami_screen import ${kept.join(', ')}\n` : '';
+  });
+  return text.replace(/^(.*steami_screen\.(\w+)\(.*), color=\((\d+), (\d+), (\d+)\)(.*)$/gm,
+    (line, before, method, r, g, b, after) => (WIDGET_DEFAULT_COLOURS[method]?.join() === [r, g, b].join() ? before + after : line));
+}
+// The scale 1 of a text measure is not written
+const unitScale = (python) => python.replace(/\.text_height\(1\)/g, '.text_height()').replace(/(\.text_width\(.*), 1\)/g, '$1)');
 const adopted = (python) => ADOPTED.reduce((text, [pattern, replacement, when]) => (when(text) ? text.replace(pattern, replacement) : text), python);
 
 async function openTab(url) {
@@ -262,6 +290,13 @@ function pageSide() {
       workspace.dispose();
       return entries;
     },
+    // blocks written by hand (XML of the reference editor) with inputs that are not the defaults
+    custom(xmls) {
+      const workspace = new Blockly.Workspace();
+      const entries = xmls.map((xml) => record(workspace, Blockly.utils.xml.textToDom(xml).getAttribute('type'), 'custom', xml));
+      workspace.dispose();
+      return entries;
+    },
     // the blocks of a golden of the reference, migrated to this editor as a saved project would be
     migrate(entries) {
       const workspace = new Blockly.Workspace();
@@ -317,7 +352,7 @@ function keyed(entries) {
 }
 
 // The blocks of every revision of the board (their toolboxes differ), then the bare blocks once.
-async function extractAll() {
+async function extractAll(customFile) {
   const entries = new Map();
   const add = (revision, list) => {
     for (const entry of keyed(list)) {
@@ -334,11 +369,15 @@ async function extractAll() {
   }
   const bare = await inPage(revisionUrl('v1c'), (run) => run(`window.__golden.bare(${JSON.stringify([...new Set(toolboxTypes)])})`));
   add('all', bare);
+  if (customFile) {
+    const xmls = JSON.parse(readFileSync(customFile, 'utf8'));
+    add('v1c', await inPage(revisionUrl('v1c'), (run) => run(`window.__golden.custom(${JSON.stringify(xmls)})`)));
+  }
   return [...entries.values()];
 }
 
 if (command === 'extract') {
-  console.log(JSON.stringify({entries: await extractAll()}, null, 1));
+  console.log(JSON.stringify({entries: await extractAll(options.custom)}, null, 1));
   process.exit(0);
 }
 
@@ -355,7 +394,6 @@ const failures = [];
 const notes = [];
 let same = 0;
 let renamed = 0;
-const unchangedKeys = new Set();
 for (const entry of reference) {
   if (entry.error !== undefined) continue; // the reference could not generate it either
   const result = migratedByKey.get(entry.key);
@@ -366,17 +404,22 @@ for (const entry of reference) {
     continue;
   }
   if (result.type !== entry.type) renamed++;
-  unchangedKeys.add(result.type);
   // a colour of the old screen, WHITE imported from steami_screen, is the tuple of the same colour for the beta
   const expected = entry.type === 'display_steami_screenColor' && SCREEN_COLOURS[entry.fields?.COLOR]
     ? `result = (${SCREEN_COLOURS[entry.fields.COLOR].join(', ')})\n`
-    : (EQUIVALENT[entry.type] ?? ((python) => python))(adopted(MENDED.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), entry.python)));
-  if (result.python === expected) same++;
+    : (EQUIVALENT[entry.type] ?? ((python) => python))(unitScale(screenColours(adopted(MENDED.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), entry.python)))));
+  // with a colour, the text and the line of the first editor become the blocks of the beta, which do not call show()
+  const showDropped = ['display_steami_addOledText', 'display_steami_drawOledLine'].includes(entry.type) && result.type !== entry.type
+    && expected.endsWith('steami_screen.show()\n') && result.python === expected.replace(/steami_screen\.show\(\)\n$/, '');
+  if (showDropped) notes.push(`show() dropped by the migration: ${entry.type} becomes ${result.type}, whose Python does not call show() [${entry.source}]`);
+  if (result.python === expected || showDropped) same++;
   else failures.push({block: entry.type, becomes: result.type, fields: entry.fields, source: entry.source, expected, actual: result.python});
 }
 
 // the blocks new in the beta: their Python is frozen
-const migratedTypes = new Set(migrated.map((entry) => entry.type).filter(Boolean));
+// (the hand-written blocks are migrated too, but they do not make a type known: the toolbox blocks of a type are frozen)
+const customKeys = new Set(reference.filter((entry) => entry.source === 'custom').map((entry) => entry.key));
+const migratedTypes = new Set(migrated.filter((entry) => !customKeys.has(entry.key)).map((entry) => entry.type).filter(Boolean));
 const fresh = current.filter((entry) => entry.error === undefined && /_steami_/.test(entry.type) && !migratedTypes.has(entry.type))
   .map(({key, type, source, revisions, python}) => ({key, type, source, revisions, python}));
 if (options['update-frozen']) {
