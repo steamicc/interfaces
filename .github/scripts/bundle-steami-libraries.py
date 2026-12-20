@@ -5,6 +5,9 @@ takes the .mpy files of the micropython-steami-lib release of that firmware, che
 them against its SHA256SUMS, and writes:
 - openInterface/steami/assets/lib/<library>/<file>.mpy, for the board;
 - the source of these files beside them, <file>.py, for the simulator;
+- openInterface/steami/assets/lib/<driver>/<package>/<file>.mpy, for the drivers of
+  the V1a and V1b boards that the firmware no longer holds (the simulator has its
+  own copy of them);
 - openInterface/steami/assets/js/constants/main/libraries.js, their names and sha256.
 check-steami.yml fails when these files are not those of the bundled firmware.
 """
@@ -13,6 +16,7 @@ import hashlib
 import json
 import re
 import shutil
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -22,6 +26,10 @@ INIT = ASSETS / "js/constants/main/init.js"
 CONSTANTS = ASSETS / "js/constants/main/libraries.js"
 # Folders of lib/ in micropython-steami-lib whose .mpy files are attached to its releases
 LIBRARIES = ("jacdac",)
+# Drivers of the V1a and V1b boards (folder of lib/, package): bundled with the
+# condition "v1ab" once the release of the firmware takes them out of it, which
+# lib/<folder>/.not-frozen says at its tag. Installed on those boards only.
+DRIVERS = (("apds9960", "apds9960"), ("wsen-hids", "wsen_hids"), ("wsen-pads", "wsen_pads"))
 SOURCES = "https://raw.githubusercontent.com/steamicc/micropython-steami-lib"
 RELEASES = "https://github.com/steamicc/micropython-steami-lib/releases/download"
 
@@ -41,6 +49,17 @@ if (typeof module !== 'undefined' && module.exports) {{
 def download(url):
     with urllib.request.urlopen(url, timeout=30) as response:
         return response.read()
+
+
+def out_of_firmware(version, folder):
+    """lib/<folder>/.not-frozen at the tag: True, False on a 404; any other answer stops."""
+    try:
+        download(f"{SOURCES}/{version}/lib/{folder}/.not-frozen")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return True
 
 
 def main():
@@ -68,6 +87,23 @@ def main():
             contents[ASSETS / "lib" / library / source] = download(f"{SOURCES}/{version}/lib/{library}/{source}")
             files.append({"name": name, "size": len(content), "sha256": sums[name]})
         libraries.append({"name": library, "files": files})
+
+    for folder, package in DRIVERS:
+        if not out_of_firmware(version, folder):
+            continue
+        manifest = json.loads(download(f"{SOURCES}/{version}/lib/{folder}/package.json"))
+        files = []
+        for name, _ in manifest["urls"]:
+            if not re.fullmatch(rf"{package}/\w+\.mpy", name):
+                raise SystemExit(f"{folder}: unexpected file {name!r}")
+            # Attached flat to the release: wsen_pads.device.mpy
+            flat = name.replace("/", ".")
+            content = download(f"{RELEASES}/{version}/{flat}")
+            if hashlib.sha256(content).hexdigest() != sums[flat]:
+                raise SystemExit(f"{flat}: not the sha256 of SHA256SUMS")
+            contents[ASSETS / "lib" / package / name] = content
+            files.append({"name": name, "size": len(content), "sha256": sums[flat]})
+        libraries.append({"name": package, "condition": "v1ab", "files": files})
 
     shutil.rmtree(ASSETS / "lib", ignore_errors=True)
     for path, content in contents.items():

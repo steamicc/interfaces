@@ -2,7 +2,10 @@
 
 /**
  * Libraries that are not in the STeaMi firmware (jacdac): which ones a program
- * needs, and the scripts that install their .mpy files in /flash/lib. Nothing
+ * needs, and the scripts that install their .mpy files in /flash/lib. A library
+ * with the condition 'v1ab' is a driver of the V1a and V1b boards, out of the
+ * firmware: it goes to those boards only, whatever the program imports, in the
+ * folder of its package (wsen_pads/device.mpy). Nothing
  * here talks to the board nor to the page: see SteamiInterfaceConnection.js.
  * The files and their sha256 are in constants/main/libraries.js.
  */
@@ -13,9 +16,11 @@
 	const CHUNK_BYTES = 120;
 
 	// Pasted once before an installation. Every call prints one line: the marker, the
-	// number of the call, then SAME, DIFF, OK or ERR and the error. "again" prints the
-	// last line once more and does nothing else. A file is written beside its place,
-	// and takes it once its sha256 is the expected one.
+	// number of the call, then SAME, DIFF, OK, YES, NO or ERR and the error. "again"
+	// prints the last line once more and does nothing else. "v1ab" answers YES on a
+	// V1a or V1b, NO otherwise and with an older firmware, which has the drivers; the
+	// logger of steami is silenced meanwhile. A file is written beside its place, and
+	// takes it once its sha256 is the expected one.
 	const HELPER = [
 		'def _steami_lib(action, name="", arg=""):',
 		'  global _steami_file, _steami_temp, _steami_last, _steami_count',
@@ -40,11 +45,29 @@
 		'        r = "SAME" if sha(path) == arg else "DIFF"',
 		'      except OSError:',
 		'        r = "DIFF"',
-		'    elif action == "open":',
+		'    elif action == "v1ab":',
+		'      r = "NO"',
 		'      try:',
-		'        os.mkdir("/flash/lib")',
-		'      except OSError:',
-		'        pass',
+		'        from steami import Steami',
+		'        if hasattr(Steami, "is_v1ab"):',
+		'          log = getattr(Steami, "_logger", print)',
+		'          if hasattr(Steami, "set_logger"):',
+		'            Steami.set_logger(None)',
+		'          try:',
+		'            r = "YES" if Steami.is_v1ab() else "NO"',
+		'          finally:',
+		'            if hasattr(Steami, "end"):',
+		'              Steami.end()',
+		'            if hasattr(Steami, "set_logger"):',
+		'              Steami.set_logger(log)',
+		'      except Exception:',
+		'        r = "NO"',
+		'    elif action == "open":',
+		'      for d in ("/flash/lib", "/flash/lib/" + name.split("/")[0]) if "/" in name else ("/flash/lib",):',
+		'        try:',
+		'          os.mkdir(d)',
+		'        except OSError:',
+		'          pass',
 		'      _steami_temp = path + ".steami-tmp"',
 		'      _steami_file = open(_steami_temp, "wb")',
 		'    elif action == "write":',
@@ -106,7 +129,8 @@
 	function neededLibraries(sources, libraries, ownModules = []) {
 		const imported = new Set(sources.flatMap((source) => [...importedModules(source)]));
 		for (const name of ownModules) imported.delete(name);
-		return libraries.filter(({ files }) => files.some(({ name }) => imported.has(name.replace(/\.mpy$/, ''))));
+		return libraries.filter(({ condition, files }) => !condition
+			&& files.some(({ name }) => imported.has(name.replace(/\.mpy$/, ''))));
 	}
 
 	function writeCommands({ name, sha256 }, bytes) {
@@ -132,10 +156,10 @@
 
 	/**
 	 * Answer of the helper in a line of the board, or null (the echo of a command).
-	 * @returns {{ number: number, status: 'SAME'|'DIFF'|'OK'|'ERR', error: string }|null}
+	 * @returns {{ number: number, status: 'SAME'|'DIFF'|'OK'|'YES'|'NO'|'ERR', error: string }|null}
 	 */
 	function parseAnswer(line) {
-		const match = line.match(new RegExp(`${LIBRARY_MARKER} (\\d+) (SAME|DIFF|OK|ERR)(?: (.*))?`));
+		const match = line.match(new RegExp(`${LIBRARY_MARKER} (\\d+) (SAME|DIFF|OK|YES|NO|ERR)(?: (.*))?`));
 		return match && { number: Number(match[1]), status: match[2], error: (match[3] || '').trim() };
 	}
 
@@ -145,6 +169,7 @@
 		importedModules,
 		neededLibraries,
 		checkCommand: ({ name, sha256 }) => call('check', name, sha256),
+		revisionCommand: () => call('v1ab'),
 		writeCommands,
 		againCommand,
 		parseAnswer
