@@ -3715,6 +3715,46 @@ r.advertise('A', 200, size=2)
     regenMustExclude: ['steami_radio'],
   },
   {
+    // steamicc/interfaces#254: the function block has no async.
+    name: 'async-functions-stay-async',
+    code: String.raw`import asyncio
+
+async def attendre():
+    await asyncio.sleep_ms(100)
+
+async def lire(source):
+    async with source as s:
+        async for x in s:
+            print(x)
+
+def simple():
+    print('a')
+
+async def main():
+    simple()
+    await attendre()
+
+asyncio.run(main())
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`async def attendre():
+    await asyncio.sleep_ms(100)
+`,
+      String.raw`async def lire(source):
+    async with source as s:
+        async for x in s:`,
+      String.raw`def simple():
+    print('a')
+`,
+      String.raw`async def main():
+`,
+      String.raw`asyncio.run(main())`,
+    ],
+    regenMustExclude: [String.raw`async def simple`],
+  },
+  {
     name: 'scope-188-global-read',
     code: `from steami import Radio
 

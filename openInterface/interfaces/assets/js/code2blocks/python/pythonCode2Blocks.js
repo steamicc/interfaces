@@ -2579,6 +2579,8 @@ export default class Python2Blocks {
 			case 'decorated_definition':
 				return this.determinedecoratedFunctionBlockType(node, parent);
 			case 'function_definition':
+				// no block for a coroutine: the function block would leave "async" out
+				if (/^async\s/.test(node.text)) return this.untranslatableBlock(node);
 				return this.determineFunctionBlockType(node, parent);
 			case 'expression_statement':
 				return this.determineExpressionStatementBlockType(node, parent);
