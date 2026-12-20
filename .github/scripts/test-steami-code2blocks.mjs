@@ -3929,6 +3929,31 @@ b = stats.min()
     regenMustInclude: ['stats.max(1, 2)', 'stats.min()'],
   },
   {
+    // steamicc/interfaces#255: the "forever" block is written at the end of the program.
+    name: 'code-after-a-loop-stays-after-it',
+    code: String.raw`n = 0
+while True:
+    n = n + 1
+    if n > 3:
+        break
+print('fin')
+while True:
+    n = n - 1
+# fin du programme
+def f():
+    print('f')
+`,
+    expectTypes: ['forever'],
+    regenMustInclude: [
+      String.raw`        break
+print('fin')
+`,
+      String.raw`while True:
+    n = n - 1
+`,
+    ],
+  },
+  {
     name: 'call-with-a-generator-or-an-unpacked-argument-keeps-it',
     code: `from outils import traiter, objet
 l = [1, 2]
