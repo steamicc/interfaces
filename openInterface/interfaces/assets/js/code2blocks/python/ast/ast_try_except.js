@@ -51,8 +51,8 @@ utils.prototypeBlocks['try_statement'] = function (node, parent) {
         } else if (child.type === 'except_clause') {
             const errorType = child.children.find((childExcept) => childExcept.type === 'identifier');
             const body = child.children.find((childExcept) => childExcept.type === 'block');
-            // other clauses ("except Error as e", "except (A, B)"): not handled
-            if (child.children.some((childExcept) => childExcept.type === 'as_pattern' || childExcept.type === 'tuple')) return null;
+            // other clauses ("except Error as e", "except (A, B)", "except module.Error"): not handled
+            if (child.children.some((childExcept) => childExcept.type === 'as_pattern' || childExcept.type === 'tuple' || childExcept.type === 'attribute')) return null;
             if (errorType) {
                 if (!errorTable.includes(errorType.text)) return null;
                 tryBlock.mutations.except++;
