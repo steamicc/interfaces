@@ -138,7 +138,7 @@ async function saveScreenshot(browser, filename) {
   await writeFile(join(reportDir, filename), Buffer.from(screenshot.data, 'base64'));
 }
 
-async function startProgram(browser, revision, code, {hidden = false} = {}) {
+async function startProgram(browser, revision, code, {hidden = false, modules = {}} = {}) {
   const {request, evaluate} = browser;
   await request('Emulation.setDeviceMetricsOverride', {
     width: 1440, height: 960, deviceScaleFactor: 1, mobile: false,
@@ -167,6 +167,15 @@ async function startProgram(browser, revision, code, {hidden = false} = {}) {
     ));
   }
   const toggle = () => evaluate('document.querySelector("#run_simulator").click()');
+  if (Object.keys(modules).length) {
+    // The modules beside the program, as the dev site gives those of the wiki programs.
+    await until('STeaMi simulator definition', () => evaluate('typeof Simulator !== "undefined" && !!Simulator.Mosaic?.externalLibraries'));
+    await evaluate(`
+      for (const [name, source] of Object.entries(${JSON.stringify(modules)})) {
+        Simulator.Mosaic.externalLibraries["src/lib/" + name] = URL.createObjectURL(new Blob([source]));
+      }
+    `);
+  }
   if (options.wiki) {
     await until('STeaMi simulator definition', () => evaluate(
       'typeof Simulator !== "undefined" && typeof Simulator.Mosaic?.updateSteamiRelease === "function"',
@@ -493,11 +502,11 @@ async function testComprehensions(revision, result) {
 }
 
 // Run a program that ends with print("<name> ok"), and fail on the error that the page shows.
-async function testProgram(revision, result, name, lines) {
+async function testProgram(revision, result, name, lines, modules = {}) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
   try {
-    await startProgram(browser, revision, [...lines, `print("${name} ok")`, ''].join('\n'));
+    await startProgram(browser, revision, [...lines, `print("${name} ok")`, ''].join('\n'), {modules});
     const consoleText = () => evaluate('document.querySelector("#console").innerText');
     await until(name, async () => {
       const error = await pageError(evaluate);
@@ -642,6 +651,28 @@ const testAioble = (revision, result) => testProgram(revision, result, 'aioble',
   '',
   'asyncio.run(main())',
 ]);
+
+const testAsyncModule = (revision, result) => testProgram(revision, result, 'module', [
+  'import asyncio',
+  'from blinker import Blinker, blink',
+  'assert asyncio.run(blink(3)) == 3',
+  'assert asyncio.run(Blinker().run()) == "run"',
+], {
+  'blinker.py': [
+    'import asyncio',
+    '',
+    'async def blink(times):',
+    '    for _ in range(times):',
+    '        await asyncio.sleep_ms(1)',
+    '    return times',
+    '',
+    'class Blinker:',
+    '    async def run(self):',
+    '        await asyncio.gather(blink(1), blink(2))',
+    '        return "run"',
+    '',
+  ].join('\n'),
+});
 
 async function testTasksStop(revision, result) {
   const browser = await newBrowserTab();
@@ -1971,6 +2002,7 @@ if (options.wiki) {
       ['Bibliothèque jacdac sans module branché', testJacdac],
       ['Tâches asyncio : syntaxe, attentes, annulation', testAsyncio],
       ['Tâches asyncio : arrêt et relance du programme', testTasksStop],
+      ['Module annexe écrit avec async et await', testAsyncModule],
       ['aioble sans voisin, et struct', testAioble],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
