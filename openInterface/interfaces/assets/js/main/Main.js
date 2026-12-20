@@ -383,6 +383,10 @@ const Main = (function () {
         if (typeof BLOCKS_OUTSIDE_SCOPE !== 'undefined' && BLOCKS_OUTSIDE_SCOPE.includes(block.type)) {
             return true;
         }
+        // function kept as code by the reverse translation, out of the "on start" block
+        if (Blockly.Python?.codeDefinitionName?.(block)) {
+            return true;
+        }
         if (block.parentBlock_ === null) {
             return false;
         }

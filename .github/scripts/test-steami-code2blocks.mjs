@@ -5142,6 +5142,47 @@ try {
     console.log(`${file.split('/').pop()}: ${res.blocks.length} blocks, generic=${res.generic.length} (${res.generic.join(', ')})`);
   }
 
+  // A function kept as code is a block of its own, outside « Au démarrage »: the
+  // editor disables the loose blocks after the conversion, and must not take it
+  // for one of them, or the function leaves the program.
+  const functionsCode = `l = []
+def montrer(partition, jouee=None):
+    print(partition, jouee)
+
+def tous(*valeurs):
+    return sum(valeurs)
+
+class Robot:
+    pass
+
+montrer(l)
+print(tous(1, 2))
+`;
+  await tab.evaluate(`(() => {
+    const p2b = window.Python2Blocks;
+    Blockly.getMainWorkspace().clear();
+    p2b.code = ${JSON.stringify(functionsCode)};
+    p2b.injectBlocks();
+    // a loose statement, which the editor must still disable
+    const loose = Blockly.getMainWorkspace().newBlock('untranslatable_block');
+    loose.setFieldValue('egaree()', 'CODE');
+    loose.initSvg();
+    loose.render();
+    window.steamiLooseBlock = loose;
+  })()`);
+  let functionsError = '';
+  try {
+    await until('the editor disables the loose block', () => tab.evaluate('!window.steamiLooseBlock.isEnabled()'), 5000);
+    const regen = await tab.evaluate('Blockly.Python.workspaceToCode(Blockly.getMainWorkspace())');
+    const lost = ['def montrer(partition, jouee=None):', 'def tous(*valeurs):', 'class Robot:'].filter(line => !regen.includes(line));
+    if (lost.length) functionsError = 'lost: ' + lost.join(', ');
+    if (regen.includes('egaree()')) functionsError += ' loose statement written';
+  } catch (error) {
+    functionsError = error.message;
+  }
+  console.log(`${functionsError ? 'FAIL' : 'PASS'} functions kept as code stay in the program ${functionsError}`);
+  if (functionsError) failed += 1;
+
   // Review of steamicc/interfaces#159: an override of a Python2Blocks method
   // warns when the instance or the method is missing at load time, instead of
   // leaving the shared translation in place without a word. Last check: the

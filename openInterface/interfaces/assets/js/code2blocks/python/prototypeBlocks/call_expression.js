@@ -259,12 +259,19 @@ Blockly.Python['comment_docstrings'] = function (block) {
 	return `"""${comment}"""\n`;
 };
 
+// Name of the function or class kept as code by a block out of the "on start" block, or null. Such a block is a part
+// of the program, like a function block: the editor must not disable it (Code.isParentTopBlock).
+Blockly.Python.codeDefinitionName = function (block) {
+	if (block.type !== 'untranslatable_block' || block.getParent()) return null;
+	return (block.getFieldValue('CODE') || '').match(/^(?:@[^\n]*\n)*(?:async\s+)?(?:def|class)\s+(\w+)/)?.[1] || null;
+};
+
 Blockly.Python['untranslatable_block'] = function (block) {
 	const code = block.getFieldValue('CODE');
 	// definition out of the "on start" block: with the user functions, before the code using it
-	const definition = code.match(/^(?:@[^\n]*\n)*(?:async\s+)?(?:def|class)\s+(\w+)/);
-	if (definition && Blockly.Blocks['on_start'] && Blockly.Python.userFunctions_ && !block.getParent()) {
-		Blockly.Python.userFunctions_['untranslatable_' + definition[1]] = code + '\n';
+	const definition = Blockly.Python.codeDefinitionName(block);
+	if (definition && Blockly.Blocks['on_start'] && Blockly.Python.userFunctions_) {
+		Blockly.Python.userFunctions_['untranslatable_' + definition] = code + '\n';
 		return '';
 	}
 	return `${code}\n`;
