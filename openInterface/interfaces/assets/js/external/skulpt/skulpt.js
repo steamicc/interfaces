@@ -32525,7 +32525,14 @@ SymbolTable.prototype.visitExpr = function (e) {
             this.SEQExpr(e.values);
             break;
         case Sk.astnodes.DictComp:
+            this.newTmpname(e.lineno);
+            this.visitExpr(e.key);
+            this.visitExpr(e.value);
+            this.visitComprehension(e.generators, 0);
+            break;
         case Sk.astnodes.SetComp:
+            this.newTmpname(e.lineno);
+            this.visitExpr(e.elt);
             this.visitComprehension(e.generators, 0);
             break;
         case Sk.astnodes.ListComp:
