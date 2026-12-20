@@ -18,9 +18,11 @@ const TOOLBOX_STYLE_VITTA = "vittascience";
 const TOOLBOX_STYLE_SCRATCH = "scratch";
 const TOOLBOX_STYLE_DEFAULT = TOOLBOX_STYLE_VITTA;
 //board
-const BOARD_STEAMI = "steami";
+const BOARD_STEAMI_V1A = "v1a";
+const BOARD_STEAMI_V1B = "v1b";
+const BOARD_STEAMI_V1C = "v1c";
 const BOARD_SHIELD_GROVE = "shield-grove"
-const BOARD_DEFAULT = BOARD_STEAMI;
+const BOARD_DEFAULT = BOARD_STEAMI_V1C;
 //standalone_blocks
 const BLOCKS_OUTSIDE_SCOPE = ["on_start", "forever", "scratch_on_start", "procedures_defnoreturn", "procedures_defreturn"];
 //example projects (add verified STeaMi project link IDs once published from openInterface/steami/examples/)
@@ -32,10 +34,20 @@ const PWM_MAX_DUTY = 255;
 const LIBRARIES_PATH = {};
 //boards
 const INTERFACE_BOARDS = {
-    [BOARD_STEAMI]: {
-        "id": BOARD_STEAMI,
+    [BOARD_STEAMI_V1A]: {
+        "id": BOARD_STEAMI_V1A,
         "link": 'STeaMi.svg',
-        "name": "STeaMi"
+        "name": "STeaMi V1a"
+    },
+    [BOARD_STEAMI_V1B]: {
+        "id": BOARD_STEAMI_V1B,
+        "link": 'STeaMi.svg',
+        "name": "STeaMi V1b"
+    },
+    [BOARD_STEAMI_V1C]: {
+        "id": BOARD_STEAMI_V1C,
+        "link": 'STeaMi.svg',
+        "name": "STeaMi V1c"
     }
 };
 //simulator
