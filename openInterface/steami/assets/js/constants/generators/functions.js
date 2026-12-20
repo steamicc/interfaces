@@ -1,20 +1,45 @@
-// Helper functions of the blocks, written as ast.unparse prints them (4 spaces, single quotes): the translation of a
-// program back into blocks recognizes a helper by its code, and py2vitta compares the program with what the blocks
-// regenerate. No comment or docstring inside a helper: ast.unparse keeps neither.
+// You can modify functions but don't refactoring strings writing format, it is used if python code has to be changed
+// Spaces and indents are very important in python code/***** INPUT/OUTPUT CATEGORY ****/
 const FUNCTIONS_STEAMI = {
-    BOARD_NAME: `def steami_board_name():
+
+/****** ROBOTS CATEGORY ******/
+
+DEF_DONUTBOT_LINE_FOLLOWING:
+`def donutbot_line_following():
+  D = donutbot_get_line('right')
+  C = donutbot_get_line('center')
+  G = donutbot_get_line('left')
+  if C and not D and not G:
+    donutbot_move_forward(1050)
+  if G:
+    donutbot_rot_trigo(700)
+  if D:
+    donutbot_rot_clock(700)`,
+
+/****** INPUT/OUTPUT CATEGORY ******/
+
+// Helpers of steami.cc, taken as they are (its examples call them). Steami.config() is None when the board has no
+// configuration zone (old DAPLink firmware)
+DEF_STEAMI_BOARD_NAME:
+`def steami_board_name():
     config = Steami.config()
     if not config:
         return ''
     return config.board_name or ''`,
-    SET_BOARD_NAME: `def steami_set_board_name(name):
+
+// Read again before the write: load_strict() raises if the read fails, so that save() does not erase the calibrations
+DEF_STEAMI_SET_BOARD_NAME:
+`def steami_set_board_name(name):
     config = Steami.config()
     if not config:
         raise OSError('no config zone')
     config.load_strict()
     config.board_name = name
     config.save()`,
-    CALIBRATION_STORED: `def steami_calibration_stored(sensor):
+
+// calibration stored in the configuration zone, applied or not
+DEF_STEAMI_CALIBRATION_STORED:
+`def steami_calibration_stored(sensor):
     config = Steami.config()
     if not config:
         return False
@@ -25,25 +50,13 @@ const FUNCTIONS_STEAMI = {
     if sensor == 'microphone':
         return bool(config.get_microphone_calibration())
     return bool(config.get_temperature_calibration(sensor))`,
-    BLE_THERMOMETER: `def steami_ble_thermometer():
-    ble = bluetooth.BLE()
-    ble.active(True)
-    handle = ble.gatts_register_services(((bluetooth.UUID(6170), ((bluetooth.UUID(10862), bluetooth.FLAG_READ),)),))[0][0]
-    name = 'STeaMi-{:02X}{:02X}'.format(*ble.config('mac')[1][-2:]).encode()
-    advert = bytes([2, 1, 6, 3, 3, 26, 24, len(name) + 1, 9]) + name
 
-    def irq(event, data):
-        if event == 2:
-            ble.gap_advertise(250000, adv_data=advert, connectable=True)
+/****** COMMUNICATION CATEGORY ******/
 
-    def publish(celsius):
-        if celsius == celsius:
-            hundredths = int(celsius * 100)
-            ble.gatts_write(handle, bytes([hundredths & 255, hundredths >> 8 & 255]))
-    ble.irq(irq)
-    ble.gap_advertise(250000, adv_data=advert, connectable=True)
-    return publish`,
-    RADIO_TAKE: `def steami_radio_take(want):
+// Helper of steami.cc, taken as it is (its examples call it): one message pending at a time, for the block that asks
+// for its kind (0 text, 1 number, 2 named value); a message no block of the program asks for is dropped
+DEF_STEAMI_RADIO_TAKE:
+`def steami_radio_take(want):
     if not steami_radio_pending:
         heard = steami_radio.receive()
         if heard != None:
@@ -72,188 +85,70 @@ const FUNCTIONS_STEAMI = {
 steami_radio_pending = []
 steami_radio_asked = []
 steami_radio_seen = []`,
-    // The helpers of the common RSA blocks (generators/specific/communication.js takes them in place of the common ones),
-    // with the same results (the blocks always give the length of the primes). Written in the form the translation of a
-    // program back into blocks recognizes: as ast.unparse prints them, with plain parameters (a function with a default
-    // value stays code) and without what py2vitta rewrites (a swap of values, a floor division, which would also go
-    // through a float that cannot hold the numbers of the keys).
-    RSA_GCD: `def math_gcd(a, b):
-    while b:
-        new_b = a % b
-        a = b
-        b = new_b
-    return abs(a)`,
-    RSA_GCDE: `def math_gcde(a, b):
-    r = a
-    rp = b
-    u = 1
-    up = 0
-    v = 0
-    vp = 1
-    while rp != 0:
-        q = divmod(r, rp)[0]
-        new_rp = r - q * rp
-        r = rp
-        rp = new_rp
-        new_up = u - q * up
-        u = up
-        up = new_up
-        new_vp = v - q * vp
-        v = vp
-        vp = new_vp
-    return [r, u, v]`,
-    RSA_IS_PRIME: `def math_isPrime(n):
-    if not isinstance(n, int or float):
-        try:
-            n = float(n)
-        except:
-            return False
-    if n == 2 or n == 3:
-        return True
-    if n <= 1 or n % 1 != 0:
-        return False
-    if n % 2 == 0 or n % 3 == 0:
-        return False
-    for x in range(6, int(math.sqrt(n)) + 2, 6):
-        if n % (x - 1) == 0 or n % (x + 1) == 0:
-            return False
-    return True`,
-    RSA_GENERATE_PRIME: `def math_generate_prime(bits):
-    if bits < 8 or bits > 32:
-        raise ValueError('bits must be between 8 and 32')
-    low = 1 << bits - 1
-    high = (1 << bits) - 1
-    while True:
-        n = random.randint(low, high)
-        if n % 2 == 0:
-            n += 1
-        if math_isPrime(n):
-            return n`,
-    RSA_GENERATE_KEYS: `def math_RSA_generate_keys(bits):
-    if bits < 8 or bits > 32:
-        raise ValueError('bits must be between 8 and 32')
-    p = math_generate_prime(bits)
-    q = math_generate_prime(bits)
-    while p == q:
-        q = math_generate_prime(bits)
-    n = p * q
-    phi = (p - 1) * (q - 1)
-    e = 65537
-    if math_gcd(e, phi) != 1:
-        e = random.randint(3, phi - 1)
-        while math_gcd(e, phi) != 1:
-            e = random.randint(3, phi - 1)
-    r, u, v = math_gcde(e, phi)
-    d = u % phi
-    pub = (n, e)
-    priv = (n, d)
-    return [pub, priv]`,
-    RSA_MOD_POW: `def math_mod_pow(base, exp, mod):
-    base %= mod
-    result = 1
-    while exp > 0:
-        if exp & 1:
-            result = result * base % mod
-        exp >>= 1
-        base = base * base % mod
-    return result`,
-    RSA_CIPHER: `def math_RSA_cipher_message(message, key):
-    n, exp = key
-    cipher_numbers = []
-    for ch in message:
-        m = ord(ch)
-        if m >= n:
-            raise ValueError('Character code too large for key size.')
-        c = math_mod_pow(m, exp, n)
-        cipher_numbers.append(str(c))
-    return ' '.join(cipher_numbers)`,
-    RSA_DECIPHER: `def math_RSA_decipher_message(cipher_text, key):
-    n, exp = key
-    cipher_numbers = cipher_text.strip().split()
-    message_chars = []
-    for c_str in cipher_numbers:
-        c = int(c_str)
-        m = math_mod_pow(c, exp, n)
-        message_chars.append(chr(m))
-    return ''.join(message_chars)`,
-    // The helpers of the common Caesar cipher blocks (generators/specific/communication.js takes them in place of the
-    // common ones), with the same results (steamicc/interfaces#230). Written in the form the translation of a program back
-    // into blocks recognizes: as ast.unparse prints them, and as py2vitta leaves them (no `+=` on a text, no format()
-    // with a width, which it rewrites; no `_` variable, which it renames). A function with a default value stays code,
-    // so the brute force one has no `lang` parameter: the block always calls the common helper with one argument, which
-    // means French (the common generator ignores the language field of the block).
-    CAESAR_CIPHER: `def caesar_cipher(text, shift, mode):
-    result = ''
-    for c in text:
-        if c.isalpha():
-            decalage = shift % 26
-            if mode == 'DECODE':
-                decalage = -decalage
-            base = ord('A') if c.isupper() else ord('a')
-            result = result + chr((ord(c) - base + decalage) % 26 + base)
-        else:
-            result = result + c
-    return result`,
-    CAESAR_CIPHER_BRUTE_FORCE: `def caesar_cipher_brute_force(text):
-    known_words = ['le', 'la', 'les', 'de', 'des', 'et', 'bonjour', 'salut', 'tu', 'es', 'un', 'une', 'je', 'il']
-    best_results = []
-    best_score = 0
-    print('Message à décrypter : ' + str(text))
-    print('Tentatives de déchiffrement (force brute) :')
-    for key in range(1, 26):
-        attempt = caesar_cipher(text, key, 'DECODE')
-        score = 0
-        lower_text = attempt.lower()
-        for word in known_words:
-            if word in lower_text:
-                score = score + 1
-        key_text = str(key)
-        if key < 10:
-            key_text = ' ' + str(key_text)
-        print('Clé ' + str(key_text) + ' : ' + str(attempt) + ' (score: ' + str(score) + ')')
-        if score > best_score:
-            best_results = [(key, attempt)]
-            best_score = score
-        elif score == best_score:
-            best_results.append((key, attempt))
-    print('\\nMeilleure(s) correspondance(s) :')
-    for best in best_results:
-        key_text = str(best[0])
-        if best[0] < 10:
-            key_text = ' ' + str(key_text)
-        print('>> Clé ' + str(key_text) + ' : ' + str(best[1]))
-    return [best[1] for best in best_results]`
+
+// Helper of steami.cc, taken as it is (its examples call it): standard Environmental Sensing service (0x181A),
+// Temperature characteristic (0x2A6E, int16 in hundredths of a degree, read by the phone). Started once, before the program.
+DEF_STEAMI_BLE_THERMOMETER:
+`def steami_ble_thermometer():
+    ble = bluetooth.BLE()
+    ble.active(True)
+    handle = ble.gatts_register_services(((bluetooth.UUID(6170), ((bluetooth.UUID(10862), bluetooth.FLAG_READ),)),))[0][0]
+    name = 'STeaMi-{:02X}{:02X}'.format(*ble.config('mac')[1][-2:]).encode()
+    advert = bytes([2, 1, 6, 3, 3, 26, 24, len(name) + 1, 9]) + name
+
+    def irq(event, data):
+        if event == 2:
+            ble.gap_advertise(250000, adv_data=advert, connectable=True)
+
+    def publish(celsius):
+        if celsius == celsius:
+            hundredths = int(celsius * 100)
+            ble.gatts_write(handle, bytes([hundredths & 255, hundredths >> 8 & 255]))
+    ble.irq(irq)
+    ble.gap_advertise(250000, adv_data=advert, connectable=True)
+    return publish`,
+
+/****** SENSORS CATEGORY ******/
+
+DEF_STEAMI_MIC_SAMPLES:
+`def steami_mic_samples(count):
+  samples = array.array('h', [0] * count)
+  steami_microphone.readinto(samples)
+  return list(samples)`,
+
+DEF_STEAMI_WAIT_GESTURE:
+`def steami_wait_gesture(timeout):
+  start = utime.ticks_ms()
+  gesture = steami_gesture.read()
+  while gesture == 'NONE' and utime.ticks_diff(utime.ticks_ms(), start) < timeout:
+    utime.sleep_ms(20)
+    gesture = steami_gesture.read()
+  return gesture.lower()`
+
 };
-function steamiImport(name) {
-    Blockly.Python.addImport("steami_" + name, IMPORT_STEAMI(name));
-}
 
-function steamiInstance(name) {
-    steamiImport(name);
-    const instance = "steami_" + name.toLowerCase();
+/**
+ * Adds the import and the creation of an object of the steami library.
+ * @param {string} name - class of the library (ex: "Temperature")
+ * @returns {string} variable of the object (ex: "steami_temperature")
+ */
+function getSteamiObject(name) {
+    const variable = "steami_" + name.toLowerCase();
+    Blockly.Python.addImport(variable, IMPORT_STEAMI(name));
     if (name === "Screen") {
-        // Integer keys are emitted first by Object.keys. Allocate the frame
-        // before any microphone read, regardless of workspace traversal order.
-        Blockly.Python.addInit("0", `${instance} = Screen()\n${instance}.begin()`);
+        // Integer key: always the first initialization, the screen needs a large free block of RAM
+        Blockly.Python.addInit("0", variable + " = Screen()" + NEWLINE + variable + ".begin()");
     } else {
-        Blockly.Python.addInit(instance, `${instance} = ${name}()`);
+        Blockly.Python.addInit(variable, variable + " = " + name + "()");
     }
-    return instance;
+    return variable;
 }
 
-function steamiReading(name, call) {
-    return [steamiInstance(name) + "." + call, Blockly.Python.ORDER_ATOMIC];
-}
-
-function steamiValue(block, input, fallback) {
-    return Blockly.Python.valueToCode(block, input, Blockly.Python.ORDER_NONE) || fallback;
-}
-
-// Code of a text input: as is when the connected block outputs a String
-// (text, text_join, io_steami_release), wrapped in str() otherwise.
-function steamiTextArg(block, inputName) {
-    const code = steamiValue(block, inputName, "''");
-    const target = block.getInputTargetBlock(inputName);
-    const check = target && target.outputConnection && target.outputConnection.getCheck();
-    return check && check.includes("String") ? code : `str(${code})`;
-}
+// Inputs of the blocks of the steami library
+const steamiInput = (block, name, empty = "0") => Blockly.Python.valueToCode(block, name, Blockly.Python.ORDER_NONE) || empty;
+const steamiText = (block, name) => {
+    const text = steamiInput(block, name, "''");
+    return text === "''" || Blockly.Constants.Utils.isInputTextBlock(block, name) ? text : `str(${text})`;
+};
+const steamiColour = (block) => steamiInput(block, "COLOR", "(255, 255, 255)");
+const steamiFilled = (block) => block.getFieldValue("FILL") === "FILLED" ? "True" : "False";

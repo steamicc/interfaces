@@ -50,6 +50,26 @@ const TOOLBOX_VITTASCIENCE_CATEGORIES = [
         "contents": []
     },
     {
+        "kind": "category",
+        "toolboxitemid": "robots",
+        "name": "%{BKY_CATEGORY_ROBOTS}",
+        "style": "robots_category",
+        "cssConfig": {
+            "icon": "icon_blockly fas fa-robot"
+        },
+        "contents": []
+    },
+    {
+        "kind": "category",
+        "toolboxitemid": "ia",
+        "name": "%{BKY_CATEGORY_VITTAIA}",
+        "style": "ia_category",
+        "cssConfig": {
+            "icon": "icon_blockly fas fa-brain"
+        },
+        "contents": []
+    },
+    {
         "kind": "sep",
         "id": "sep1",
     },
@@ -136,6 +156,38 @@ const TOOLBOX_VITTASCIENCE_CATEGORIES = [
 ];
 
 const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
+    "actuators": [
+        {
+            "kind": "category",
+            "toolboxitemid": "actuators_motors",
+            "name": "%{BKY_SUBCATEGORY_MOTORS}",
+            "style": "actuators_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-gears"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "actuators_mosfet",
+            "name": "%{BKY_SUBCATEGORY_MOSFET}",
+            "style": "actuators_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-bolt"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "actuators_music",
+            "name": "%{BKY_SUBCATEGORY_MUSIC}",
+            "style": "actuators_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-music"
+            },
+            "contents": []
+        }
+    ],
     "display": [
         {
             "kind": "category",
@@ -144,6 +196,16 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "style": "display_category",
             "cssConfig": {
                 "icon": "icon_blockly svgIcon"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "display_screens",
+            "name": "%{BKY_SUBCATEGORY_SCREENS}",
+            "style": "display_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-display"
             },
             "contents": []
         },
@@ -181,21 +243,21 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
         },
         {
             "kind": "category",
-            "toolboxitemid": "io_pins",
-            "name": "%{BKY_SUBCATEGORY_PINS}",
-            "style": "io_category",
-            "cssConfig": {
-                "icon": "icon_blockly svgIcon"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
             "toolboxitemid": "io_external_inputs",
             "name": "%{BKY_SUBCATEGORY_EXTERNAL_INPUTS}",
             "style": "io_category",
             "cssConfig": {
                 "icon": "icon_blockly fas fa-toggle-on"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "io_pins",
+            "name": "%{BKY_SUBCATEGORY_PINS}",
+            "style": "io_category",
+            "cssConfig": {
+                "icon": "icon_blockly svgIcon"
             },
             "contents": []
         }
@@ -213,16 +275,6 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
         },
         {
             "kind": "category",
-            "toolboxitemid": "communication_radio",
-            "name": "%{BKY_SUBCATEGORY_INTEGRATED_RADIO}",
-            "style": "communication_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-tower-broadcast"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
             "toolboxitemid": "communication_bluetooth_ble",
             "name": "%{BKY_SUBCATEGORY_SHORT_BLUETOOTH}",
             "style": "communication_category",
@@ -233,11 +285,41 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
         },
         {
             "kind": "category",
+            "toolboxitemid": "communication_steami_radio",
+            "name": "%{BKY_STEAMI_LABEL_RADIO}",
+            "style": "communication_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-tower-broadcast"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
             "toolboxitemid": "communication_log_log",
-            "name": "%{BKY_SUBCATEGORY_DATA_LOGGING}",
+            "name": "Log",
             "style": "communication_category",
             "cssConfig": {
                 "icon": "icon_blockly fas fa-file-lines"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "communication_tracking",
+            "name": "%{BKY_SUBCATEGORY_SHORT_TRACKING}",
+            "style": "communication_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-location-dot"
+            },
+            "contents": []
+        },
+        {
+            "kind": "category",
+            "toolboxitemid": "communication_uart",
+            "name": "%{BKY_SUBCATEGORY_UART}",
+            "style": "communication_category",
+            "cssConfig": {
+                "icon": "icon_blockly fas fa-right-left"
             },
             "contents": []
         }
@@ -294,14 +376,26 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "contents": []
         }
     ],
-    "actuators": [
+    "robots": [
         {
             "kind": "category",
-            "toolboxitemid": "actuators_motors",
-            "name": "%{BKY_SUBCATEGORY_MOTORS}",
-            "style": "actuators_category",
+            "toolboxitemid": "donutbot",
+            "name": "Donutbot",
+            "style": "robots_category",
             "cssConfig": {
-                "icon": "icon_blockly fas fa-gears"
+                "icon": "icon_blockly fas fa-robot"
+            },
+            "contents": []
+        }
+    ],
+    "ia": [
+        {
+            "kind": "category",
+            "toolboxitemid": "cameras",
+            "name": "%{BKY_SUBCATEGORY_CAMERAS}",
+            "style": "ia_category",
+            "cssConfig": {
+                "icon": "icon_blockly fa-solid fa-camera"
             },
             "contents": []
         }
@@ -334,16 +428,6 @@ const TOOLBOX_VITTASCIENCE_SUBCATEGORIES = {
             "style": "math_category",
             "cssConfig": {
                 "icon": "icon_blockly fas fa-dice"
-            },
-            "contents": []
-        },
-        {
-            "kind": "category",
-            "toolboxitemid": "math_encryption",
-            "name": "%{BKY_SUBCATEGORY_ENCRYPTION}",
-            "style": "math_category",
-            "cssConfig": {
-                "icon": "icon_blockly fas fa-lock"
             },
             "contents": []
         }
@@ -430,44 +514,94 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "subCategoryId": "display_steami",
             "contents": [
                 {
+                    "label": "%{BKY_STEAMI_LABEL_LED}",
                     "blocks": [
-                        'display_steami_addOledText',
-                        'display_steami_textPixels',
-                        'display_steami_textAt',
-                        'display_steami_scroll',
-                        'display_steami_setOledPixel',
-                        'display_steami_drawOledLine',
-                        'display_steami_setOledBackground',
+                        'display_stm32_controlColorLed',
+                        'display_stm32_toggleColorLed',
+                        'display_steami_controlLed',
+                        'display_steami_turnOffLeds',
+                        'display_steami_getLedColor'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_SCREEN}",
+                    "blocks": [
                         'display_steami_clearOledScreen',
-                        'display_steami_circle',
-                        'display_steami_rectangle',
-                        'display_steami_show',
-                        'display_steami_title',
-                        'display_steami_value',
-                        'display_steami_gauge',
-                        'display_steami_bar',
-                        'display_steami_subtitle',
-                        'display_steami_graph',
-                        'display_steami_menu',
-                        'display_steami_compass',
-                        'display_steami_watch',
-                        'display_steami_face',
-                        'display_steami_textHeight',
-                        'display_steami_textWidth',
-                        'display_steami_dimension',
-                        'display_steami_center',
-                        'display_steami_toPixels',
-                        'display_steami_triangle',
-                        'display_steami_arc',
-                        'display_steami_screenColor',
-                        'display_steami_screenColorRgb',
-                        'display_steami_ledOn',
-                        'display_steami_ledOff',
-                        'display_steami_ledToggle',
-                        'display_steami_ledOnDynamic',
-                        'display_steami_ledOffDynamic',
-                        'display_steami_ledToggleDynamic',
-                        'display_steami_ledColor'
+                        'display_steami_fillScreen',
+                        'display_steami_setOledBackground',
+                        'display_steami_refreshScreen'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_SCREEN_TEXT}",
+                    "blocks": [
+                        'display_steami_showTitle',
+                        'display_steami_showSubtitle',
+                        'display_steami_addTextAt',
+                        'display_steami_addColorText',
+                        'display_steami_addPixelText',
+                        'display_steami_scrollText',
+                        'display_steami_getTextWidth',
+                        'display_steami_getTextHeight'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_SCREEN_INFO}",
+                    "blocks": [
+                        'display_steami_showValue',
+                        'display_steami_showGauge',
+                        'display_steami_showBar',
+                        'display_steami_showGraph',
+                        'display_steami_showMenu',
+                        'display_steami_showCompass',
+                        'display_steami_showWatch'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_SCREEN_SHAPES}",
+                    "blocks": [
+                        'display_steami_showFace',
+                        'display_steami_showCustomFace',
+                        'display_steami_setPixelColor',
+                        'display_steami_drawLine',
+                        'display_steami_drawCircle',
+                        'display_steami_drawRectangle',
+                        'display_steami_drawTriangle',
+                        'display_steami_drawArc'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_SCREEN_COLOURS}",
+                    "blocks": [
+                        'colour_picker',
+                        'display_steami_getColorRGB',
+                        'display_steami_getScreenInfo',
+                        'display_steami_getCenter',
+                        'display_steami_convertToPixels'
+                    ]
+                }
+            ]
+        },
+        {
+            "subCategoryId": "display_screens",
+            "contents": [
+                {
+                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_LCD}",
+                    "blocks": [
+                        'display_lcdSetText',
+                        'display_lcdClear',
+                        'display_lcdSetColor',
+                        'display_lcdSetColorPalette'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_OLED}",
+                    "blocks": [
+                        'display_addOledText',
+                        'display_setOledPixel',
+                        'display_drawOledLine',
+                        'display_setOledBackground',
+                        'display_clearOledScreen'
                     ]
                 }
             ]
@@ -476,8 +610,51 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "subCategoryId": "display_leds",
             "contents": [
                 {
+                    "label": "%{BKY_SUBCATEGORY_NEOPIXEL}",
                     "blocks": [
-                        'display_setGroveSocketLed'
+                        'display_defineNeopixel',
+                        'display_controlNeopixelLed',
+                        'display_controlColorNeopixelLed',
+                        'display_neopixel_controlAllLedRGB',
+                        'display_neopixel_controlAllLedPalette',
+                        'display_rainbowNeopixel'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_LED_MATRIX}",
+                    "blocks": [
+                        'display_led_matrix_DrawBitmap',
+                        'display_led_matrix_clear'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_DISPLAYS_RGB_LED_MATRIX}",
+                    "blocks": [
+                        'display_rgb_led_matrix_DrawBitmap',
+                        'display_rgb_led_matrix_stopDisplay'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_LED}",
+                    "blocks": [
+                        'display_setGroveSocketLed',
+                        'display_setLEDintensity',
+                        'display_setVariableColorLED',
+                        'display_setNumberGrove4Digit',
+                        'display_setClockGrove4Digit',
+                        'display_setLevelLedBar',
+                        'display_my9221_reverse'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_CHAINABLE_LED_RGB}",
+                    "blocks": [
+                        'display_defineChainableRGBLed',
+                        'display_setColorChainableRGBLed',
+                        'display_setPaletteColorChainableRGBLed',
+                        'display_setColorAllChainableRGBLed',
+                        'display_setPaletteAllChainableRGBLed',
+                        'display_resetAllChainableRGBLed'
                     ]
                 }
             ]
@@ -488,31 +665,41 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "subCategoryId": "io_steami",
             "contents": [
                 {
+                    "label": "%{BKY_STEAMI_LABEL_BUTTONS}",
                     "blocks": [
                         'io_steami_onSwitchButtonState',
-                        'io_steami_buttonPressed',
-                        'io_steami_buttonWasPressed',
-                        'io_steami_buttonWasReleased',
-                        'io_steami_buttonPressCount',
+                        'io_steami_getButtonState',
+                        'io_steami_getPresses',
+                        'io_steami_getButtonStateFromValue',
+                        'io_steami_getPressesFromValue',
+                        'io_steami_waitForPress',
+                        'io_steami_getPressedButton'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_PADS}",
+                    "blocks": [
+                        'io_steami_readPad',
+                        'io_steami_readPullUpPin',
+                        'io_steami_writePad',
+                        'io_steami_setPadMode'
+                    ]
+                },
+                {
+                    "label": "%{BKY_TOOLBOX_LABEL_BOARD}",
+                    "blocks": [
+                        'io_steami_getBoardInfo',
+                        'io_steami_isV1c',
                         'io_steami_hasFunction',
-                        'io_steami_handleBegin',
-                        'io_steami_handleBeginStatus',
-                        'io_steami_waitForButton',
-                        'io_steami_tone',
-                        'io_steami_noTone',
-                        'io_steami_release',
-                        'io_steami_boardRevision',
-                        'io_steami_boardOrigin',
-                        'io_steami_boardName',
                         'io_steami_setBoardName',
-                        'io_steami_calibrationStored',
-                        'io_steami_printInfo',
-                        'io_steami_i2cScan',
-                        'io_steami_padInput',
-                        'io_steami_padOutput',
-                        'io_steami_padRead',
-                        'io_steami_padWrite',
                         'io_steami_exec'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_COMPONENTS}",
+                    "blocks": [
+                        'io_steami_scanI2C',
+                        'io_steami_printInfo'
                     ]
                 }
             ]
@@ -525,26 +712,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_pause',
                         'io_waitUntil',
                         'io_initChronometer',
-                        'io_getChronometer'
-                    ]
-                }
-            ]
-        },
-        {
-            "subCategoryId": "io_pins",
-            "contents": [
-                {
-                    "blocks": [
-                        'io_digital_signal',
-                        'io_readDigitalPin',
-                        'io_steami_readDigitalPinPullUp',
-                        'io_writeDigitalPin',
-                        'io_readAnalogPin',
-                        'io_writePwm',
-                        'io_setPwm',
-                        'io_stopPwm',
-                        'io_readPulseIn',
-                        'io_getVoltage'
+                        'io_getChronometer',
+                        'io_steami_getTicksDiff'
                     ]
                 }
             ]
@@ -561,7 +730,26 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_getGroveSlidePotentiometer',
                         'io_getGroveColoredButton',
                         'io_setGroveColoredButton',
-                        'io_getGroveThumbJoystick'
+                        "io_getGroveThumbJoystick",
+                        "io_getKeypadNumber"
+                    ]
+                }
+            ]
+        },
+        {
+            "subCategoryId": "io_pins",
+            "contents": [
+                {
+                    "blocks": [
+                        'io_digital_signal',
+                        'io_readDigitalPin',
+                        'io_writeDigitalPin',
+                        'io_readAnalogPin',
+                        'io_writePwm',
+                        'io_setPwm',
+                        'io_stopPwm',
+                        'io_readPulseIn',
+                        'io_getVoltage'
                     ]
                 }
             ]
@@ -583,40 +771,56 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             ]
         },
         {
-            "subCategoryId": "communication_radio",
+            "subCategoryId": "communication_bluetooth_ble",
             "contents": [
                 {
+                    "label": "%{BKY_STEAMI_LABEL_BLE_APPS}",
                     "blocks": [
-                        'communication_steami_radio_config',
-                        'communication_steami_radio_sendString',
-                        'communication_steami_radio_sendNumber',
-                        'communication_steami_radio_sendValue',
-                        'communication_steami_radio_onStringReceived',
-                        'communication_steami_radio_onNumberReceived',
-                        'communication_steami_radio_onValueReceived',
-                        'communication_steami_radio_showActivity'
+                        'communication_ble_STSensorApp_send',
+                        'communication_ble_STSensorApp_service',
+                        'communication_BLE_SendData',
+                        'communication_BLE_ReadData',
+                        'communication_FizziqBT'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_BLE}",
+                    "blocks": [
+                        'communication_steami_bleAdvertise',
+                        'communication_steami_bleSetInterval',
+                        'communication_steami_bleStopAdvertising',
+                        'communication_steami_bleGetName',
+                        'communication_steami_bleSendTemperature'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_BLE_LISTEN}",
+                    "blocks": [
+                        'communication_steami_bleListen',
+                        'communication_steami_bleScanFor',
+                        'communication_steami_bleScan',
+                        'communication_steami_bleGetDevices',
+                        'communication_steami_bleIsReceived',
+                        'communication_steami_bleGetValue',
+                        'communication_steami_bleGetRssi'
                     ]
                 }
             ]
         },
         {
-            "subCategoryId": "communication_bluetooth_ble",
+            "subCategoryId": "communication_steami_radio",
             "contents": [
                 {
+                    "label": "%{BKY_STEAMI_LABEL_RADIO}",
                     "blocks": [
-                        'communication_steami_radio_advertise',
-                        'communication_steami_radio_interval',
-                        'communication_steami_radio_stopAdvertising',
-                        'communication_steami_radio_listen',
-                        'communication_steami_radio_received',
-                        'communication_steami_radio_value',
-                        'communication_steami_radio_rssi',
-                        'communication_steami_radio_devices',
-                        'communication_steami_radio_scan',
-                        'communication_steami_radio_name',
-                        'communication_steami_thermometer',
-                        'communication_BLE_SendData',
-                        'communication_BLE_ReadData'
+                        'communication_steami_radioConfig',
+                        'communication_steami_radioSendString',
+                        'communication_steami_radioSendNumber',
+                        'communication_steami_radioSendValue',
+                        'communication_steami_onRadioDataReceived',
+                        'communication_steami_onRadioNumberReceived',
+                        'communication_steami_onRadioValueReceived',
+                        'communication_steami_radioShowActivity'
                     ]
                 }
             ]
@@ -625,12 +829,62 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "subCategoryId": "communication_log_log",
             "contents": [
                 {
+                    "label": "%{BKY_STEAMI_LABEL_USB}",
                     "blocks": [
-                        'communication_steami_usb_name',
-                        'communication_steami_usb_write',
-                        'communication_steami_usb_clear',
-                        'communication_steami_usb_clearOk',
-                        'communication_steami_usb_isEmpty'
+                        'communication_steami_usbSetName',
+                        'communication_steami_usbGetNameResult',
+                        'communication_log_setLabel',
+                        'communication_log_addData',
+                        'communication_steami_usbWrite',
+                        'communication_steami_usbIsEmpty',
+                        'communication_log_deleteLogs',
+                        'communication_steami_usbClear',
+                        'communication_steami_usbGetClearResult'
+                    ]
+                }
+            ]
+        },
+        // {
+        //     "label": "%{BKY_SUBCATEGORY_LORA}",
+        //     "blocks": [
+        //         'communication_loraInit',
+        //         'communication_loraSend',
+        //     ]
+        // },
+        {
+            "subCategoryId": "communication_tracking",
+            "contents": [
+                {
+                    "label": "%{BKY_SUBCATEGORY_GPS}",
+                    "blocks": [
+                        'communication_gps_getNMEA',
+                        'communication_gps_getGGAInformations'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_RTC}",
+                    "blocks": [
+                        'communication_stm32_RTC_setTime',
+                        'communication_stm32_RTC_readTime'
+                    ]
+                },
+                {
+                    "label": "%{BKY_SUBCATEGORY_NFC}",
+                    "blocks": [
+                        'communication_M24SR64_nfc_readTag',
+                        'communication_M24SR64_nfc_writeTag',
+                        'communication_M24SR64_nfc_eraseTag'
+                    ]
+                }
+            ]
+        },
+        {
+            "subCategoryId": "communication_uart",
+            "contents": [
+                {
+                    "blocks": [
+                        'communication_uartInit',
+                        'communication_uartWrite'
                     ]
                 }
             ]
@@ -641,37 +895,85 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "subCategoryId": "sensors_steami",
             "contents": [
                 {
+                    "label": "%{BKY_STEAMI_LABEL_LIGHT}",
+                    // no APDS9960 on the V1c
+                    "onlyBoards": [BOARD_STEAMI_V1A, BOARD_STEAMI_V1B],
                     "blocks": [
-                        'sensors_steami_temperature',
-                        'sensors_steami_humidity',
-                        'sensors_steami_pressure',
-                        'sensors_steami_distance',
-                        'sensors_steami_battery',
-                        'sensors_steami_batteryCharging',
-                        'sensors_steami_acceleration',
-                        'sensors_steami_rotation',
-                        'sensors_steami_magneticField',
-                        'sensors_steami_shaken',
-                        'sensors_steami_compassHeading',
-                        'sensors_steami_compassHeadingTilt',
-                        'sensors_steami_compassDirection',
-                        'sensors_steami_compassCalibrate',
-                        'sensors_steami_light',
-                        'sensors_steami_color',
-                        'sensors_steami_gesture',
-                        'sensors_steami_microphoneLevel',
-                        'sensors_steami_microphoneLoud',
-                        'sensors_steami_microphoneFrequency',
-                        'sensors_steami_microphoneBuffer',
-                        'sensors_steami_microphoneReadInto',
-                        'sensors_steami_proximity',
-                        'sensors_steami_isNear',
-                        'sensors_steami_dewPoint',
-                        'sensors_steami_orientation',
-                        'sensors_steami_falling',
-                        'sensors_steami_magnetometerCalibrate',
-                        'sensors_steami_compassCalibrationOk',
-                        'sensors_steami_magnetometerCalibrationOk'
+                        'sensors_steami_apds9960_readData',
+                        'sensors_steami_getColor',
+                        'sensors_steami_getColorRGB',
+                        'sensors_steami_waitForGesture'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_DISTANCE}",
+                    "blocks": [
+                        'sensors_steami_vl53l1x_read',
+                        'sensors_steami_isNear'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_MOTION}",
+                    "blocks": [
+                        'sensors_steami_ism330dl_readData',
+                        'sensors_steami_getAxes',
+                        'sensors_steami_getStrength',
+                        'sensors_steami_getOrientation',
+                        'sensors_steami_isOrientation',
+                        'sensors_steami_isShaken',
+                        'sensors_steami_isFalling'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_COMPASS}",
+                    "blocks": [
+                        'sensors_steami_getHeading',
+                        'sensors_steami_getDirection',
+                        'sensors_steami_lis2mdl_readData',
+                        'sensors_steami_calibrate',
+                        'sensors_steami_getCalibrationResult'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_MICROPHONE}",
+                    "blocks": [
+                        'sensors_steami_getSoundLevel',
+                        'sensors_steami_isLoud',
+                        'sensors_steami_getFrequency',
+                        'sensors_steami_setMicrophoneWindow',
+                        'sensors_steami_isMicrophoneReady',
+                        'sensors_steami_getMicrophoneSamples',
+                        'sensors_steami_createSampleBuffer',
+                        'sensors_steami_readSamplesInto'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_CLIMATE}",
+                    "blocks": [
+                        'sensors_steami_getHumidityData',
+                        'sensors_steami_getDewPoint',
+                        'sensors_steami_getPressureData',
+                        'sensors_steami_getAltitude'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_BATTERY}",
+                    "blocks": [
+                        'sensors_steami_bq27441_readData',
+                        'sensors_steami_getBatteryData',
+                        'sensors_steami_isCharging'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_SENSORS_CHECK}",
+                    "blocks": [
+                        'sensors_steami_startSensor',
+                        'sensors_steami_isAvailable',
+                        'sensors_steami_getStatus',
+                        'sensors_steami_getSensorInfo',
+                        'sensors_steami_getChipStatus',
+                        'sensors_steami_isCalibrated',
+                        'sensors_steami_isCalibrationStored'
                     ]
                 }
             ]
@@ -683,8 +985,10 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'sensors_getSgp30Gas',
                         'sensors_getMultichannelGas',
+                        'sensors_getO2gas',
                         'sensors_SCD30_readData',
-                        'sensors_SCD30_forcedCalibration',
+                        "sensors_SCD30_forcedCalibration",
+                        'sensors_getAirQualityValue',
                         'sensors_getParticulateMatter'
                     ]
                 }
@@ -696,10 +1000,14 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 {
                     "blocks": [
                         'sensors_getBmp280Data',
-                        'sensors_TH02readData',
-                        'sensors_SHT31readData',
                         'sensors_getGroveMoisture',
                         'sensors_getGroveTemperature',
+                        'sensors_getGroveHighTemperature',
+                        'sensors_DHT11ReadData',
+                        'sensors_DHT22ReadData',
+                        'sensors_TH02readData',
+                        'sensors_SHT31readData',
+                        'sensors_DS18B20_getTemperature',
                         'sensors_getGroveWaterAmount',
                         'sensors_getRainGauge',
                         'sensors_getAnemometer'
@@ -712,10 +1020,10 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [
                 {
                     "blocks": [
-                        'sensors_getSi1145Light',
-                        'sensors_colorSensor_getData',
                         'sensors_getGroveLight',
+                        'sensors_getSi1145Light',
                         'sensors_getUVindex',
+                        'sensors_colorSensor_getData',
                         'sensors_getGroveSound'
                     ]
                 }
@@ -727,6 +1035,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 {
                     "blocks": [
                         'sensors_VL53L0X_getRangeMillimeters',
+                        'sensors_getGroveUltrasonicRanger',
                         'sensors_getGroveLineFinder',
                         'sensors_getGroveMotion',
                         'sensors_getGroveTilt',
@@ -744,9 +1053,110 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'actuators_setServoAngle',
                         'actuators_continuousServo_setSpeed',
+                        'actuators_setMotorPower',
+                        'actuators_setVibrationMotorState',
                         'actuators_setGroveRelayState'
                     ]
                 }
+            ]
+        },
+        {
+            "subCategoryId": "actuators_mosfet",
+            "contents": [
+                {
+                    "blocks": [
+                        'actuators_mosfet_setState',
+                        'actuators_mosfet_setPercentValue',
+                        'actuators_mosfet_setFrequency'
+                    ]
+                }
+            ]
+        },
+        {
+            "subCategoryId": "actuators_music",
+            "contents": [
+                {
+                    "label": "%{BKY_STEAMI_LABEL_BUZZER}",
+                    "blocks": [
+                        'actuators_steami_tone',
+                        'actuators_steami_noTone'
+                    ]
+                },
+                {
+                    "label": "%{BKY_STEAMI_LABEL_GROVE_BUZZER}",
+                    "blocks": [
+                        'actuators_playMusicGroveBuzzer',
+                        'actuators_music_playNotes',
+                        'actuators_music_note',
+                        'actuators_music_playFrequency',
+                        'actuators_music_stop',
+                    ]
+                }
+            ]
+        }
+    ],
+    "robots": [
+        {
+            "subCategoryId": 'donutbot',
+            "contents": [{
+                "label": "%{BKY_SUBCATEGORY_DONUTBOT_MOTORS}",
+                "blocks": [
+                    'robots_donutbot_setGo',
+                    'robots_donutbot_controlMotor',
+                    'robots_donutbot_turnTo',
+                    'robots_donutbot_turnToAngle',
+                    'robots_donutbot_stopMotors',
+                    'robots_donutbot_releaseMotors',
+                    'robots_donutbot_moveOneSquareForward',
+                    'robots_donutbot_moveOneSquareBackward',
+                    'robots_donutbot_turnLeft',
+                    'robots_donutbot_turnRight'
+                ]
+            },
+            {
+                "label": "%{BKY_SUBCATEGORY_DONUTBOT_SENSORS}",
+                "blocks": [
+                    'robots_donutbot_readDistance',
+                    'robots_donutbot_getUltrasonicRange',
+                    'robots_donutbot_lineDetectorFunction',
+                    'robots_donutbot_lineDetector',
+                    'robots_donutbot_lineDetectorThreshold',
+                    'robots_donutbot_colorDetector',
+                    'robots_donutbot_colorDetector_average',
+                    'robots_donutbot_colorDetector_name'
+                ]
+            },
+            {
+                "label": "%{BKY_SUBCATEGORY_DONUTBOT_LED_RGB}",
+                "blocks": [
+                    'robots_donutbot_neopixel_setPaletteColor',
+                    'robots_donutbot_neopixel_setColor',
+                    'robots_donutbot_blinkRobot',
+                    'robots_donutbot_neopixel_setRainbow'
+                ]
+            },
+            {
+                "label": "%{BKY_SUBCATEGORY_DONUTBOT_IO}",
+                "blocks": [
+                    'robots_donutbot_buttons_onPressed'
+                ]
+            }],
+        }
+    ],
+    "ia": [
+        {
+            "subCategoryId": 'cameras',
+            "contents": [
+                {
+                    "label": "Wio Lite AI",
+                    "blocks": [
+                        'wio_make_prediction',
+                        'wio_get_class_data',
+                        'wio_get_class_data_by_id',
+                        'wio_get_class_max_id',
+                        'wio_get_status'
+                    ]
+                },
             ]
         }
     ],
@@ -788,8 +1198,9 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'math_constant',
                     'math_number_property',
                     'math_modulo',
-                    'math_steami_intDivide',
-                    'math_atan2'
+                    'math_steami_quotient',
+                    'math_atan2',
+                    'math_min_max'
                 ]
             }]
         },
@@ -810,17 +1221,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 "blocks": [
                     'math_random_int',
                     'math_random_float'
-                ]
-            }]
-        },
-        {
-            "subCategoryId": "math_encryption",
-            "contents": [{
-                "blocks": [
-                    'math_RSA_generate_keys',
-                    'math_RSA_cipher_message',
-                    'math_RSA_decipher_message',
-                    'communication_steami_keyFromText'
                 ]
             }]
         }
@@ -847,7 +1247,6 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'text_includesSubstr',
                     'text_indexOf',
                     'text_charAt',
-                    'text_steami_ord',
                     'text_count_characters',
                     'text_count'
                 ]
@@ -872,7 +1271,12 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
             "contents": [{
                 "blocks": [
                     'text_caesar_cipher',
-                    'text_caesar_cipher_brute_force'
+                    'text_caesar_cipher_brute_force',
+                    'math_RSA_generate_keys',
+                    'math_RSA_cipher_message',
+                    'math_RSA_decipher_message',
+                    'text_steami_getCharacterCode',
+                    'text_steami_getKeyFromText'
                 ]
             }]
         }

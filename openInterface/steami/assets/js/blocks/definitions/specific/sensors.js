@@ -3,12 +3,75 @@
  * @fileoverview STeaMi sensors blocks
  */
 
+/**
+ * Blocks showing the name of a chip replaced by the BME280 on the V1c (WSEN_HIDS, WSEN_PADS): in their text or in their
+ * menu SENSOR. The blocks are created again when another board is selected.
+ */
+Blockly.Extensions.register('steami_chip_name', function () {
+    if (Blockly.Constants.getSelectedBoard() !== BOARD_STEAMI_V1C) return;
+    const getName = (text) => text.replace(/WSEN_(HIDS|PADS)/, 'BME280');
+    for (const field of this.inputList.flatMap(input => input.fieldRow)) {
+        if (field instanceof Blockly.FieldLabel) field.setValue(getName(field.getText()));
+        if (field.name === 'SENSOR') field.setOptions(field.getOptions().map(([text, value]) => [getName(text), value]));
+    }
+});
+
+// The V1c has a BME280 in place of these chips: selected by default in the menu CHIP
+Blockly.Extensions.register('steami_chip_default', function () {
+    if (Blockly.Constants.getSelectedBoard() === BOARD_STEAMI_V1C) this.setFieldValue('BME280', 'CHIP');
+});
+
 Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
 
-    // Distance
+    // BLOCK STEAMI - APDS9960 - READ AMBIENT LIGHT/PROXIMITY/GESTURE
     {
-        "type": "sensors_steami_distance",
-        "message0": "%{BKY_SENSORS_STEAMI_DISTANCE_TITLE}",
+        "type": "sensors_steami_apds9960_readData",
+        "message0": "%{BKY_SENSORS_STEAMI_APDS9960_READ_DATA_TITLE}",
+         "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "DATA_TYPE",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_APDS9960_AMBIENTLIGHT}", "ambientLight"],
+                    ["%{BKY_SENSORS_STEAMI_APDS9960_PROXIMITY}", "proximity"],
+                    ["%{BKY_SENSORS_STEAMI_APDS9960_GESTURE}", "gesture"]
+                ]
+            }
+        ],
+        "output": "Number",
+        "style": "sensors_blocks",
+        "tooltip": "%{BKY_SENSORS_STEAMI_APDS9960_READ_DATA_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl"
+        ]
+    },
+
+    // BLOCK STEAMI - HTS221 - READ DATA
+    {
+        "type": "sensors_steami_hts221_readData",
+        "message0": "%{BKY_SENSORS_STEAMI_HTS221_READDATA_TITLE}",
+        "output": "Number",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "DATA_TYPE",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_HTS221_TEMPERATURE}", "temperature"],
+                    ["%{BKY_SENSORS_STEAMI_HTS221_HUMIDITY}", "humidity"]
+                ]
+            }
+        ],
+        "style": "sensors_blocks",
+        "tooltip": "%{BKY_SENSORS_STEAMI_HTS221_READDATA_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl"
+        ]
+    },
+
+    // BLOCK STEAMI - VL53L1X - READ
+    {
+        "type": "sensors_steami_vl53l1x_read",
+        "message0": "%{BKY_SENSORS_STEAMI_VL53L1X_READ_TITLE}",
         "args0": [
             {
                 "type": "field_grid_dropdown",
@@ -22,610 +85,203 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
         ],
         "output": "Number",
         "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_DISTANCE_TOOLTIP}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_VL53L1X_READ_TOOLTIP}",
         "extensions": [
             "block_init_helpurl"
         ]
     },
 
+    // BLOCK STEAMI - BQ27441 - READ DATA
     {
-        "type": "sensors_steami_temperature",
-        "message0": "%{BKY_SENSORS_STEAMI_TEMPERATURE_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_TEMPERATURE_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_humidity",
-        "message0": "%{BKY_SENSORS_STEAMI_HUMIDITY_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_HUMIDITY_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_pressure",
-        "message0": "%{BKY_SENSORS_STEAMI_PRESSURE_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_PRESSURE_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
+        "type": "sensors_steami_bq27441_readData",
+        "message0": "%{BKY_SENSORS_STEAMI_BQ27441_READDATA_TITLE}",
         "args0": [
             {
                 "type": "field_dropdown",
                 "name": "DATA_TYPE",
                 "options": [
-                    [
-                        "%{BKY_SENSORS_STEAMI_PRESSURE_READ}",
-                        "read"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_PRESSURE_ALTITUDE}",
-                        "altitude"
-                    ]
+                    ["%{BKY_SENSORS_STEAMI_BQ27441_SOC}", "state_of_charge"],
+                    ["%{BKY_SENSORS_STEAMI_BQ27441_VOLTAGE}", "voltage_mv"],
+                    ["%{BKY_SENSORS_STEAMI_BQ27441_CURRENT}", "current_average"],
+                    ["%{BKY_SENSORS_STEAMI_BQ27441_FULL_CAPACITY}", "capacity_full"],
+                    ["%{BKY_SENSORS_STEAMI_BQ27441_REMAINING_CAPACITY}", "capacity_remaining"]
                 ]
             }
         ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_battery",
-        "message0": "%{BKY_SENSORS_STEAMI_BATTERY_TITLE}",
+        "output": "Number",
         "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_BATTERY_TOOLTIP}",
+        "tooltip": "%{BKY_SENSORS_STEAMI_BQ27441_READDATA_TOOLTIP}",
         "extensions": [
             "block_init_helpurl"
-        ],
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "DATA_TYPE",
-                "options": [
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_PERCENT}", "percent"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_VOLTAGE}", "voltage"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_CURRENT}", "current"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_CAPACITY}", "capacity"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_FULL_CAPACITY}", "full_capacity"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_HEALTH}", "health"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_TEMPERATURE}", "temperature"],
-                    ["%{BKY_SENSORS_STEAMI_BATTERY_MINUTES_LEFT}", "minutes_left"]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_batteryCharging",
-        "message0": "%{BKY_SENSORS_STEAMI_BATTERYCHARGING_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_BATTERYCHARGING_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Boolean"
-    },
-    {
-        "type": "sensors_steami_acceleration",
-        "message0": "%{BKY_SENSORS_STEAMI_ACCELERATION_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_ACCELERATION_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "DATA_TYPE",
-                "options": [
-                    [
-                        "%{BKY_SENSORS_STEAMI_ACCELERATION_X}",
-                        "x"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_ACCELERATION_Y}",
-                        "y"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_ACCELERATION_Z}",
-                        "z"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_ACCELERATION_STRENGTH}",
-                        "strength"
-                    ]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_rotation",
-        "message0": "%{BKY_SENSORS_STEAMI_ROTATION_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_ROTATION_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "DATA_TYPE",
-                "options": [
-                    [
-                        "%{BKY_SENSORS_STEAMI_ROTATION_X}",
-                        "x"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_ROTATION_Y}",
-                        "y"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_ROTATION_Z}",
-                        "z"
-                    ]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_magneticField",
-        "message0": "%{BKY_SENSORS_STEAMI_MAGNETICFIELD_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MAGNETICFIELD_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "DATA_TYPE",
-                "options": [
-                    [
-                        "%{BKY_SENSORS_STEAMI_MAGNETICFIELD_X}",
-                        "x"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_MAGNETICFIELD_Y}",
-                        "y"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_MAGNETICFIELD_Z}",
-                        "z"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_MAGNETICFIELD_STRENGTH}",
-                        "strength"
-                    ]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_axes",
-        "message0": "%{BKY_SENSORS_STEAMI_AXES_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_AXES_TOOLTIP}",
-        "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "SENSOR",
-                "options": [
-                    ["%{BKY_SENSORS_STEAMI_AXES_ACCELEROMETER}", "Accelerometer"],
-                    ["%{BKY_SENSORS_STEAMI_AXES_GYROSCOPE}", "Gyroscope"],
-                    ["%{BKY_SENSORS_STEAMI_AXES_MAGNETOMETER}", "Magnetometer"]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "output": "Array"
-    },
-    {
-        "type": "sensors_steami_shaken",
-        "message0": "%{BKY_SENSORS_STEAMI_SHAKEN_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_SHAKEN_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Boolean"
-    },
-    {
-        "type": "sensors_steami_compassHeading",
-        "message0": "%{BKY_SENSORS_STEAMI_COMPASSHEADING_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COMPASSHEADING_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_compassHeadingTilt",
-        "message0": "%{BKY_SENSORS_STEAMI_COMPASSHEADINGTILT_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COMPASSHEADINGTILT_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_compassDirection",
-        "message0": "%{BKY_SENSORS_STEAMI_COMPASSDIRECTION_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COMPASSDIRECTION_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "String"
-    },
-    {
-        "type": "sensors_steami_compassCalibrate",
-        "message0": "%{BKY_SENSORS_STEAMI_COMPASSCALIBRATE_TITLE}",
-        "args0": [{"type": "field_dropdown", "name": "SAVE", "options": [["%{BKY_STEAMI_CALIBRATION_TEMPORARY}", "False"], ["%{BKY_STEAMI_CALIBRATION_PERSIST}", "True"]]}],
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COMPASSCALIBRATE_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "previousStatement": null,
-        "nextStatement": null
-    },
-    {
-        "type": "sensors_steami_light",
-        "message0": "%{BKY_SENSORS_STEAMI_LIGHT_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_LIGHT_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_color",
-        "message0": "%{BKY_SENSORS_STEAMI_COLOR_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COLOR_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "DATA_TYPE",
-                "options": [
-                    [
-                        "%{BKY_SENSORS_STEAMI_COLOR_RED}",
-                        "red"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_COLOR_GREEN}",
-                        "green"
-                    ],
-                    [
-                        "%{BKY_SENSORS_STEAMI_COLOR_BLUE}",
-                        "blue"
-                    ]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_colorRgb",
-        "message0": "%{BKY_SENSORS_STEAMI_COLORRGB_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COLORRGB_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Array"
-    },
-    {
-        "type": "sensors_steami_gesture",
-        "message0": "%{BKY_SENSORS_STEAMI_GESTURE_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_GESTURE_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "String"
-    },
-    {
-        "type": "sensors_steami_gestureTimeout",
-        "message0": "%{BKY_SENSORS_STEAMI_GESTURETIMEOUT_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_GESTURETIMEOUT_TOOLTIP}",
-        "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "input_value",
-                "name": "TIMEOUT",
-                "check": "Number"
-            }
-        ],
-        "inputsInline": true,
-        "output": "String"
-    },
-    {
-        "type": "sensors_steami_microphoneLevel",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONELEVEL_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONELEVEL_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_microphoneLoud",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONELOUD_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONELOUD_TOOLTIP}",
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Boolean"
-    },
-    {
-        "type": "sensors_steami_microphoneFrequency",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEFREQUENCY_TITLE}",
-        "style": "sensors_blocks",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEFREQUENCY_TOOLTIP}",
-        "args0": [
-            {
-                "type": "input_value",
-                "name": "MIN_DB",
-                "check": "Number"
-            }
-        ],
-        "inputsInline": true,
-        "extensions": [
-            "block_init_helpurl"
-        ],
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_microphoneBuffer",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEBUFFER_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEBUFFER_TOOLTIP}",
-        "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "input_value",
-                "name": "SIZE",
-                "check": "Number"
-            }
-        ],
-        "inputsInline": true,
-        "output": "Array"
-    },
-    {
-        "type": "sensors_steami_microphoneReadInto",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEREADINTO_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEREADINTO_TOOLTIP}",
-        "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "input_value",
-                "name": "BUFFER",
-                "check": "Array"
-            }
-        ],
-        "inputsInline": true,
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_microphoneWindow",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEWINDOW_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEWINDOW_TOOLTIP}",
-        "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "input_value",
-                "name": "MS",
-                "check": "Number"
-            }
-        ],
-        "inputsInline": true,
-        "previousStatement": null,
-        "nextStatement": null
-    },
-    {
-        "type": "sensors_steami_microphoneReady",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEREADY_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEREADY_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Boolean"
-    },
-    {
-        "type": "sensors_steami_microphonePeak",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONEPEAK_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONEPEAK_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_microphoneLoudThreshold",
-        "message0": "%{BKY_SENSORS_STEAMI_MICROPHONELOUDTHRESHOLD_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MICROPHONELOUDTHRESHOLD_TOOLTIP}",
-        "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "input_value",
-                "name": "THRESHOLD",
-                "check": "Number"
-            }
-        ],
-        "inputsInline": true,
-        "output": "Boolean"
+        ]
     },
 
+    // STEAMI - WSEN_HIDS - READ DATA
     {
-        "type": "sensors_steami_proximity",
-        "message0": "%{BKY_SENSORS_STEAMI_PROXIMITY_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_PROXIMITY_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_isNear",
-        "message0": "%{BKY_SENSORS_STEAMI_ISNEAR_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_ISNEAR_TOOLTIP}",
-        "args0": [{
-            "type": "input_value",
-            "name": "THRESHOLD",
-            "check": "Number"
-        }],
-        "inputsInline": true,
-        "style": "sensors_blocks",
-        "output": "Boolean"
-    },
-    {
-        "type": "sensors_steami_dewPoint",
-        "message0": "%{BKY_SENSORS_STEAMI_DEWPOINT_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_DEWPOINT_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Number"
-    },
-    {
-        "type": "sensors_steami_orientation",
-        "message0": "%{BKY_SENSORS_STEAMI_ORIENTATION_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_ORIENTATION_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "String"
-    },
-    {
-        "type": "sensors_steami_falling",
-        "message0": "%{BKY_SENSORS_STEAMI_FALLING_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_FALLING_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Boolean"
-    },
-    {
-        "type": "sensors_steami_magnetometerCalibrate",
-        "message0": "%{BKY_SENSORS_STEAMI_MAGNETOMETERCALIBRATE_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MAGNETOMETERCALIBRATE_TOOLTIP}",
-        "style": "sensors_blocks",
+        "type": "sensors_steami_getHumidityData",
+        "message0": "%{BKY_SENSORS_STEAMI_WSEN_HIDS_READDATA_TITLE}",
         "args0": [
             {
                 "type": "field_dropdown",
-                "name": "SAVE",
+                "name": "DATA_TYPE",
                 "options": [
-                    [
-                        "%{BKY_STEAMI_CALIBRATION_TEMPORARY}",
-                        "False"
-                    ],
-                    [
-                        "%{BKY_STEAMI_CALIBRATION_PERSIST}",
-                        "True"
-                    ]
+                    ["%{BKY_SENSORS_STEAMI_WSEN_HIDS_HUMIDITY}", "0"],
+                    ["%{BKY_SENSORS_STEAMI_WSEN_HIDS_TEMPERATURE}", "1"],
                 ]
             }
         ],
-        "inputsInline": true,
-        "previousStatement": null,
-        "nextStatement": null
-    },
-    {
-        "type": "sensors_steami_calibrateDuration",
-        "message0": "%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_TOOLTIP}",
+        "output": "Number",
         "style": "sensors_blocks",
-        "args0": [
-            {
-                "type": "field_dropdown",
-                "name": "SENSOR",
-                "options": [
-                    ["%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_COMPASS}", "Compass"],
-                    ["%{BKY_SENSORS_STEAMI_CALIBRATEDURATION_MAGNETOMETER}", "Magnetometer"]
-                ]
-            },
-            {
-                "type": "input_value",
-                "name": "SECONDS",
-                "check": "Number"
-            },
-            {
-                "type": "field_dropdown",
-                "name": "SAVE",
-                "options": [
-                    ["%{BKY_STEAMI_CALIBRATION_TEMPORARY}", "False"],
-                    ["%{BKY_STEAMI_CALIBRATION_PERSIST}", "True"]
-                ]
-            }
-        ],
-        "inputsInline": true,
-        "previousStatement": null,
-        "nextStatement": null
+        "tooltip": "%{BKY_SENSORS_STEAMI_WSEN_HIDS_READDATA_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl",
+            "steami_chip_name"
+        ]
     },
 
+    // STEAMI - WSEN_PADS - READ DATA
     {
-        "type": "sensors_steami_compassCalibrationOk",
-        "message0": "%{BKY_SENSORS_STEAMI_COMPASSCALIBRATIONOK_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_COMPASSCALIBRATIONOK_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Boolean",
+        "type": "sensors_steami_getPressureData",
+        "message0": "%{BKY_SENSORS_STEAMI_WSEN_PADS_READDATA_TITLE}",
         "args0": [
             {
-                "type": "input_value",
-                "name": "SECONDS",
-                "check": "Number"
-            },
-            {
                 "type": "field_dropdown",
-                "name": "SAVE",
+                "name": "DATA_TYPE",
                 "options": [
-                    [
-                        "%{BKY_STEAMI_CALIBRATION_TEMPORARY}",
-                        "False"
-                    ],
-                    [
-                        "%{BKY_STEAMI_CALIBRATION_PERSIST}",
-                        "True"
-                    ]
+                    ["%{BKY_SENSORS_STEAMI_WSEN_PADS_PRESSURE}", "0"],
+                    ["%{BKY_SENSORS_STEAMI_WSEN_PADS_TEMPERATURE}", "1"],
                 ]
             }
         ],
-        "inputsInline": true
+        "output": "Number",
+        "style": "sensors_blocks",
+        "tooltip": "%{BKY_SENSORS_STEAMI_WSEN_PADS_READDATA_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl",
+            "steami_chip_name"
+        ]
     },
+
+    // STEAMI - LIS2MDL - READ DATA
     {
-        "type": "sensors_steami_magnetometerCalibrationOk",
-        "message0": "%{BKY_SENSORS_STEAMI_MAGNETOMETERCALIBRATIONOK_TITLE}",
-        "tooltip": "%{BKY_SENSORS_STEAMI_MAGNETOMETERCALIBRATIONOK_TOOLTIP}",
-        "style": "sensors_blocks",
-        "output": "Boolean",
+        "type": "sensors_steami_lis2mdl_readData",
+        "message0": "%{BKY_SENSORS_STEAMI_LIS2MDL_READDATA_TITLE}",
         "args0": [
             {
-                "type": "input_value",
-                "name": "SECONDS",
-                "check": "Number"
-            },
-            {
                 "type": "field_dropdown",
-                "name": "SAVE",
+                "name": "DATA_TYPE",
                 "options": [
-                    [
-                        "%{BKY_STEAMI_CALIBRATION_TEMPORARY}",
-                        "False"
-                    ],
-                    [
-                        "%{BKY_STEAMI_CALIBRATION_PERSIST}",
-                        "True"
-                    ]
+                    ["%{BKY_SENSORS_STEAMI_LIS2MDL_MAG_X}", "0"],
+                    ["%{BKY_SENSORS_STEAMI_LIS2MDL_MAG_Y}", "1"],
+                    ["%{BKY_SENSORS_STEAMI_LIS2MDL_MAG_Z}", "2"],
+                    ["%{BKY_SENSORS_STEAMI_LIS2MDL_TEMP}", "3"]
                 ]
             }
         ],
-        "inputsInline": true
+        "output": "Number",
+        "style": "sensors_blocks",
+        "tooltip": "%{BKY_SENSORS_STEAMI_LIS2MDL_READDATA_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl"
+        ]
+    },
+
+    // STEAMI - ISM330DL - READ DATA
+    {
+        "type": "sensors_steami_ism330dl_readData",
+        "message0": "%{BKY_SENSORS_STEAMI_ISM330DL_READDATA_TITLE}",
+        "args0": [
+            {
+                "type": "field_dropdown",
+                "name": "DATA_TYPE",
+                "options": [
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_ACCELERATION_X}", "acceleration_g-0"],
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_ACCELERATION_Y}", "acceleration_g-1"],
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_ACCELERATION_Z}", "acceleration_g-2"],
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_GYROSCOPE_X}", "gyroscope_dps-0"],
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_GYROSCOPE_Y}", "gyroscope_dps-1"],
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_GYROSCOPE_Z}", "gyroscope_dps-2"],
+                    ["%{BKY_SENSORS_STEAMI_ISM330DL_TEMPERATURE}", "temp"]
+                ]
+            }
+        ],
+        "output": "Number",
+        "style": "sensors_blocks",
+        "tooltip": "%{BKY_SENSORS_STEAMI_ISM330DL_READDATA_TOOLTIP}",
+        "extensions": [
+            "block_init_helpurl"
+        ]
     }
+
 ]); // END JSON EXTRACT (Do not delete this comment.)
+
+// Classes of the library using a chip of the board, after the name of this chip (V1a and V1b, see steami_chip_name for the V1c)
+const STEAMI_SENSORS_OPTIONS = ['SENSOR', [
+    ['WSEN_HIDS', 'Temperature'], ['WSEN_HIDS', 'Humidity'], ['WSEN_PADS', 'Pressure'], ['VL53L1X', 'Distance'], ['VL53L1X', 'Proximity'],
+    ['APDS9960', 'Light'], ['APDS9960', 'Color'], ['APDS9960', 'Gesture'], ['ISM330DL', 'Accelerometer'], ['ISM330DL', 'Gyroscope'],
+    ['LIS2MDL', 'Magnetometer'], ['LIS2MDL', 'Compass'], ['IMP34DT05', 'Microphone'], ['BQ27441', 'Battery'], ['MCP23009E', 'Buttons']
+].map(([chip, sensor]) => [`${chip} - %{BKY_STEAMI_${sensor.toUpperCase()}}`, sensor])
+    .concat([['%{BKY_STEAMI_SCREEN}', 'Screen'], ['%{BKY_STEAMI_USB_FILE}', 'UsbFile']])];
+// sensors with 3 axes, after the name of their chip
+const STEAMI_AXES_SENSORS = STEAMI_SENSORS_OPTIONS[1].filter(([, sensor]) => ['Accelerometer', 'Gyroscope', 'Magnetometer'].includes(sensor));
+
+Blockly.Constants.defineSteamiBlocks('sensors_blocks', {
+    // motion and compass
+    sensors_steami_getAxes: { args: [['SENSOR', STEAMI_AXES_SENSORS]], output: 'Array' },
+    sensors_steami_getStrength: { args: [['SENSOR', STEAMI_AXES_SENSORS.filter(([, sensor]) => sensor !== 'Gyroscope')]], output: 'Number' },
+    sensors_steami_isShaken: { args: ['THRESHOLD:Number'], output: 'Boolean' },
+    sensors_steami_isFalling: { args: ['THRESHOLD:Number'], output: 'Boolean' },
+    sensors_steami_getOrientation: { output: 'String' },
+    sensors_steami_isOrientation: { args: [['ORIENTATION', ['SCREEN_UP', 'SCREEN_DOWN', 'TOP_EDGE_DOWN', 'BOTTOM_EDGE_DOWN', 'LEFT_EDGE_DOWN', 'RIGHT_EDGE_DOWN', 'MOVING']]], output: 'Boolean' },
+    sensors_steami_getHeading: { args: [['METHOD', ['heading', 'heading_tilt_compensated']]], output: 'Number' },
+    sensors_steami_getDirection: { output: 'String' },
+    sensors_steami_calibrate: { args: [['SENSOR', ['Compass', 'Magnetometer']], 'SECONDS:Number', ['SAVE', [['%{BKY_STEAMI_SAVE_NO}', 'False'], ['%{BKY_STEAMI_SAVE_YES}', 'True']]]] },
+    sensors_steami_getCalibrationResult: { args: [['SENSOR', ['Compass', 'Magnetometer']], 'SECONDS:Number', ['SAVE', [['%{BKY_STEAMI_SAVE_NO}', 'False'], ['%{BKY_STEAMI_SAVE_YES}', 'True']]]], output: 'Boolean' },
+    // microphone
+    sensors_steami_getSoundLevel: { args: [['METHOD', ['read', 'dbfs', 'peak']]], output: 'Number' },
+    sensors_steami_isLoud: { args: ['THRESHOLD:Number'], output: 'Boolean' },
+    sensors_steami_getFrequency: { args: ['MIN:Number'], output: 'Number' },
+    sensors_steami_setMicrophoneWindow: { args: ['DURATION:Number'] },
+    sensors_steami_isMicrophoneReady: { output: 'Boolean' },
+    sensors_steami_getMicrophoneSamples: { args: ['COUNT:Number'], output: 'Array' },
+    sensors_steami_createSampleBuffer: { args: ['SIZE:Number'], output: 'Array' },
+    sensors_steami_readSamplesInto: { args: ['BUFFER:Array'], output: 'Number' },
+    // colour, gesture and distance
+    sensors_steami_getColor: { args: [['METHOD', ['red', 'green', 'blue']]], output: 'Number' },
+    sensors_steami_getColorRGB: { output: 'Colour' },
+    sensors_steami_waitForGesture: { args: ['TIMEOUT:Number'], output: 'String' },
+    sensors_steami_isNear: { args: ['THRESHOLD:Number'], output: 'Boolean' },
+    // climate
+    sensors_steami_getDewPoint: { output: 'Number', extensions: ['steami_chip_name'] },
+    sensors_steami_getAltitude: { args: ['SEA_LEVEL:Number'], output: 'Number', extensions: ['steami_chip_name'] },
+    // battery
+    sensors_steami_getBatteryData: { args: [['METHOD', ['voltage', 'minutes_left', 'health', 'temperature']]], output: 'Number' },
+    sensors_steami_isCharging: { output: 'Boolean' },
+    // check of the sensors
+    sensors_steami_startSensor: { args: [STEAMI_SENSORS_OPTIONS], extensions: ['steami_chip_name'] },
+    sensors_steami_isAvailable: { args: [STEAMI_SENSORS_OPTIONS], output: 'Boolean', extensions: ['steami_chip_name'] },
+    sensors_steami_getStatus: { args: [STEAMI_SENSORS_OPTIONS], output: 'String', extensions: ['steami_chip_name'] },
+    sensors_steami_getSensorInfo: { args: [STEAMI_SENSORS_OPTIONS, ['INFO', ['chip', 'error']]], output: 'String', extensions: ['steami_chip_name'] },
+    sensors_steami_getChipStatus: {
+        args: [['CHIP', ['WSEN-HIDS', 'WSEN-PADS', 'APDS-9960', 'VL53L1X', 'ISM330DL', 'LIS2MDL', 'BQ27441', 'MCP23009E', 'BME280'].map(chip => [chip, chip])]],
+        output: 'String',
+        extensions: ['steami_chip_default']
+    },
+    sensors_steami_isCalibrated: { args: [['CHIP', ['ISM330DL', 'LIS2MDL', 'WSEN-HIDS', 'WSEN-PADS', 'BME280', 'IMP34DT05'].map(chip => [chip, chip])]], output: 'Boolean' },
+    sensors_steami_isCalibrationStored: { args: [['SENSOR', [['ISM330DL', 'accelerometer'], ['LIS2MDL', 'magnetometer'], ['WSEN-HIDS', 'wsen_hids'], ['WSEN-PADS', 'wsen_pads'], ['BME280', 'bme280'], ['IMP34DT05', 'microphone']]]], output: 'Boolean' }
+});
+
+// Buzzer of the board
+Blockly.Constants.defineSteamiBlocks('actuators_blocks', {
+    actuators_steami_tone: { args: ['FREQUENCY:Number', 'DURATION:Number'] },
+    actuators_steami_noTone: {}
+});
+
+Blockly.Constants.defineSteamiBlocks('text_blocks', {
+    text_steami_getKeyFromText: { args: ['TEXT:String'], output: 'Array' },
+    text_steami_getCharacterCode: { args: ['TEXT:String'], output: 'Number' }
+});
+
+Blockly.Constants.defineSteamiBlocks('math_blocks', {
+    math_steami_quotient: { args: ['DIVIDEND:Number', 'DIVISOR:Number'], output: 'Number' }
+});
