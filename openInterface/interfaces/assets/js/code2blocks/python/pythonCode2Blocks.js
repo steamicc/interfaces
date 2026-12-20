@@ -919,7 +919,8 @@ export default class Python2Blocks {
 	determineIntegerFloatBlockType(node) {
 		return {
 			type: 'math_number',
-			fields: { NUM: node.text },
+			// the number field reads "1_000" as 0
+			fields: { NUM: node.text.replaceAll('_', '') },
 			values: {},
 			mutations: null,
 			statementNode: null,
@@ -1121,7 +1122,7 @@ export default class Python2Blocks {
 			if (child.type === '-') {
 				negate = true;
 			} else if (child.type === 'integer' || child.type === 'float') {
-				argument = '-' + child.text;
+				argument = '-' + child.text.replaceAll('_', '');
 				number = true;
 			}
 		}

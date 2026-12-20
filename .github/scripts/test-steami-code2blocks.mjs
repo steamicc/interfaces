@@ -471,6 +471,32 @@ boussole.calibrate(12, extra=1)
     regenMustInclude: ["with open('/flash/mesures.csv', 'a') as fichier:", 'fichier.write('],
   },
   {
+    // steamicc/interfaces#258: the number field reads 1_000 as 0.
+    name: 'numbers-with-underscores',
+    code: String.raw`from machine import SPI
+a = 1_000_000
+b = 0xFF_FF
+c = 1_000.5
+spi = SPI(2, baudrate=1_000_000)
+if a > 10_000:
+    a = -5_000
+`,
+    expectTypes: ['math_number'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`a = 1000000
+`,
+      String.raw`b = 65535
+`,
+      String.raw`c = 1000.5
+`,
+      String.raw`baudrate=1000000)`,
+      String.raw`a > 10000:`,
+      String.raw`a = -5000
+`,
+    ],
+  },
+  {
     name: 'file-write-outside-with-open-or-as-expr-stays-raw',
     code: `with open('/flash/mesures.csv', 'a') as fichier:
     written = fichier.write('x')
