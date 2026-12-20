@@ -492,6 +492,219 @@ async function testComprehensions(revision, result) {
   }
 }
 
+// Run a program that ends with print("<name> ok"), and fail on the error that the page shows.
+async function testProgram(revision, result, name, lines) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    await startProgram(browser, revision, [...lines, `print("${name} ok")`, ''].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    await until(name, async () => {
+      const error = await pageError(evaluate);
+      if (error) throw new Error(name + ' failed: ' + error.slice(0, 300) + ' | console: ' + (await consoleText()).slice(-300));
+      return (await consoleText()).includes(name + ' ok');
+    }, 40000);
+  } catch (error) {
+    const failure = revision + '-' + name + '-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
+const pageError = evaluate => evaluate(`
+  [...document.querySelectorAll("#error-message")].filter(e => e.getClientRects().length).map(e => e.innerText).join("")
+`);
+
+const testAsyncio = (revision, result) => testProgram(revision, result, 'asyncio', [
+  'import asyncio, time',
+  'log = []',
+  '',
+  'async def worker(name, delay, count):',
+  '    for i in range(count):',
+  '        log.append(name)',
+  '        await asyncio.sleep_ms(delay)',
+  '    return name',
+  '',
+  'async def bad():',
+  '    await asyncio.sleep_ms(5)',
+  '    raise ValueError("boom")',
+  '',
+  'async def forever():',
+  '    try:',
+  '        while True:',
+  '            await asyncio.sleep(1)',
+  '    except asyncio.CancelledError:',
+  '        log.append("cancelled")',
+  '        raise',
+  '',
+  'class Counter:',
+  '    async def __aenter__(self):',
+  '        await asyncio.sleep_ms(1)',
+  '        return self',
+  '',
+  '    async def __aexit__(self, *_):',
+  '        log.append("exit")',
+  '',
+  '    def __aiter__(self):',
+  '        self.n = 0',
+  '        return self',
+  '',
+  '    async def __anext__(self):',
+  '        await asyncio.sleep_ms(1)',
+  '        self.n += 1',
+  '        if self.n > 3:',
+  '            raise StopAsyncIteration',
+  '        return self.n',
+  '',
+  'async def user(lock, n):',
+  '    async with lock:',
+  '        log.append(n)',
+  '        await asyncio.sleep_ms(5)',
+  '        log.append(n)',
+  '',
+  'async def set_later(event):',
+  '    await asyncio.sleep_ms(10)',
+  '    event.set()',
+  '',
+  'async def main():',
+  '    assert await asyncio.gather(worker("a", 30, 3), worker("b", 30, 3)) == ["a", "b"]',
+  '    assert log == ["a", "b", "a", "b", "a", "b"], log',
+  '    # A task that does not await blocks the others, as on the board.',
+  '    task = asyncio.create_task(worker("c", 5, 1000))',
+  '    await asyncio.sleep_ms(50)',
+  '    before = len(log)',
+  '    time.sleep_ms(100)',
+  '    assert len(log) == before > 6',
+  '    task.cancel()',
+  '    try:',
+  '        await task',
+  '        assert False',
+  '    except asyncio.CancelledError:',
+  '        assert task.done()',
+  '    try:',
+  '        await asyncio.gather(bad(), worker("d", 1, 1))',
+  '        assert False',
+  '    except ValueError as error:',
+  '        assert str(error) == "boom"',
+  '    results = await asyncio.gather(bad(), worker("d", 1, 1), return_exceptions=True)',
+  '    assert isinstance(results[0], ValueError) and results[1] == "d"',
+  '    try:',
+  '        await asyncio.wait_for(forever(), 0.05)',
+  '        assert False',
+  '    except asyncio.TimeoutError:',
+  '        assert log[-1] == "cancelled", log',
+  '    async with Counter() as counter:',
+  '        assert [n async for n in counter] == [1, 2, 3]',
+  '        total = 0',
+  '        async for n in counter:',
+  '            total += n',
+  '        assert total == 6',
+  '    assert log[-1] == "exit"',
+  '    event, lock = asyncio.Event(), asyncio.Lock()',
+  '    asyncio.create_task(set_later(event))',
+  '    assert await event.wait() and event.is_set()',
+  '    await asyncio.gather(user(lock, 1), user(lock, 2))',
+  '    assert log[-4:] == [1, 1, 2, 2], log',
+  '    asyncio.create_task(worker("left", 1, 1000))',
+  '    return "done"',
+  '',
+  'assert asyncio.run(main()) == "done"',
+  'asyncio.new_event_loop()',
+  'assert asyncio.run(worker("again", 1, 2)) == "again"',
+  'time.sleep_ms(50)',
+  'assert "left" not in log, "a task outlived its loop"',
+]);
+
+const testAioble = (revision, result) => testProgram(revision, result, 'aioble', [
+  'import asyncio, struct, time',
+  'import aioble',
+  'import bluetooth',
+  'service = aioble.Service(bluetooth.UUID(0x181A))',
+  'value = aioble.Characteristic(service, bluetooth.UUID(0x2A6E), read=True, notify=True)',
+  'aioble.register_services(service)',
+  'value.write(struct.pack("<hB", -300, 7), send_update=True)',
+  'assert struct.unpack("<hB", value.read()) == (-300, 7)',
+  'assert struct.unpack("<f", struct.pack("<f", 1.5)) == (1.5,) and struct.calcsize("<hHB") == 5',
+  '',
+  'async def main():',
+  '    start = time.ticks_ms()',
+  '    async with aioble.scan(300, interval_us=30000, window_us=30000, active=True) as scanner:',
+  '        async for found in scanner:',
+  '            assert False, "no device is there"',
+  '    assert time.ticks_diff(time.ticks_ms(), start) >= 300',
+  '    try:',
+  '        async with await aioble.advertise(100000, name="STeaMi", timeout_ms=200) as connection:',
+  '            assert False, "no device is there"',
+  '    except asyncio.TimeoutError:',
+  '        print("advertised")',
+  '',
+  'asyncio.run(main())',
+]);
+
+async function testTasksStop(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    // avance/trois-taches of the sample: three tasks, one waits for an interrupt. They all stop with the program.
+    await startProgram(browser, revision, [
+      'import asyncio',
+      'from machine import Pin',
+      'button = Pin("A_BUTTON", Pin.IN, Pin.PULL_UP)',
+      'pressed = asyncio.ThreadSafeFlag()',
+      'button.irq(lambda pin: pressed.set(), Pin.IRQ_FALLING, hard=True)',
+      '',
+      'async def every(name, delay):',
+      '    while True:',
+      '        print(name)',
+      '        await asyncio.sleep_ms(delay)',
+      '',
+      'async def count():',
+      '    presses = 0',
+      '    while True:',
+      '        await pressed.wait()',
+      '        presses += 1',
+      '        print("presses:", presses)',
+      '',
+      'async def main():',
+      '    asyncio.create_task(every("fast", 100))',
+      '    asyncio.create_task(every("slow", 300))',
+      '    asyncio.create_task(count())',
+      '    await asyncio.sleep(60)',
+      '',
+      'asyncio.run(main())',
+      '',
+    ].join('\n'));
+    const consoleText = () => evaluate('document.querySelector("#console").innerText');
+    const times = async word => (await consoleText()).split(word).length - 1;
+    await until('two tasks in turn', async () => await times('fast') > 6 && await times('slow') > 2, 30000);
+    for (let press = 1; press <= 2; press++) {
+      await evaluate('void $("#steami-a-button_slider").slider("value", 1)');
+      await until('press ' + press, async () => (await consoleText()).includes('presses: ' + press));
+      await evaluate('void $("#steami-a-button_slider").slider("value", 0)');
+    }
+    const error = await pageError(evaluate);
+    if (error) throw new Error(error);
+    await evaluate('void Simulator.stop()');
+    await delay(500);
+    const stopped = await consoleText();
+    await delay(1000);
+    if (await consoleText() !== stopped) throw new Error('The tasks go on after the stop');
+    await evaluate('document.querySelector("#simulator_replay").click()');
+    // The console may keep the text of the first run.
+    const added = async () => (await consoleText()).replace(stopped, '');
+    await until('second run', async () => (await added()).split('fast').length > 6, 30000);
+    if ((await added()).includes('presses:')) throw new Error('A press of the first run is counted in the second one');
+  } catch (error) {
+    const failure = revision + '-taches-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testJacdac(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -1542,7 +1755,6 @@ function isFirmwareBenchmark(code) {
 }
 
 function classifyWikiError(example, revision, message, consoleText) {
-  if (/SyntaxError/.test(message) && /^\s*async def\s/m.test(example.code)) return 'asyncio_non_pris_en_charge';
   const source = example.source ?? '';
   const intentionalExit = /^SystemExit:/.test(message);
   if (intentionalExit && source.endsWith('/steami_config/examples/erase_config.py') &&
@@ -1757,6 +1969,9 @@ if (options.wiki) {
       ['random.getrandbits comme sur la carte', testRandomBits],
       ['Fonctions appelées dans une compréhension de dictionnaire ou d’ensemble', testComprehensions],
       ['Bibliothèque jacdac sans module branché', testJacdac],
+      ['Tâches asyncio : syntaxe, attentes, annulation', testAsyncio],
+      ['Tâches asyncio : arrêt et relance du programme', testTasksStop],
+      ['aioble sans voisin, et struct', testAioble],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
@@ -1788,7 +2003,6 @@ const labels = {
   a_verifier: 'Aucune sortie observée',
   benchmark_materiel: 'Benchmark à exécuter sur carte',
   demarrage_non_observe: 'Démarrage non observé',
-  asyncio_non_pris_en_charge: 'Syntaxe asynchrone indisponible',
   capteur_absent: 'Capteur absent sur cette révision',
   ecran_absent: 'Pilote incompatible avec l’écran de cette révision',
   fichiers_requis: 'Fichiers annexes requis',
