@@ -209,7 +209,9 @@ class Utils {
 				return this.getArgumentList(node.children);
 			}
 		}
-		return nodes.filter((node) => argumentTypes.includes(node.type));
+		// arguments without block of their own: kept as code by the block of the call
+		const codeTypes = ['boolean_operator', 'list_comprehension', 'set_comprehension', 'dictionary_comprehension', 'dictionary', 'set', 'lambda', 'concatenated_string', 'named_expression', 'await'];
+		return nodes.filter((node) => argumentTypes.includes(node.type) || (allNode && codeTypes.includes(node.type)));
 	}
 
 	/**
