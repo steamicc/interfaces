@@ -15,6 +15,7 @@ on:
       - ".github/scripts/compare-generated-python.mjs"
       - ".github/scripts/steami-golden.mjs"
       - ".github/scripts/test-project-migration.mjs"
+      - ".github/scripts/test-steami-roundtrip.mjs"
       - ".github/scripts/export-beta-projects.mjs"
       - ".github/scripts/py2vitta.py"
       - ".github/scripts/render-blocks.mjs"
@@ -76,6 +77,11 @@ jobs:
         run: |
           bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
             node interfaces/.github/scripts/test-project-migration.mjs
+
+      - name: Test that the blocks of the V1a and V1c toolboxes give the same Python after blocks, Python, blocks
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/test-steami-roundtrip.mjs
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
