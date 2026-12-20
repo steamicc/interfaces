@@ -808,6 +808,36 @@ print(utime.ticks_diff(utime.ticks_ms(), start))
     forbiddenTypes: ['io_getChronometer'],
   },
   {
+    // steamicc/interfaces#259: the block holds an index without its sign.
+    name: 'slices-from-a-negated-variable',
+    code: String.raw`n = 3
+l = [1, 2, 3, 4]
+a = l[-n:]
+b = l[:-n]
+c = l[-n]
+d = l[-n:-1]
+e = l[-(n + 1):]
+f = l[:]
+g = l[-3:]
+h = l[1:3]
+i = l[:-1]
+`,
+    expectTypes: ['lists_getSublist'],
+    allowGeneric: true,
+    regenMustInclude: [
+      String.raw`a = l[-n:]`,
+      String.raw`b = l[:-n]`,
+      String.raw`c = l[-n]`,
+      String.raw`d = l[-n:-1]`,
+      String.raw`e = l[-(n + 1):]`,
+      String.raw`f = l[:]`,
+      String.raw`g = l[-3:]`,
+      String.raw`h = l[1:3]`,
+      String.raw`i = l[:-1]`,
+    ],
+    regenMustExclude: [String.raw`NaN`],
+  },
+  {
     name: 'ticks-from-time-module',
     code: `import time
 start = time.ticks_ms()

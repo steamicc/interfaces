@@ -579,9 +579,12 @@ utils.prototypeBlocks['list_slice'] = function (identifier, sliceNode) {
 	// slices (expression end, step) are kept as code by the caller.
 	const parts = sliceNode.children.filter((child) => child.type !== ':');
 	const colons = sliceNode.children.filter((child) => child.type === ':').length;
-	if (colons !== 1) return null;
+	// "list[:]" has no block either
+	if (colons !== 1 || !parts.length) return null;
 	const endNode = sliceNode.children[sliceNode.children.length - 1];
 	if (endNode.type !== ':' && endNode.type !== 'unary_operator' && endNode.type !== 'integer') return null;
+	// the block holds the index without its sign: only "-3" is translated, not "-n"
+	if (parts.some((part) => part.type === 'unary_operator' && part.children[1]?.type !== 'integer')) return null;
 	// nodes copied: the translation changes their text
 	sliceNode = { ...sliceNode, children: sliceNode.children.map((child) => structuredClone(child)) };
 	const lastIndex = sliceNode.children.length - 1;
