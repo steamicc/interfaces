@@ -133,16 +133,6 @@
    "python": "from steami import Radio\n\nsteami_radio = Radio()\n\nresult = steami_radio.scan(2000)\n"
   },
   {
-   "key": "sensors_steami_waitForGesture|{}|toolbox|0",
-   "type": "sensors_steami_waitForGesture",
-   "source": "toolbox",
-   "revisions": [
-    "v1a",
-    "v1b"
-   ],
-   "python": "from steami import Gesture\n\nsteami_gesture = Gesture()\n\nresult = steami_gesture.read(2000)\n"
-  },
-  {
    "key": "sensors_steami_isOrientation|{\"ORIENTATION\":\"SCREEN_UP\"}|toolbox|0",
    "type": "sensors_steami_isOrientation",
    "source": "toolbox",

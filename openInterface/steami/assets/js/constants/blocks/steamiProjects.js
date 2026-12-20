@@ -29,7 +29,8 @@ const OUR_BLOCKS_RENAMED = Object.fromEntries(Object.entries({
  *  - type;
  *  - rename: new names of its fields and inputs (the others keep their name);
  *  - fields: its fields, in place of the ones of the project;
- *  - inputs: blocks of its empty inputs: [type, field, value], or the name of a colour.
+ *  - inputs: blocks of its empty inputs: [type, field, value], or the name of a colour;
+ *  - refresh: the screen is refreshed right after the block (a display_steami_refreshScreen block follows it).
  */
 const STEAMI_PROJECT_BLOCKS = (() => {
     const number = (value) => ['math_number', 'NUM', value];
@@ -50,8 +51,9 @@ const STEAMI_PROJECT_BLOCKS = (() => {
 
     return {
         // screen
-        display_steami_addOledText: (fields, inputs) => inputs.COLOR && { type: 'display_steami_addColorText', fields: { SCALE: '1' } },
-        display_steami_drawOledLine: (fields, inputs) => inputs.COLOR && { type: 'display_steami_drawLine' },
+        // the first blocks showed the screen at once, the ones of the beta do not: the screen is refreshed after them
+        display_steami_addOledText: (fields, inputs) => inputs.COLOR && { type: 'display_steami_addColorText', fields: { SCALE: '1' }, refresh: true },
+        display_steami_drawOledLine: (fields, inputs) => inputs.COLOR && { type: 'display_steami_drawLine', refresh: true },
         display_steami_circle: ({ FILL }) => ({ type: 'display_steami_drawCircle', rename: coordinates, fields: filled(FILL), inputs: { COLOR: 'WHITE' } }),
         display_steami_rectangle: ({ FILL }) => ({ type: 'display_steami_drawRectangle', rename: coordinates, fields: filled(FILL), inputs: { COLOR: 'WHITE' } }),
         display_steami_triangle: ({ FILL }) => ({ type: 'display_steami_drawTriangle', rename: coordinates, fields: filled(FILL), inputs: { COLOR: 'WHITE' } }),
@@ -146,9 +148,9 @@ const STEAMI_PROJECT_BLOCKS = (() => {
         sensors_steami_proximity: simple('sensors_steami_apds9960_readData', {}, {}, { DATA_TYPE: 'proximity' }),
         sensors_steami_color: simple('sensors_steami_getColor', { DATA_TYPE: 'METHOD' }),
         sensors_steami_colorRgb: simple('sensors_steami_getColorRGB'),
-        // the gestures are in capital letters in the project
-        sensors_steami_gesture: () => ({ type: 'sensors_steami_apds9960_readData', fields: { DATA_TYPE: 'gesture' }, upperCase: true }),
-        sensors_steami_gestureTimeout: () => ({ type: 'sensors_steami_waitForGesture', upperCase: true }),
+        // the gestures are in capital letters, in the project as in the code of this editor
+        sensors_steami_gesture: simple('sensors_steami_apds9960_readData', {}, {}, { DATA_TYPE: 'gesture' }),
+        sensors_steami_gestureTimeout: simple('sensors_steami_waitForGesture'),
         sensors_steami_microphoneLevel: simple('sensors_steami_getSoundLevel', {}, {}, { METHOD: 'read' }),
         sensors_steami_microphonePeak: simple('sensors_steami_getSoundLevel', {}, {}, { METHOD: 'peak' }),
         sensors_steami_microphoneLoud: simple('sensors_steami_isLoud', {}, { THRESHOLD: number(70) }),
@@ -214,8 +216,20 @@ ProjectsCleaner.DB.steami = {
             const type = block.getAttribute('type');
             const fields = Object.fromEntries(getChildren(block, 'field').map((field) => [field.getAttribute('name'), field.textContent]));
             const inputs = Object.fromEntries(getChildren(block, 'value').map((value) => [value.getAttribute('name'), value.querySelector('field')?.textContent ?? '']));
-            // screen and USB drive: started by their blocks
-            const change = type === 'io_steami_handleBegin' && ['Screen', 'UsbFile'].includes(fields.HANDLE) ? null : STEAMI_PROJECT_BLOCKS[type]?.(fields, inputs);
+            // screen and USB drive: started by their blocks, the block goes and the blocks after it stay
+            if (type === 'io_steami_handleBegin' && ['Screen', 'UsbFile'].includes(fields.HANDLE)) {
+                const [next] = getChildren(block, 'next');
+                const following = next?.firstElementChild;
+                if (following) {
+                    for (const name of ['x', 'y']) if (block.hasAttribute(name)) following.setAttribute(name, block.getAttribute(name));
+                    block.replaceWith(following);
+                } else {
+                    // a statement alone, or the last one: its <next> in the block before goes too
+                    (block.parentElement.tagName === 'next' ? block.parentElement : block).remove();
+                }
+                continue;
+            }
+            const change = STEAMI_PROJECT_BLOCKS[type]?.(fields, inputs);
             if (!change) {
                 if (Blockly.Blocks[type]) continue;
                 // block without equivalent: the rest of the project is still loaded
@@ -253,6 +267,10 @@ ProjectsCleaner.DB.steami = {
                     input.replaceChildren(create('block', { type: 'math_arithmetic' }, createField('OP', 'MINUS'), create('value', { name: 'A' }, content),
                         create('value', { name: 'B' }, create('shadow', { type: 'math_number' }, createField('NUM', 1)))));
                 }
+            }
+            if (change.refresh) {
+                const [next] = getChildren(block, 'next');
+                block.append(create('next', {}, create('block', { type: 'display_steami_refreshScreen' }, ...(next ? [next] : []))));
             }
             if (change.upperCase || change.variable) {
                 const parent = change.upperCase
