@@ -187,6 +187,13 @@ Simulator.Mosaic.addSpecificSkulptFunctions = function () {
         });
     }
 
+    // MicroPython has random.getrandbits(), Skulpt does not.
+    const randomSource = Sk.builtinFiles.files['src/lib/random.py'];
+    const getrandbits = "from urandom import getrandbits";
+    if (!randomSource.includes(getrandbits)) {
+        Sk.builtinFiles.files['src/lib/random.py'] = `${randomSource}\n${getrandbits}\n`;
+    }
+
     // ultrasonic
 
     Sk.builtins.grove_getUltrasonicData = function (Pin, data, timeout_us) {
