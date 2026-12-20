@@ -355,7 +355,7 @@ function getSpecificCompleterTrees() {
             "name()": "str", "advertise(name=None, value=None, size=2)": null, "set_interval(ms=_INTERVAL_MS)": null,
             "stop_advertising()": null, "set_group(group)": null, "send(text)": null,
             "send_value(name, value)": null, "show_activity(screen, on=True)": null, "sending()": "bool",
-            "receive()": "tuple", "listen(on=True)": null, "scan(duration_ms)": "int",
+            "receive()": "tuple", "sniff(on=True)": null, "receive_frame()": "tuple", "listen(on=True)": null, "scan(duration_ms)": "int",
             "devices(prefix=\"\")": "list", "rssi(name)": "int", "value(name)": null, "received(name)": "bool",
             "set_max_age(ms=_MAX_AGE_MS)": null, "end()": null
         },
