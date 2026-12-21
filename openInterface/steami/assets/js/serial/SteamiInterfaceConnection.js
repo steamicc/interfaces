@@ -1026,6 +1026,10 @@
 			}
 			if (!await this.installLibraries()) return false;
 			const repl = this.repl;
+			// The shared upload ends with a storage help line that names repl.boardName, the
+			// board chosen in the interface (STeaMi V1c by default), not the one plugged in
+			// (interfaces#296): name the board without its revision.
+			if (repl) repl.boardName = 'STeaMi';
 			const baseRunFile = this._relaunchGetter && repl && typeof repl.runFile === 'function' ? repl.runFile : null;
 			this._relaunchGetter = false;
 			let relaunched = false;
