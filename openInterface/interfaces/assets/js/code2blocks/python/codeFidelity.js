@@ -28,6 +28,9 @@ export default class CodeFidelity {
 		this.generator = language.generator();
 		this.language = language;
 		this.workspace = new Blockly.Workspace();
+		// A block is generated alone here, out of any program: a generator whose code depends on the other blocks of
+		// the program (ex: STeaMi screen, steamicc/interfaces#313) generates it as in the code being converted.
+		this.workspace.isCodeCheck = true;
 	}
 
 	addFunctionDefinitions(checkedName = null) {
