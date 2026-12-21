@@ -1,9 +1,12 @@
 /**
  * @fileoverview Display generators for STeaMi.
  *
- * The blocks have the names and shapes of the Vittascience beta. The Python is the one this editor has always
- * generated: no show() after each drawing (a show() sends the whole frame by SPI: the program refreshes the screen with
- * display_steami_refreshScreen), and no argument written when it is the default of the library.
+ * The blocks have the names and shapes of the Vittascience beta. No argument is written when it is the default of the
+ * library. A show() sends the whole frame by SPI (115 KB on the V1c), so it is written once after the drawings:
+ * - in a program without display_steami_refreshScreen, as on the beta: by the last of the drawing blocks that follow
+ *   each other (steamicc/interfaces#307);
+ * - in a program with that block, as this editor has always done: the program refreshes the screen itself, only the
+ *   old text, pixel and line blocks show at once, and clear/background show unless a show surely follows them.
  */
 
 // Screen: 128x128 on V1a and V1b, 240x240 on V1c. The blocks use 128x128 coordinates, converted by u(), or pixels (UNIT field)
@@ -31,12 +34,35 @@ function steamiFillKeyword(block) {
     return block.getFieldValue("FILL") === "FILLED" ? ", fill=True" : "";
 }
 
-// The drawing blocks that show the screen at once (they come from the screen blocks of the first versions)
+// The blocks that draw in the frame. Filled below with the types of the generators that call steamiDrawn().
+const STEAMI_DRAWING_BLOCKS = new Set();
+
+// True when the program refreshes the screen itself (an enabled display_steami_refreshScreen block, as on the beta).
+function steamiIsRefreshedByProgram(workspace) {
+    return workspace.getBlocksByType("display_steami_refreshScreen", false).some((refresh) => refresh.isEnabled());
+}
+
+// The code of a drawing block, then the show() of the beta when the program has no refresh block and the next block
+// is not a drawing: comments and disabled blocks between two drawings do not end their run.
+function steamiDrawn(block, screen, code) {
+    if (steamiIsRefreshedByProgram(block.workspace)) return code + NEWLINE;
+    let next = block.getNextBlock();
+    while (next && (!next.isEnabled() || next.type === "text_comment")) next = next.getNextBlock();
+    return code + NEWLINE + (STEAMI_DRAWING_BLOCKS.has(next?.type) ? "" : `${screen}.show()` + NEWLINE);
+}
+
+// The drawing blocks that show the screen at once in a program with a refresh block (they come from the screen
+// blocks of the first versions)
+function steamiSelfShowing(block, screen, code) {
+    return steamiIsRefreshedByProgram(block.workspace) ? code + NEWLINE + `${screen}.show()` + NEWLINE
+        : steamiDrawn(block, screen, code);
+}
+
 Blockly.Python.display_steami_addOledText = function (block) {
     const screen = steamiInstance("Screen");
     const text = steamiTextArg(block, "TEXT");
     const at = Blockly.Python.display_steami_coordinates(block, screen, ["X", "Y"]);
-    return `${screen}.text(${text}, at=(${at}))` + NEWLINE + `${screen}.show()` + NEWLINE;
+    return steamiSelfShowing(block, screen, `${screen}.text(${text}, at=(${at}))`);
 };
 
 Blockly.Python.display_steami_setOledPixel = function (block) {
@@ -44,17 +70,18 @@ Blockly.Python.display_steami_setOledPixel = function (block) {
     const state = steamiValue(block, "STATE", "0");
     const at = steamiScreenCoordinates(block, screen, "X", "Y");
     const color = `((255, 255, 255) if (${state}) else (0, 0, 0))`;
-    return `${screen}.pixel(${at}, ${color})` + NEWLINE + `${screen}.show()` + NEWLINE;
+    return steamiSelfShowing(block, screen, `${screen}.pixel(${at}, ${color})`);
 };
 
 Blockly.Python.display_steami_drawOledLine = function (block) {
     const screen = steamiInstance("Screen");
     const coords = steamiScreenCoordinates(block, screen, "XA", "YA", "XB", "YB");
-    return `${screen}.line(${coords})` + NEWLINE + `${screen}.show()` + NEWLINE;
+    return steamiSelfShowing(block, screen, `${screen}.line(${coords})`);
 };
 
-// A clear() only fills the frame in memory: the "clear screen" and "background"
-// blocks add a show() unless the screen is surely refreshed right after them.
+// A clear() only fills the frame in memory. In a program with a refresh block,
+// the "clear screen" and "background" blocks add a show() unless the screen is
+// surely refreshed right after them.
 // That show() would otherwise send a blank frame before the next one: the
 // screen flickers (steamicc/interfaces#101).
 //
@@ -223,6 +250,7 @@ function steamiShowFollows(block) {
 
 Blockly.Python.display_steami_clearOledScreen = function (block) {
     const screen = steamiInstance("Screen");
+    if (!steamiIsRefreshedByProgram(block.workspace)) return steamiDrawn(block, screen, `${screen}.clear()`);
     if (steamiShowFollows(block)) {
         return `${screen}.clear()` + NEWLINE;
     }
@@ -232,6 +260,7 @@ Blockly.Python.display_steami_clearOledScreen = function (block) {
 Blockly.Python.display_steami_setOledBackground = function (block) {
     const screen = steamiInstance("Screen");
     const color = block.getFieldValue("BACKGROUND") === "1" ? "(255, 255, 255)" : "(0, 0, 0)";
+    if (!steamiIsRefreshedByProgram(block.workspace)) return steamiDrawn(block, screen, `${screen}.clear(${color})`);
     if (steamiShowFollows(block)) {
         return `${screen}.clear(${color})` + NEWLINE;
     }
@@ -239,7 +268,7 @@ Blockly.Python.display_steami_setOledBackground = function (block) {
 };
 
 
-// Drawings and widgets: they only draw in the frame, display_steami_refreshScreen sends it to the screen
+// Drawings and widgets: they only draw in the frame, the show() comes from steamiDrawn() or from the program
 const steamiDrawings = {
     display_steami_fillScreen: (block, screen) => {
         const color = Blockly.Python.valueToCode(block, "COLOR", Blockly.Python.ORDER_NONE);
@@ -298,7 +327,16 @@ const steamiDrawings = {
 };
 
 for (const [type, draw] of Object.entries(steamiDrawings)) {
-    Blockly.Python[type] = (block) => draw(block, steamiInstance("Screen")) + NEWLINE;
+    Blockly.Python[type] = (block) => {
+        const screen = steamiInstance("Screen");
+        return steamiDrawn(block, screen, draw(block, screen));
+    };
+}
+
+for (const type of [...Object.keys(steamiDrawings), "display_steami_addOledText", "display_steami_setOledPixel",
+    "display_steami_drawOledLine", "display_steami_clearOledScreen", "display_steami_setOledBackground",
+    "display_steami_showFaceFromValue"]) {
+    STEAMI_DRAWING_BLOCKS.add(type);
 }
 
 const STEAMI_TEXT_POSITIONS = new Set(["CENTER", "N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
@@ -374,8 +412,8 @@ Blockly.Python.display_steami_convertToPixels = function (block) {
     return [`${getSteamiObject("Screen")}.u(${steamiInput(block, "VALUE")})`, Blockly.Python.ORDER_ATOMIC];
 };
 
-// Face given by a value, without refreshing the screen (block of this editor, with no equivalent on the beta)
+// Face given by a value (block of this editor, with no equivalent on the beta): a drawing like the others
 Blockly.Python.display_steami_showFaceFromValue = function (block) {
     const screen = getSteamiObject("Screen");
-    return `${screen}.face(${steamiInput(block, "EXPRESSION", "'happy'")}, compact=${steamiInput(block, "COMPACT", "False")})` + NEWLINE;
+    return steamiDrawn(block, screen, `${screen}.face(${steamiInput(block, "EXPRESSION", "'happy'")}, compact=${steamiInput(block, "COMPACT", "False")})`);
 };
