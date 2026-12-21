@@ -1598,7 +1598,18 @@ function unwrapSubtitleText(args) {
 		return subtitleLines(first);
 	}
 	const literals = args.map(plainStringValue);
-	if (literals.some((v) => v === null)) return null;
+	if (literals.some((v) => v === null)) {
+		// Computed lines: one text join of the lines separated by « saut de ligne »
+		// blocks, which the generator writes back as `*str(<join>).split('\n')`.
+		const joined = [];
+		args.forEach((line, i) => {
+			if (i > 0) joined.push({ type: 'string', text: '"\\n"', children: [] });
+			joined.push(unwrapStr(line));
+		});
+		// (a learned_block node stands for a block that is already built)
+		return { type: 'learned_block', text: '', children: [],
+			block: utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, joined, null) };
+	}
 	// The TEXT field must hold the lines joined with REAL newlines, apostrophes
 	// included: the generator escapes them. A raw-text node (is_exec) is used as
 	// is, whereas a string node would lose its quotes and apostrophes.
@@ -3353,7 +3364,7 @@ function genericCallBlock(name, args) {
 
 // max(), min() and sum() have a block for a list only, and the shared translation
 // gave it the first argument of any call: `max(a, b)` became `max(a)`. A call with
-// several values keeps them all. The constrain block stands for
+// several values keeps them all, in the min / max block. The constrain block stands for
 // `min(max(value, low), high)` only (steamicc/interfaces#245).
 function isConstrain(name, args) {
 	const inner = unwrapParens(args[0]);
@@ -3373,7 +3384,9 @@ for (const name of ['max', 'min', 'sum']) {
 		if (statementsNode.length === 1 || isConstrain(name, statementsNode)) {
 			return listBlock.call(this, type, identifier, values, mutations, statementsNode, ...rest);
 		}
-		return genericCallBlock(name, statementsNode);
+		// the min / max block of several values, when the toolbox has it
+		const minMax = name === 'sum' ? null : listBlock.call(this, type, identifier, values, mutations, statementsNode, ...rest);
+		return minMax?.type === 'math_min_max' ? minMax : genericCallBlock(name, statementsNode);
 	};
 }
 
