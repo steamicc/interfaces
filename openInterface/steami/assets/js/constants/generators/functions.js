@@ -323,10 +323,12 @@ function steamiValue(block, input, fallback) {
 }
 
 // Code of a text input: as is when the connected block outputs a String
-// (text, text_join, io_steami_release), wrapped in str() otherwise.
+// (text, text_join, io_steami_release) or reads the gesture, wrapped in str() otherwise.
 function steamiTextArg(block, inputName) {
     const code = steamiValue(block, inputName, "''");
     const target = block.getInputTargetBlock(inputName);
     const check = target && target.outputConnection && target.outputConnection.getCheck();
-    return check && check.includes("String") ? code : `str(${code})`;
+    // The gesture is read as a word, though the block of the beta that reads it outputs a Number like its siblings
+    const isGesture = target && target.type === "sensors_steami_apds9960_readData" && target.getFieldValue("DATA_TYPE") === "gesture";
+    return isGesture || (check && check.includes("String")) ? code : `str(${code})`;
 }
