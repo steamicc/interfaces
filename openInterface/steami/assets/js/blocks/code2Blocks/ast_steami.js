@@ -78,6 +78,9 @@ const STEAMI_SENSOR_ZERO_ARG = {
 const STEAMI_BUTTONS = new Set(['A', 'B', 'MENU', 'UP', 'DOWN', 'LEFT', 'RIGHT']);
 const STEAMI_LED_COLORS = new Set(['RED', 'GREEN', 'BLUE']);
 const STEAMI_PADS = new Set(['PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29']);
+// The screen and the USB drive are started by their own blocks: no block starts them
+const STEAMI_BEGUN_BY_BLOCKS = new Set(['Screen', 'UsbFile']);
+const STEAMI_TEXT_SCALES = new Set(['1', '2', '3']);
 const STEAMI_FACES = new Set(['happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'skull']);
 const STEAMI_FUNCTIONS = new Set([
 	'TEMPERATURE', 'HUMIDITY', 'PRESSURE', 'DISTANCE', 'PROXIMITY',
@@ -964,7 +967,7 @@ function getSteamiState() {
 // its `utime.sleep_ms(50)`, the line, text and pixel blocks a `show()`. In the
 // program, that statement right after the call is theirs: as a block of its
 // own it would be written twice (steamicc/interfaces#124).
-const showBlock = (next) => next.type === 'display_steami_show';
+const showBlock = (next) => next.type === 'display_steami_refreshScreen';
 const STEAMI_TRAILING_STATEMENTS = {
 	communication_graphSerialWrite: (next) => next.type === 'io_pause' && next.getFieldValue('UNIT') === 'MILLI'
 		&& next.getInputTargetBlock('TIME')?.type === 'math_number'
@@ -1243,7 +1246,64 @@ function wrapPrototype(name, handler) {
 	};
 }
 
-function makeBlock(type, fields = {}, statementsNode = null) {
+/**
+ * The blocks this converter builds are described with the names of the blocks of the previous STeaMi editor. They are
+ * given the names and shapes of the blocks of the beta here, with the table that opens the old projects
+ * (STEAMI_PROJECT_BLOCKS, constants/blocks/steamiProjects.js): type, fields and inputs; the inputs that the old block
+ * did not have (a colour, a delay, a threshold...) get the default that the library uses, so that the Python written
+ * by the block is the one that was converted. A block that is not in the table already has its name in the beta.
+ */
+const STEAMI_BETA_INPUT = 'steami_beta_input';
+
+utils.prototypeBlocks[STEAMI_BETA_INPUT] = function (text) {
+	const [type, field, value] = JSON.parse(text);
+	return {
+		type,
+		fields: { [field]: value },
+		values: {},
+		mutations: null,
+		statementsNode: null,
+		statement: null,
+	};
+};
+
+function betaInputNode([type, field, value]) {
+	return type === 'math_number'
+		? numNode(value)
+		: { type: 'bypass', block: STEAMI_BETA_INPUT, text: JSON.stringify([type, field, value]), children: [] };
+}
+
+// The default colour of the drawings of the beta: its generators write nothing for it.
+const whiteColourNode = () => betaInputNode(['colour_picker', 'COLOUR', '#ffffff']);
+
+function betaBlock(type, fields, statementsNode) {
+	// no fallback to the old names: the conversion would write blocks that do not exist, without any error
+	if (typeof STEAMI_PROJECT_BLOCKS === 'undefined') {
+		throw new Error('STEAMI_PROJECT_BLOCKS is not defined: load constants/blocks/steamiProjects.js before code2Blocks/ast_steami.js');
+	}
+	const table = STEAMI_PROJECT_BLOCKS;
+	const present = Object.fromEntries(Object.entries(statementsNode || {}).map(([name, node]) => [name, node?.text ?? '']));
+	const change = Object.hasOwn(table, type) ? table[type]({ ...fields }, present) : null;
+	if (!change) return { type, fields, statementsNode };
+	let newFields = change.fields ? { ...change.fields } : { ...fields };
+	let inputs = { ...statementsNode };
+	// a field here, an input in the old block
+	for (const name of Object.keys(change.fields || {})) delete inputs[name];
+	const rename = (names) => Object.fromEntries(Object.entries(names).map(([name, value]) => [change.rename?.[name] ?? name, value]));
+	newFields = rename(newFields);
+	inputs = rename(inputs);
+	for (const [name, content] of Object.entries(change.inputs || {})) {
+		if (name in inputs) continue;
+		inputs = {
+			[name]: betaInputNode(typeof content === 'string' ? ['colour_picker', 'COLOUR', STEAMI_PROJECT_COLOURS[content]] : content),
+			...inputs,
+		};
+	}
+	return { type: change.type, fields: newFields, statementsNode: inputs };
+}
+
+function makeBlock(oldType, oldFields = {}, oldStatementsNode = null) {
+	const { type, fields, statementsNode } = betaBlock(oldType, oldFields, oldStatementsNode);
 	const values = {};
 	if (statementsNode) {
 		for (const key of Object.keys(statementsNode)) {
@@ -1417,6 +1477,36 @@ function tupleElements(node) {
 	return utils.getArgumentList(n.children, true);
 }
 
+// The statement that follows a call statement, in its own block of code (the program, a loop body...).
+const NEXT_STATEMENTS = new WeakMap();
+function nextStatementOf(callNode) {
+	const top = utils.python2Blocks?._moduleChildren;
+	if (!Array.isArray(top) || !callNode) return null;
+	if (!NEXT_STATEMENTS.has(top)) {
+		const next = new Map();
+		const walk = (node) => {
+			const children = node?.children;
+			if (!Array.isArray(children)) return;
+			const statements = children.filter((child) => child?.type !== 'comment');
+			statements.forEach((child, i) => {
+				if (child?.type === 'expression_statement' && child.children?.[0]?.type === 'call' && statements[i + 1]) {
+					next.set(child.children[0], statements[i + 1]);
+				}
+			});
+			children.forEach(walk);
+		};
+		walk({ children: top });
+		NEXT_STATEMENTS.set(top, next);
+	}
+	return NEXT_STATEMENTS.get(top).get(callNode) || null;
+}
+
+// Whether the call statement is followed by `screen.show()`: the blocks that draw and show at once take it over.
+function followedByShow(callNode, identifier) {
+	const next = nextStatementOf(callNode);
+	return next?.type === 'expression_statement' && next.text?.trim() === `${identifier}.show()`;
+}
+
 function isStatementContext(parent) {
 	if (!parent) return true;
 	if (parent.type === 'statement' || parent.type === 'block' || parent.type === 'module') return true;
@@ -1448,21 +1538,6 @@ function extractFunctionName(node) {
 	const text = n.text || '';
 	const suffix = text.includes('.') ? text.split('.').pop() : text;
 	return STEAMI_FUNCTIONS.has(suffix) ? suffix : null;
-}
-
-function unwrapMenuSelected(node) {
-	const n = unwrapParens(node);
-	if (n && n.type === 'binary_operator' && n.children?.length === 3 && n.children[1].text === '-' && n.children[2].text === '1') {
-		return unwrapInt(n.children[0]);
-	}
-	if (n && n.type === 'integer' && /^-?\d+$/.test(n.text)) {
-		return numNode(Number(n.text) + 1);
-	}
-	return {
-		type: 'binary_operator',
-		text: `${n.text} + 1`,
-		children: [n, { type: '+', text: '+', children: [] }, numNode(1)],
-	};
 }
 
 // Pixel colour as the STATE of the black-and-white pixel block, or null when the
@@ -1682,8 +1757,7 @@ function hasZeroArgTopLevelInit(identifier) {
 // chip() and is_available() depend on it (steamicc/interfaces#134). The block
 // marks the instance used: raw code still using the program's variable gets it
 // as an alias of the blocks' instance, one object begun once (steamicc/interfaces#99).
-// The screen begins in its init: its begin() makes no block. Returning
-// `{ type: '' }` is truthy (so addNestedFieldExpression accepts it) and dropped
+// The screen and the USB drive begin in their init: their begin() makes no block. A marker string is truthy (so addNestedFieldExpression accepts it) and dropped
 // by getBlockType, then removed by cleanupSteamiBoilerplate when blocks use the
 // instance; an instance created with arguments keeps its begin() that way too.
 wrapPrototype('begin', function (type, identifier, values, mutations, statementsNode, statement, parent) {
@@ -1693,12 +1767,14 @@ wrapPrototype('begin', function (type, identifier, values, mutations, statements
 	}
 	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info && isStatementContext(parent)) {
-		if (info.shortName !== 'Screen' && STEAMI_HANDLE_CLASSES.has(info.shortName)
+		if (!STEAMI_BEGUN_BY_BLOCKS.has(info.shortName) && STEAMI_HANDLE_CLASSES.has(info.shortName)
 			&& allCallArgs(statementsNode).length === 0 && hasZeroArgTopLevelInit(identifier)) {
 			markInstanceUsed(identifier);
 			return makeBlock('io_steami_handleBegin', { HANDLE: info.shortName });
 		}
-		return { type: '' };
+		// a marker that is no block and no generic block: the blocks of the screen and of the USB drive write this
+		// begin() themselves, and the block that starts a sensor, which writes it too, must not be learned for it
+		return 'steami_begin_absorbed';
 	}
 	// begin() as a value: the block « démarrer … et vérifier le résultat ».
 	if (info && STEAMI_HANDLE_CLASSES.has(info.shortName) && allCallArgs(statementsNode).length === 0
@@ -1955,10 +2031,15 @@ for (const [method, blockType] of [
 	});
 }
 
-wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode) {
+wrapPrototype('wait_for_press', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const info = steamiClassInfo(identifier, currentCallNode);
 	if (info?.shortName !== 'Buttons') return null;
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
+	// Alone, without a timeout: the statement block that only waits (the other one gives the button as a value).
+	if (isStatementContext(parent) && !(statementsNode || []).length) {
+		markInstanceUsed(identifier);
+		return makeBlock('io_steami_waitForPress');
+	}
 	// The timeout is the optional input of the block (steamicc/interfaces#164).
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const kwKeys = Object.keys(kwargs);
@@ -2286,27 +2367,32 @@ wrapPrototype('show', function (type, identifier, values, mutations, statementsN
 });
 
 function screenTitle(identifier, statementsNode) {
-	return screenCall('title', identifier, statementsNode, ['text'], {},
-		({ text }) => makeBlock('display_steami_title', {}, { TEXT: unwrapStr(text) }));
+	return screenCall('title', identifier, statementsNode, ['text'], { keywords: ['color'] },
+		({ text, color }) => makeBlock('display_steami_title', {}, withColor({ TEXT: unwrapStr(text) }, color)));
 }
 
 wrapPrototype('title', function (type, identifier, values, mutations, statementsNode) {
 	return screenTitle(identifier, statementsNode);
 });
 
-// scroll(text) only: a delay or a colour has no input on the block, such a call stays code.
+// scroll(text, delay_ms=80, color=WHITE): the delay and the colour are inputs of the block.
 wrapPrototype('scroll', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('scroll', identifier, statementsNode, ['text'], {},
-		({ text }) => makeBlock('display_steami_scroll', {}, { TEXT: unwrapStr(text) }));
+	return screenCall('scroll', identifier, statementsNode, ['text'], { keywords: ['delay_ms', 'color'] },
+		({ text, delay_ms: delay, color }) => makeBlock('display_steami_scroll', {},
+			withColor({ TEXT: unwrapStr(text), ...(delay ? { DELAY: delay } : {}) }, color)));
 });
 
 wrapPrototype('subtitle', function (type, identifier, values, mutations, statementsNode) {
 	if (steamiClassInfo(identifier, currentCallNode)?.shortName !== 'Screen') return null;
-	// The block's own form, `*str(text).split("\n")`, is a splat: read every argument.
-	const text = unwrapSubtitleText(allCallArgs(statementsNode));
+	// The block's own form, `*str(text).split("\n")`, is a splat: read every argument. The colour is the keyword
+	// `color=` after the lines.
+	const args = allCallArgs(statementsNode);
+	const isColor = (a) => a.type === 'keyword_argument' && a.children?.find((c) => c.type === 'identifier')?.text === 'color';
+	const color = args.filter(isColor).map((a) => a.children[a.children.length - 1])[0];
+	const text = unwrapSubtitleText(args.filter((a) => !isColor(a)));
 	if (!text) return rawCall(`${identifier}.subtitle`, statementsNode);
 	markInstanceUsed(identifier);
-	return makeBlock('display_steami_subtitle', {}, { TEXT: text });
+	return makeBlock('display_steami_subtitle', {}, withColor({ TEXT: text }, color));
 });
 
 // value() draws str(x) and x alike, except a float out of range: x shows '--',
@@ -2359,39 +2445,43 @@ wrapPrototype('gauge', function (type, identifier, values, mutations, statements
 });
 
 wrapPrototype('bar', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('bar', identifier, statementsNode, ['val', 'max_val'], { required: 1 },
-		(a) => makeBlock('display_steami_bar', {}, { VALUE: a.val, MAX: a.max_val || numNode(100) }));
+	return screenCall('bar', identifier, statementsNode, ['val', 'max_val'], { required: 1, keywords: ['y_offset', 'color'] },
+		(a) => makeBlock('display_steami_bar', {}, withColor({
+			VALUE: a.val,
+			MAX: a.max_val || numNode(100),
+			...(a.y_offset ? { OFFSET: a.y_offset } : {}),
+		}, a.color)));
 });
 
 wrapPrototype('graph', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('graph', identifier, statementsNode, ['data', 'min_val', 'max_val'], { required: 1 },
-		(a) => makeBlock('display_steami_graph', {}, {
+	return screenCall('graph', identifier, statementsNode, ['data', 'min_val', 'max_val'], { required: 1, keywords: ['color'] },
+		(a) => makeBlock('display_steami_graph', {}, withColor({
 			DATA: a.data,
 			MIN: a.min_val || numNode(0),
 			MAX: a.max_val || numNode(100),
-		}));
+		}, a.color)));
 });
 
 wrapPrototype('menu', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('menu', identifier, statementsNode, ['items', 'selected'], { required: 1 },
-		(a) => makeBlock('display_steami_menu', {}, {
+	return screenCall('menu', identifier, statementsNode, ['items', 'selected'], { required: 1, keywords: ['color'] },
+		(a) => makeBlock('display_steami_menu', {}, withColor({
 			ITEMS: a.items,
-			SELECTED: unwrapMenuSelected(a.selected || numNode(0)),
-		}));
+			SELECTED: a.selected || numNode(0),
+		}, a.color)));
 });
 
 wrapPrototype('compass', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('compass', identifier, statementsNode, ['heading'], {},
-		({ heading }) => makeBlock('display_steami_compass', {}, { HEADING: heading }));
+	return screenCall('compass', identifier, statementsNode, ['heading'], { keywords: ['color'] },
+		({ heading, color }) => makeBlock('display_steami_compass', {}, withColor({ HEADING: heading }, color)));
 });
 
 wrapPrototype('watch', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('watch', identifier, statementsNode, ['hours', 'minutes', 'seconds'], { required: 2 },
-		(a) => makeBlock('display_steami_watch', {}, {
+	return screenCall('watch', identifier, statementsNode, ['hours', 'minutes', 'seconds'], { required: 2, keywords: ['color'] },
+		(a) => makeBlock('display_steami_watch', {}, withColor({
 			HOURS: a.hours,
 			MINUTES: a.minutes,
 			SECONDS: a.seconds || numNode(0),
-		}));
+		}, a.color)));
 });
 
 wrapPrototype('face', function (type, identifier, values, mutations, statementsNode) {
@@ -2400,15 +2490,18 @@ wrapPrototype('face', function (type, identifier, values, mutations, statementsN
 	if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
 	const { positional, kwargs } = splitArgs(statementsNode);
 	const kwKeys = Object.keys(kwargs);
-	if (positional.length < 1 || positional.length > 2 || kwKeys.some((k) => k !== 'compact')) return null;
+	if (positional.length < 1 || positional.length > 2 || kwKeys.some((k) => k !== 'compact' && k !== 'color')) return null;
 	if (positional.length === 2 && kwargs.compact) return null;
 	const compactArg = kwargs.compact || positional[1];
 	const compactLit = compactArg ? boolLiteralValue(compactArg) : 'False';
 	const expr = stringLiteralValue(positional[0]);
-	markInstanceUsed(identifier);
 	if (expr && STEAMI_FACES.has(expr) && compactLit !== null) {
-		return makeBlock('display_steami_face', { EXPRESSION: expr, SIZE: compactLit });
+		markInstanceUsed(identifier);
+		return makeBlock('display_steami_face', { EXPRESSION: expr, SIZE: compactLit }, withColor({}, kwargs.color));
 	}
+	// the block of a face given as a value has no colour input
+	if (kwargs.color) return null;
+	markInstanceUsed(identifier);
 	return makeBlock('display_steami_faceCustom', {}, {
 		EXPRESSION: positional[0],
 		COMPACT: compactArg || boolNode(false),
@@ -2428,6 +2521,7 @@ wrapPrototype('text_height', function (type, identifier, values, mutations, stat
 	const singlePos = positional.length === 1 && kwKeys.length === 0;
 	const singleKw = positional.length === 0 && kwKeys.length === 1 && Boolean(kwargs.scale);
 	if (singlePos || singleKw) {
+		if (!STEAMI_TEXT_SCALES.has(unwrapParens(positional[0] || kwargs.scale).text)) return null;
 		markInstanceUsed(identifier);
 		return makeBlock('display_steami_textHeight', {}, { SCALE: positional[0] || kwargs.scale });
 	}
@@ -2465,6 +2559,8 @@ wrapPrototype('text_width', function (type, identifier, values, mutations, state
 	const text = positional[0] || kwargs.text;
 	const scale = positional[1] || kwargs.scale;
 	if (!text) return null;
+	// the scale is a menu of the block: 1, 2 or 3
+	if (scale && !STEAMI_TEXT_SCALES.has(unwrapParens(scale).text)) return null;
 	markInstanceUsed(identifier);
 	return makeBlock('display_steami_textWidth', {}, scale ? { TEXT: text, SCALE: scale } : { TEXT: text });
 });
@@ -2506,11 +2602,17 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			if (!(isScaled(atCoords[0]) && isScaled(atCoords[1]))) {
 				return makeBlock('display_steami_textPixels', {}, withColor({ TEXT: text, X: atCoords[0], Y: atCoords[1] }, args.color));
 			}
-			return makeBlock('display_steami_addOledText', {}, withColor({
+			const inputs = {
 				TEXT: text,
 				X: unwrapScreenU(atCoords[0], identifier),
 				Y: unwrapScreenU(atCoords[1], identifier),
-			}, args.color));
+			};
+			// The block that shows the screen at once only where a show() follows (it takes it over): elsewhere the
+			// block of the beta, so that the program does not gain a show() after each text().
+			if (!args.color && !followedByShow(currentCallNode, identifier)) {
+				return makeBlock('display_steami_addColorText', { SCALE: '1' }, { ...inputs, COLOR: whiteColourNode() });
+			}
+			return makeBlock('display_steami_addOledText', {}, withColor(inputs, args.color));
 		}
 		// A named position (library default "CENTER"): the library centres the
 		// text or puts it against an edge (steamicc/interfaces#151). A dynamic
@@ -2523,24 +2625,32 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 
 wrapPrototype('pixel', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('pixel', identifier, statementsNode, ['x', 'y', 'color'], { required: 2 }, (a) => {
-		const state = unwrapPixelState(a.color);
-		if (!state || !inScreenUnits(identifier, a.x, a.y)) return null;
-		return makeBlock('display_steami_setOledPixel', {}, {
-			X: unwrapScreenU(a.x, identifier),
-			Y: unwrapScreenU(a.y, identifier),
-			STATE: state,
-		});
+		if (!inScreenUnits(identifier, a.x, a.y)) return null;
+		const at = { X: unwrapScreenU(a.x, identifier), Y: unwrapScreenU(a.y, identifier) };
+		// The block that shows the screen at once only where a show() follows (it takes it over).
+		const state = a.color ? unwrapPixelState(a.color) : null;
+		if (state && followedByShow(currentCallNode, identifier)) {
+			return makeBlock('display_steami_setOledPixel', {}, { ...at, STATE: state });
+		}
+		return makeBlock('display_steami_setPixelColor', {}, { ...at, COLOR: a.color ? screenColorArg(a.color) : whiteColourNode() });
 	});
 });
 
 wrapPrototype('line', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 },
-		(a) => inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2) && makeBlock('display_steami_drawOledLine', {}, withColor({
+	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 }, (a) => {
+		if (!inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2)) return null;
+		const coordinates = {
 			XA: unwrapScreenU(a.x1, identifier),
 			YA: unwrapScreenU(a.y1, identifier),
 			XB: unwrapScreenU(a.x2, identifier),
 			YB: unwrapScreenU(a.y2, identifier),
-		}, a.color)));
+		};
+		// The block that shows the screen at once only where a show() follows (it takes it over).
+		if (!a.color && !followedByShow(currentCallNode, identifier)) {
+			return makeBlock('display_steami_drawLine', {}, { ...coordinates, COLOR: whiteColourNode() });
+		}
+		return makeBlock('display_steami_drawOledLine', {}, withColor(coordinates, a.color));
+	});
 });
 
 // circle(x, y, r, color=WHITE, fill=False) and rect(x, y, w, h, color=WHITE,
@@ -2587,18 +2697,18 @@ wrapPrototype('triangle', function (type, identifier, values, mutations, stateme
 	});
 });
 
-// arc(cx, cy, r, start, sweep, color=WHITE, width=1): the block has no color
-// input, so a colour (and the width after it) keeps the call raw.
+// arc(cx, cy, r, start, sweep, color=WHITE, width=1): the colour is an input of the block, written as a keyword
+// like the width; a colour given by position keeps the call raw.
 wrapPrototype('arc', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('arc', identifier, statementsNode, ['cx', 'cy', 'r', 'start_deg', 'sweep_deg'], { keywords: ['width'] },
-		(a) => inScreenUnits(identifier, a.cx, a.cy, a.r) && (!a.width || inScreenUnits(identifier, a.width)) && makeBlock('display_steami_arc', {}, {
+	return screenCall('arc', identifier, statementsNode, ['cx', 'cy', 'r', 'start_deg', 'sweep_deg'], { keywords: ['width', 'color'] },
+		(a) => inScreenUnits(identifier, a.cx, a.cy, a.r) && (!a.width || inScreenUnits(identifier, a.width)) && makeBlock('display_steami_arc', {}, withColor({
 			X: unwrapScreenU(a.cx, identifier),
 			Y: unwrapScreenU(a.cy, identifier),
 			RADIUS: unwrapScreenU(a.r, identifier),
 			START: a.start_deg,
 			SWEEP: a.sweep_deg,
 			WIDTH: unwrapScreenU(a.width || numNode(1), identifier),
-		}));
+		}, a.color)));
 });
 // UsbFile: set_name, write_line & is_empty (clear is handled above)
 wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
@@ -2746,12 +2856,16 @@ wrapPrototype('name', function (type, identifier, values, mutations, statementsN
 wrapPrototype('show_activity', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	if (!isStatementContext(parent) || identifier !== 'steami_radio') return null;
 	const args = allCallArgs(statementsNode);
-	if (args.length !== 1 || args[0].type !== 'identifier' || lostArguments(statementsNode)) return null;
+	if (args.length < 1 || args.length > 2 || args[0].type !== 'identifier' || lostArguments(statementsNode)) return null;
 	const screen = args[0].text;
 	if (steamiClassInfo(screen, currentCallNode)?.shortName !== 'Screen') return null;
+	// the second argument is the menu of the block (hide): False only, True is the default and would not be written back
+	const state = args.length === 2 ? boolLiteralValue(args[1]) : 'True';
+	if (state !== 'True' && state !== 'False') return null;
+	if (args.length === 2 && state !== 'False') return null;
 	markInstanceUsed(identifier);
 	markInstanceUsed(screen);
-	return makeBlock('communication_steami_radio_showActivity');
+	return makeBlock('communication_steami_radioShowActivity', { STATE: state });
 });
 
 // The radio message blocks (send, send_value). Their generators take any expression in each socket (a cipher of a
@@ -3197,11 +3311,11 @@ utils.binaryExpressionInterceptors.push((node, p2b) => {
 	if (node.children?.[1]?.text === '//') {
 		const [left, right] = p2b.binaryOperands(node);
 		return {
-			type: 'math_steami_intDivide',
+			type: 'math_steami_quotient',
 			fields: {},
-			values: { A: null, B: null },
+			values: { DIVIDEND: null, DIVISOR: null },
 			mutations: null,
-			statementsNode: { A: left, B: right },
+			statementsNode: { DIVIDEND: left, DIVISOR: right },
 			statement: null,
 		};
 	}
@@ -3441,7 +3555,12 @@ function importedScreenColors(code) {
 
 // Methods whose colour argument has a block input, with the position of the
 // colour among their positional arguments.
-const STEAMI_SCREEN_COLOR_POSITION = { rect: 4, circle: 3, triangle: 6, line: 4, text: 2, value: 4, gauge: 3 };
+// (the others take it by keyword only)
+const STEAMI_SCREEN_COLOR_POSITION = {
+	rect: 4, circle: 3, triangle: 6, line: 4, text: 2, value: 4, gauge: 3,
+	title: Infinity, subtitle: Infinity, scroll: Infinity, bar: Infinity, graph: Infinity, menu: Infinity,
+	compass: Infinity, watch: Infinity, face: Infinity, arc: Infinity,
+};
 
 function namedChildren(node) {
 	return (node?.children || []).filter((c) => c.isNamed !== false && !['(', ')', '[', ']', ',', 'comment'].includes(c.type));
@@ -3508,6 +3627,24 @@ function screenColorTuples(p2b) {
 	}
 	const colorNames = new Set(constants);
 	const colorLists = new Set();
+	// The functions of the program that give a colour: the values they return are colours.
+	const colorFunctions = new Set();
+	const returns = new Map();
+	for (const node of all) {
+		if (node.type !== 'function_definition') continue;
+		const name = node.children?.find((c) => c.type === 'identifier')?.text;
+		if (!name) continue;
+		const values = returns.get(name) || [];
+		const collect = (n) => {
+			if (n.type === 'return_statement') {
+				const value = namedChildren(n).find((c) => c.type !== 'return');
+				if (value) values.push(value);
+			}
+			if (n.type !== 'function_definition' || n === node) for (const child of n.children || []) collect(child);
+		};
+		collect(node);
+		returns.set(name, values);
+	}
 	// The leaves of a colour value: itself, the branches of a conditional value.
 	const leaves = (n) => {
 		n = unwrap(n);
@@ -3522,12 +3659,14 @@ function screenColorTuples(p2b) {
 		for (const leaf of leaves(n)) {
 			if (leaf.type === 'tuple') tuples.add(key(leaf));
 			else if (leaf.type === 'identifier') colorNames.add(leaf.text);
+			else if (leaf.type === 'call' && leaf.children?.[0]?.type === 'identifier' && returns.has(leaf.children[0].text)) colorFunctions.add(leaf.children[0].text);
 			else if (leaf.type === 'subscript' && leaf.children?.[0]?.type === 'identifier') colorLists.add(leaf.children[0].text);
 		}
 	};
 	colorArgs.forEach(addColor);
 	for (let changed = true; changed;) {
-		const before = tuples.size + colorNames.size + colorLists.size;
+		const before = tuples.size + colorNames.size + colorLists.size + colorFunctions.size;
+		for (const name of [...colorFunctions]) returns.get(name).forEach(addColor);
 		for (const { target, sequence } of loops) {
 			if (colorNames.has(target) && sequence?.type === 'identifier') colorLists.add(sequence.text);
 		}
@@ -3542,7 +3681,7 @@ function screenColorTuples(p2b) {
 				if (colorLists.has(name)) items.forEach(addColor);
 			}
 		}
-		changed = tuples.size + colorNames.size + colorLists.size !== before;
+		changed = tuples.size + colorNames.size + colorLists.size + colorFunctions.size !== before;
 	}
 	tree.delete?.();
 	return tuples;

@@ -12,6 +12,11 @@ on:
       - ".github/scripts/check-steami-autocomplete.py"
       - ".github/scripts/bundle-steami-libraries.py"
       - ".github/scripts/extract-steami-blocks.sh"
+      - ".github/scripts/compare-generated-python.mjs"
+      - ".github/scripts/steami-golden.mjs"
+      - ".github/scripts/test-project-migration.mjs"
+      - ".github/scripts/test-steami-roundtrip.mjs"
+      - ".github/scripts/export-beta-projects.mjs"
       - ".github/scripts/py2vitta.py"
       - ".github/scripts/render-blocks.mjs"
       - ".github/scripts/fixtures/**"
@@ -30,7 +35,7 @@ permissions:
 jobs:
   steami:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,10 +66,27 @@ jobs:
             openInterface/steami/assets/js/simulator/asyncSyntax.test.js \
             openInterface/interfaces/assets/js/serial/micropython/MicropythonRepl.test.js
 
+      - name: Check that the blocks generate the Python of the previous editor, except for the names adopted from the beta
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/compare-generated-python.mjs compare \
+              --reference interfaces/.github/scripts/fixtures/steami-golden/reference.json \
+              --frozen interfaces/.github/scripts/fixtures/steami-golden/beta-new-blocks.json
+
+      - name: Test that the projects saved before the beta names and the projects saved by the beta open
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/test-project-migration.mjs
+
+      - name: Test that the blocks of the V1a and V1c toolboxes give the same Python after blocks, Python, blocks
+        run: |
+          bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
+            node interfaces/.github/scripts/test-steami-roundtrip.mjs
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: baf0ee929eace99f9a779a89fb7c0c39293fc157 # lib v0.75.10 (the bundled firmware)
+          ref: 43b2ffa1f9bc078b03f63ca1da971bc0254e8ebe # lib main with the blocks validator for the beta names (micropython-steami-lib#824)
           path: validator
           persist-credentials: false
 

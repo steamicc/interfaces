@@ -1315,6 +1315,78 @@ def _steami_block_name(call: ast.Call, cls: str) -> str | None:
     return "steami_" + pin_name.lower() if pin_name in STEAMI_PADS else None
 
 
+# The colours of steami_screen that the colour block of the beta writes, as the RGB tuple of the constant.
+STEAMI_SCREEN_COLOR_TUPLES = {
+    "BLACK": (0, 0, 0),
+    "DARK": (102, 102, 102),
+    "GRAY": (153, 153, 153),
+    "LIGHT": (187, 187, 187),
+    "WHITE": (255, 255, 255),
+    "GREEN": (119, 255, 119),
+    "RED": (255, 85, 85),
+    "BLUE": (85, 85, 255),
+    "YELLOW": (255, 255, 85),
+}
+
+
+class _ColourTuple(ast.NodeTransformer):
+    """Replace every use of the colour constants `names` by their RGB tuple."""
+
+    def __init__(self, names: set[str]) -> None:
+        self.names = names
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id in self.names and isinstance(node.ctx, ast.Load):
+            return ast.Tuple(elts=[ast.Constant(value=v) for v in STEAMI_SCREEN_COLOR_TUPLES[node.id]], ctx=ast.Load())
+        return node
+
+
+def _canonicalize_screen_colours(tree: ast.Module) -> None:
+    """Write the colours imported from steami_screen (`from steami_screen import RED`) as the colour blocks
+    of the beta write them: the RGB tuple of the constant, without the import. A name that the program binds
+    otherwise (a variable, a parameter, an import under another name) is left alone."""
+    imported: set[str] = set()
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "steami_screen" and not stmt.level:
+            imported.update(a.name for a in stmt.names if a.name in STEAMI_SCREEN_COLOR_TUPLES and a.asname is None)
+    if not imported:
+        return
+    bound: dict[str, int] = {}
+    for n in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            names = [n.id]
+        elif isinstance(n, ast.arg):
+            names = [n.arg]
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [n.name]
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            names = list(n.names)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                if isinstance(n, ast.ImportFrom) and n.module == "steami_screen" and a.asname is None:
+                    bound[a.name] = bound.get(a.name, 0) + 1
+                else:
+                    names.append(a.asname or a.name.split(".")[0])
+        for name in names:
+            bound[name] = bound.get(name, 0) + 1
+    # One import and no other binding
+    names = {name for name in imported if bound.get(name) == 1}
+    if not names:
+        return
+    body: list[ast.stmt] = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "steami_screen" and not stmt.level:
+            rest = [a for a in stmt.names if not (a.name in names and a.asname is None)]
+            if not rest:
+                continue
+            stmt.names = rest
+        body.append(stmt)
+    tree.body = body
+    _ColourTuple(names).visit(tree)
+    ast.fix_missing_locations(tree)
+
+
 def _canonicalize_steami_names(tree: ast.Module, taken: set[str]) -> None:
     """Rename the object of a STeaMi class to the name the blocks give it
     (`steami_<class>`, `steami_pad_p24` for a pad).
@@ -1394,8 +1466,9 @@ def _is_block_pin_call(call: ast.Call, pin: str) -> bool:
 
 
 def _declared_block_pin(stmt: ast.stmt) -> str | None:
-    """The name a pin block gives to `name = machine.Pin('P0', ...)` ('p0'), when the
-    statement is such a declaration."""
+    """The name a pin block gives to `name = machine.Pin('P0', ...)` ('p0'; 'p0_pullup'
+    for the block that reads the pin with its pull-up resistor), when the statement is
+    such a declaration."""
     if (
         isinstance(stmt, ast.Assign)
         and len(stmt.targets) == 1
@@ -1407,7 +1480,8 @@ def _declared_block_pin(stmt: ast.stmt) -> str | None:
         and stmt.value.func.value.id == "machine"
         and _is_block_pin_call(stmt.value, "machine.Pin")
     ):
-        return stmt.value.args[0].value.lower()
+        pull_up = len(stmt.value.args) == 3 and _machine_pin_attr(stmt.value.args[2]) == "PULL_UP"
+        return stmt.value.args[0].value.lower() + ("_pullup" if pull_up else "")
     return None
 
 
@@ -1844,7 +1918,9 @@ SCREEN_COLOUR_SIGNATURES = {
 }
 
 # The drawing methods whose blocks write a colour: color= stays.
-SCREEN_COLOUR_METHODS = set(SCREEN_COLOUR_SIGNATURES) | {"value", "gauge"}
+SCREEN_COLOUR_METHODS = set(SCREEN_COLOUR_SIGNATURES) | {
+    "value", "gauge", "title", "subtitle", "bar", "graph", "menu", "compass", "watch", "face", "arc",
+}
 
 
 def _keywords_in_order(
@@ -2494,6 +2570,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         _qualify_tick_imports(tree)
         _canonicalize_steami_names(tree, self._all_names)
         _canonicalize_machine_pins(tree, self._all_names)
+        _canonicalize_screen_colours(tree)
 
         # First pass: collect genuine, single-instance, un-rebound STeaMi variables (#175)
         # and small constant tuple tables.

@@ -1,218 +1,97 @@
-/** @fileoverview STeaMi button and buzzer generators. */
+/**
+ * @fileoverview Input/output generators for STeaMi.
+ */
+
+// I2C bus of the connectors, at 100 kHz: supported by every module
+const STEAMI_I2C_EXT = 'machine.I2C("I2CEXT", freq=100000)';
+
+// External modules (Grove, NFC, camera): their generators, shared with the WB55, use I2C(1), which is the internal bus
+// of the STeaMi (its own sensors, some with the same address as a module). They share one bus of the connectors.
+const addStm32Init = Blockly.Python.addInit;
+Blockly.Python.addInit = function (initTag, code) {
+    if (typeof code === "string" && code.includes("machine.I2C(1)")) {
+        addStm32Init.call(this, "steami_i2c_ext", `steami_i2c_ext = ${STEAMI_I2C_EXT}`);
+        code = code.replaceAll("machine.I2C(1)", "steami_i2c_ext");
+    }
+    return addStm32Init.call(this, initTag, code);
+};
 
 Blockly.Python.io_steami_onSwitchButtonState = function (block) {
-    const button = block.getFieldValue("SWITCH").replace(/_BUTTON$/, "");
-    const released = block.getFieldValue("STATE") === "RELEASED";
-    const condition = steamiInstance("Buttons") + `.is_pressed('${button}')`;
-    const branch = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
-    return `if ${released ? "not " : ""}${condition}:` + NEWLINE + branch;
+    const button = block.getFieldValue("SWITCH").replace("_BUTTON", "");
+    const not = block.getFieldValue("STATE") === "RELEASED" ? "not " : "";
+    const branchCode = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
+    return `if ${not}${getSteamiObject("Buttons")}.is_pressed('${button}'):` + NEWLINE + branchCode;
 };
 
-Blockly.Python.io_steami_buttonPressed = (block) =>
-    steamiReading("Buttons", `is_pressed('${block.getFieldValue("BUTTON")}')`);
-
-Blockly.Python.io_steami_buttonWasPressed = (block) =>
-    steamiReading("Buttons", `was_pressed('${block.getFieldValue("BUTTON")}')`);
-
-// Empty timeout: wait_for_press() waits without end (steamicc/interfaces#164).
-Blockly.Python.io_steami_waitForButton = (block) =>
-    steamiReading("Buttons", `wait_for_press(${steamiValue(block, "TIMEOUT", "")})`);
-
-Blockly.Python.io_steami_tone = function (block) {
-    steamiImport("tone");
-    const frequency = steamiValue(block, "FREQ", "440");
-    const duration = steamiValue(block, "DURATION", "0");
-    return `tone(int(${frequency}), int(${duration}))` + NEWLINE;
-};
-
-Blockly.Python.io_steami_noTone = function () {
-    steamiImport("no_tone");
-    return "no_tone()" + NEWLINE;
-};
-
-Blockly.Python.io_steami_ticksDiff = function (block) {
-    Blockly.Python.addImport('utime', IMPORT_UTIME);
-    const end = steamiValue(block, 'END', 'None');
-    const start = steamiValue(block, 'START', 'None');
-    return [`utime.ticks_diff(${end}, ${start})`, Blockly.Python.ORDER_FUNCTION_CALL];
-};
-
-Blockly.Python.io_steami_release = function () {
-    steamiImport("Steami");
-    return ["Steami.release_name()", Blockly.Python.ORDER_ATOMIC];
-};
-
-function steamiPad(block) {
-    const pin = block.getFieldValue("PAD");
-    steamiImport("Pad");
-    steamiImport(pin);
-    const instance = "steami_" + pin.toLowerCase();
-    Blockly.Python.addInit(instance, `${instance} = Pad(${pin})`);
-    return instance;
-}
-
-Blockly.Python.io_steami_padInput = (block) =>
-    steamiPad(block) + ".set_input(" + block.getFieldValue("PULLUP") + ")" + NEWLINE;
-Blockly.Python.io_steami_padOutput = (block) => steamiPad(block) + ".set_output()" + NEWLINE;
-Blockly.Python.io_steami_padRead = (block) => [steamiPad(block) + ".read()", Blockly.Python.ORDER_ATOMIC];
-Blockly.Python.io_steami_padWrite = (block) =>
-    steamiPad(block) + ".write(" + steamiValue(block, "VALUE", "0") + ")" + NEWLINE;
-
-Blockly.Python.io_steami_buttonWasReleased = (block) =>
-    steamiReading("Buttons", `was_released('${block.getFieldValue("BUTTON")}')`);
-
-Blockly.Python.io_steami_buttonPressCount = (block) =>
-    steamiReading("Buttons", `get_presses('${block.getFieldValue("BUTTON")}')`);
-
-const STEAMI_BUTTON_METHODS = new Set(["is_pressed", "was_pressed", "was_released"]);
-
-Blockly.Python.io_steami_buttonStateDynamic = (block) => {
-    const method = block.getFieldValue("METHOD");
-    const safeMethod = STEAMI_BUTTON_METHODS.has(method) ? method : "is_pressed";
-    return steamiReading("Buttons", `${safeMethod}(${steamiValue(block, "BUTTON", "'A'")})`);
-};
-
-Blockly.Python.io_steami_buttonPressCountDynamic = (block) =>
-    steamiReading("Buttons", `get_presses(${steamiValue(block, "BUTTON", "'A'")})`);
-
-Blockly.Python.io_steami_hasFunction = function (block) {
-    steamiImport("Steami");
-    steamiImport("Function");
-    return [`Steami.has(Function.${block.getFieldValue("FUNCTION")})`, Blockly.Python.ORDER_ATOMIC];
-};
-
-const STEAMI_HANDLE_CLASSES = new Set([
-    "Temperature", "Humidity", "Pressure", "Distance", "Proximity", "Battery",
-    "Accelerometer", "Gyroscope", "Magnetometer", "Compass", "Light", "Color",
-    "Gesture", "Buttons", "Microphone", "Screen", "UsbFile"
-]);
-const STEAMI_HANDLE_INFO_METHODS = new Set(["chip", "error"]);
-const STEAMI_CHIPS = new Set([
-    "BME280", "WSEN_HIDS", "WSEN_PADS", "APDS9960", "VL53L1X", "ISM330DL",
-    "LIS2MDL", "BQ27441", "MCP23009E", "SSD1327", "GC9A01", "IMP34DT05", "DAPLINK"
-]);
-const STEAMI_STATUSES = new Set([
-    "OK", "NOT_STARTED", "NOT_RESPONDING", "NOT_ON_THIS_BOARD", "UNKNOWN_BOARD", "NO_MEMORY"
-]);
-
-Blockly.Python.io_steami_handleInfo = function (block) {
-    const cls = block.getFieldValue("HANDLE");
-    const info = block.getFieldValue("INFO");
-    const safeCls = STEAMI_HANDLE_CLASSES.has(cls) ? cls : "Screen";
-    const safeInfo = STEAMI_HANDLE_INFO_METHODS.has(info) ? info : "chip";
-    return steamiReading(safeCls, `${safeInfo}()`);
-};
-
-// The screen begins in its init: the statement block starts the other functions.
-Blockly.Python.io_steami_handleBegin = function (block) {
-    const cls = block.getFieldValue("HANDLE");
-    const safeCls = STEAMI_HANDLE_CLASSES.has(cls) && cls !== "Screen" ? cls : "Temperature";
-    return steamiInstance(safeCls) + ".begin()" + NEWLINE;
-};
-
-Blockly.Python.io_steami_handleBeginStatus = function (block) {
-    const cls = block.getFieldValue("HANDLE");
-    return steamiReading(STEAMI_HANDLE_CLASSES.has(cls) ? cls : "Temperature", "begin()");
-};
-
-// The pin declared as the digital read block declares it, with its pull-up
-// resistor: one declaration per pin (same init key as the digital read block).
-Blockly.Python.io_steami_readDigitalPinPullUp = function (block) {
-    const pins = Blockly.Constants.Pins.digital[Blockly.Constants.getSelectedBoard()];
-    const pin = block.getFieldValue("PIN") || pins[0][1];
-    const pinName = (pins.find((p) => p[1] == pin) || pins[0])[0].toLowerCase();
-    Blockly.Python.addImport("machine", IMPORT_MACHINE);
-    Blockly.Python.addInit(pin + "_IN", `${pinName} = machine.Pin(${pin}, machine.Pin.IN, machine.Pin.PULL_UP)`);
-    return [pinName + ".value()", Blockly.Python.ORDER_ATOMIC];
-};
-
-Blockly.Python.io_steami_boardBegin = function () {
-    steamiImport("Steami");
-    return "Steami.begin()" + NEWLINE;
-};
-
-Blockly.Python.io_steami_boardIsV1c = function () {
-    steamiImport("Steami");
-    return ["Steami.is_v1c()", Blockly.Python.ORDER_ATOMIC];
-};
-
-Blockly.Python.io_steami_chip = function (block) {
-    steamiImport("Chip");
-    const chip = block.getFieldValue("CHIP");
-    return [`Chip.${STEAMI_CHIPS.has(chip) ? chip : "BME280"}`, Blockly.Python.ORDER_ATOMIC];
-};
-
-Blockly.Python.io_steami_status = function (block) {
-    steamiImport("Status");
-    const status = block.getFieldValue("STATUS");
-    return [`Status.${STEAMI_STATUSES.has(status) ? status : "OK"}`, Blockly.Python.ORDER_ATOMIC];
-};
-
-// With CHIP left empty, the default chip needs its import too.
-function steamiClaimedChip(block) {
-    steamiImport("Steami");
-    const chip = Blockly.Python.valueToCode(block, "CHIP", Blockly.Python.ORDER_NONE);
-    if (chip) return chip;
-    steamiImport("Chip");
-    return "Chip.BME280";
-}
-
-Blockly.Python.io_steami_boardClaim = function (block) {
-    return `Steami.claim(${steamiClaimedChip(block)})` + NEWLINE;
-};
-
-Blockly.Python.io_steami_boardClaimStatus = function (block) {
-    return [`Steami.claim(${steamiClaimedChip(block)})`, Blockly.Python.ORDER_ATOMIC];
-};
-
-// The board report and its configuration zone (steamicc/interfaces#157).
-Blockly.Python.io_steami_printInfo = function () {
-    steamiImport("Steami");
-    return "Steami.print_info()" + NEWLINE;
-};
-
-Blockly.Python.io_steami_boardRevision = function () {
-    steamiImport("Steami");
-    return ["Steami.revision()", Blockly.Python.ORDER_FUNCTION_CALL];
-};
-
-Blockly.Python.io_steami_boardOrigin = function () {
-    steamiImport("Steami");
-    return ["Steami.origin()", Blockly.Python.ORDER_FUNCTION_CALL];
-};
-
-// The configuration zone of the DAPLink chip, through Steami.config() (steami_config of the library): None without
-// a zone, so each block goes through a helper function (FUNCTIONS_STEAMI) rather than call it directly.
-Blockly.Python.io_steami_boardName = function () {
-    steamiImport("Steami");
-    Blockly.Python.addFunction("steami_board_name", FUNCTIONS_STEAMI.BOARD_NAME);
-    return ["steami_board_name()", Blockly.Python.ORDER_FUNCTION_CALL];
-};
-
-// The zone is read again before the write, so that a failed read cannot erase the calibrations: load_strict()
-// raises, where load() would give an empty zone that save() writes back.
-Blockly.Python.io_steami_setBoardName = function (block) {
-    steamiImport("Steami");
-    Blockly.Python.addFunction("steami_set_board_name", FUNCTIONS_STEAMI.SET_BOARD_NAME);
-    return `steami_set_board_name(${steamiTextArg(block, "NAME")})` + NEWLINE;
-};
-
-Blockly.Python.io_steami_calibrationStored = function (block) {
-    steamiImport("Steami");
-    Blockly.Python.addFunction("steami_calibration_stored", FUNCTIONS_STEAMI.CALIBRATION_STORED);
-    return [`steami_calibration_stored('${block.getFieldValue("SENSOR")}')`, Blockly.Python.ORDER_FUNCTION_CALL];
-};
-
-// The addresses answering on a bus: the internal one shared with the steami
-// classes, or the external one the Grove blocks declare.
-Blockly.Python.io_steami_i2cScan = function (block) {
-    if (block.getFieldValue("BUS") === "EXT") {
-        Blockly.Python.addImport("machine", IMPORT_MACHINE);
-        Blockly.Python.addInit("steami_external_i2c", 'steami_external_i2c = machine.I2C("I2CEXT", freq=100000)');
-        return ["steami_external_i2c.scan()", Blockly.Python.ORDER_FUNCTION_CALL];
+/**
+ * Generators returning the result of a method of the steami library.
+ * @param {Object} values - type of the block -> function(block) returning the code
+ */
+function addSteamiValues(values) {
+    for (const [type, getCode] of Object.entries(values)) {
+        Blockly.Python[type] = (block) => [getCode(block), Blockly.Python.ORDER_ATOMIC];
     }
+}
+
+// Board shared by the functions of the library
+const getSteamiBoard = () => {
     steamiImport("Steami");
-    return ["Steami.i2c().scan()", Blockly.Python.ORDER_FUNCTION_CALL];
+    return "Steami";
+};
+
+// Pad (P24, P25, P28 or P29) of the shell of the board
+const getSteamiPad = (block) => {
+    const pad = block.getFieldValue("PAD");
+    const variable = "steami_pad_" + pad.toLowerCase();
+    Blockly.Python.addImport("steami_pad", IMPORT_STEAMI("Pad"));
+    Blockly.Python.addImport(variable, IMPORT_STEAMI("PAD_" + pad));
+    Blockly.Python.addInit(variable, `${variable} = Pad(PAD_${pad})`);
+    return variable;
+};
+
+addSteamiValues({
+    // buttons
+    io_steami_getButtonState: (block) => `${getSteamiObject("Buttons")}.${block.getFieldValue("STATE")}('${block.getFieldValue("SWITCH")}')`,
+    io_steami_getPresses: (block) => `${getSteamiObject("Buttons")}.get_presses('${block.getFieldValue("SWITCH")}')`,
+    io_steami_getButtonStateFromValue: (block) => `${getSteamiObject("Buttons")}.${block.getFieldValue("STATE")}(${steamiInput(block, "BUTTON", "'A'")})`,
+    io_steami_getPressesFromValue: (block) => `${getSteamiObject("Buttons")}.get_presses(${steamiInput(block, "BUTTON", "'A'")})`,
+    io_steami_getPressedButton: (block) => `${getSteamiObject("Buttons")}.wait_for_press(${steamiInput(block, "TIMEOUT", "")})`,
+    // pads and pins
+    io_steami_readPad: (block) => `${getSteamiPad(block)}.read()`,
+    io_steami_readPullUpPin: (block) => {
+        const pin = block.getFieldValue("PIN");
+        const variable = pin.replace(/'/g, "").toLowerCase() + "_pullup";
+        Blockly.Python.addImport("machine", IMPORT_MACHINE);
+        Blockly.Python.addInit(variable, `${variable} = machine.Pin(${pin}, machine.Pin.IN, machine.Pin.PULL_UP)`);
+        return `${variable}.value()`;
+    },
+    // board
+    io_steami_getBoardInfo: (block) => {
+        const info = block.getFieldValue("INFO");
+        if (info !== "board_name()") return `${getSteamiBoard()}.${info}`;
+        getSteamiBoard();
+        Blockly.Python.addFunction("steami_board_name", FUNCTIONS_STEAMI.DEF_STEAMI_BOARD_NAME);
+        return "steami_board_name()";
+    },
+    io_steami_isV1c: () => `${getSteamiBoard()}.is_v1c()`,
+    // the name of the function is a constant of the library: Function.TEMPERATURE
+    io_steami_hasFunction: (block) => {
+        getSteamiBoard();
+        Blockly.Python.addImport("steami_Function", IMPORT_STEAMI("Function"));
+        return `Steami.has(Function.${block.getFieldValue("FUNCTION").toUpperCase()})`;
+    },
+    io_steami_scanI2C: (block) => {
+        if (block.getFieldValue("BUS") !== "external") return `${getSteamiBoard()}.i2c().scan()`;
+        Blockly.Python.addImport("machine", IMPORT_MACHINE);
+        Blockly.Python.addInit("steami_i2c_ext", `steami_i2c_ext = ${STEAMI_I2C_EXT}`);
+        return "steami_i2c_ext.scan()";
+    }
+});
+
+// Milliseconds between two values of utime.ticks_ms(), which wraps around
+Blockly.Python.io_steami_getTicksDiff = function (block) {
+    Blockly.Python.addImport("utime", IMPORT_UTIME);
+    return [`utime.ticks_diff(${steamiInput(block, "END", "None")}, ${steamiInput(block, "START", "None")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
 // Runs a text as Python code. A text typed in the block goes through the usual text writer, which escapes its quotes,
@@ -220,6 +99,77 @@ Blockly.Python.io_steami_i2cScan = function (block) {
 // when the text holds apostrophes. The micro:bit block raises a global flag instead, which writes the text between
 // quotation marks without any escape and stays raised when the code is not a typed text.
 Blockly.Python.io_steami_exec = function (block) {
-    const code = Blockly.Python.valueToCode(block, "CODE", Blockly.Python.ORDER_NONE) || "''";
-    return `exec(${code})` + NEWLINE;
+    return `exec(${steamiValue(block, "CODE", "''")})` + NEWLINE;
+};
+
+Blockly.Python.io_steami_waitForPress = function () {
+    return `${getSteamiObject("Buttons")}.wait_for_press()` + NEWLINE;
+};
+
+Blockly.Python.io_steami_writePad = function (block) {
+    return `${getSteamiPad(block)}.write(${steamiInput(block, "STATE")})` + NEWLINE;
+};
+
+// A pad in input mode with its pull-up resistor says so: set_input(True)
+Blockly.Python.io_steami_setPadMode = function (block) {
+    const mode = block.getFieldValue("MODE");
+    return `${getSteamiPad(block)}.${mode === "set_input()" ? "set_input(True)" : mode}` + NEWLINE;
+};
+
+Blockly.Python.io_steami_printInfo = function () {
+    return `${getSteamiBoard()}.print_info()` + NEWLINE;
+};
+
+// Name kept in the memory of the board
+Blockly.Python.io_steami_setBoardName = function (block) {
+    getSteamiBoard();
+    Blockly.Python.addFunction("steami_set_board_name", FUNCTIONS_STEAMI.DEF_STEAMI_SET_BOARD_NAME);
+    return `steami_set_board_name(${steamiTextArg(block, "NAME")})` + NEWLINE;
+};
+
+// Chips and statuses of the library (blocks of this editor, with no equivalent on the beta)
+
+const addSteamiConstantsImport = (name) => Blockly.Python.addImport("steami_" + name.toLowerCase(), IMPORT_STEAMI(name));
+
+Blockly.Python.io_steami_startBoard = function () {
+    return `${getSteamiBoard()}.begin()` + NEWLINE;
+};
+
+Blockly.Python.io_steami_getChip = function (block) {
+    addSteamiConstantsImport("Chip");
+    const chip = block.getFieldValue("CHIP");
+    return [`Chip.${STEAMI_CHIP_OPTIONS.includes(chip) ? chip : "BME280"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.io_steami_getStatusValue = function (block) {
+    addSteamiConstantsImport("Status");
+    const status = block.getFieldValue("STATUS");
+    return [`Status.${STEAMI_STATUS_OPTIONS.includes(status) ? status : "OK"}`, Blockly.Python.ORDER_ATOMIC];
+};
+
+// With CHIP left empty, the default chip needs its import too.
+const getSteamiClaimedChip = (block) => {
+    getSteamiBoard();
+    const chip = steamiInput(block, "CHIP", "");
+    if (chip) return chip;
+    addSteamiConstantsImport("Chip");
+    return "Chip.BME280";
+};
+
+Blockly.Python.io_steami_claimChip = function (block) {
+    return `Steami.claim(${getSteamiClaimedChip(block)})` + NEWLINE;
+};
+
+Blockly.Python.io_steami_getClaimStatus = function (block) {
+    return [`Steami.claim(${getSteamiClaimedChip(block)})`, Blockly.Python.ORDER_ATOMIC];
+};
+
+// Blocks shared with the other boards, with the code of this editor
+
+// The map function is called map_value, as on the beta, so that the map() of Python stays usable
+Blockly.Python.math_map = function (block) {
+    Blockly.Python.addFunction("map_value", FUNCTIONS_STEAMI.MAP_VALUE);
+    const [value, min1, max1, min2, max2] = ["VALUE", "MIN1", "MAX1", "MIN2", "MAX2"]
+        .map((name) => Blockly.Python.valueToCode(block, name, Blockly.Python.ORDER_ADDITIVE) || "0");
+    return [`map_value(${value}, ${min1}, ${max1}, ${min2}, ${max2})`, Blockly.Python.ORDER_ATOMIC];
 };
