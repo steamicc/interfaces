@@ -130,7 +130,7 @@ Blockly.Constants.Exception.EXCEPTION_TRY_MUTATOR_MIXIN = {
       container.setAttribute('except', this.exceptArgCount_);
     }
     container.setAttribute('exceptarg', this.elseCount_ ? 1 : 0);
-    if (this.finally_) container.setAttribute('finally', '1');
+    if (this.finally_) container.setAttribute('finally', 1);
     return container;
   },
   /**
@@ -207,6 +207,13 @@ Blockly.Constants.Exception.EXCEPTION_TRY_MUTATOR_MIXIN = {
     this.update_(update);
     this.restoreConnections_();
   },
+  toggleFinally_: function () {
+    this.storeConnections_();
+    this.update_(function () {
+      this.finally_ = !this.finally_;
+    });
+    this.restoreConnections_();
+  },
   update_: function (update) {
     return Blockly.Constants.Utils.UPDATE_BLOCK_MUTATOR_MIXIN(this, update);
   },
@@ -259,16 +266,23 @@ Blockly.Constants.Exception.EXCEPTION_TRY_MUTATOR_MIXIN = {
             this.buttonSize, Blockly.Msg.ARIA_LABEL_REMOVE_INPUT, that.removeExceptArg_.bind(that), false));
       this.appendStatementInput('EXCEPTARG');
     }
+    // "finally" clause: always the last one, kept with its blocks while the others are rebuilt
+    const finallyTitle = Blockly.Msg["EXCEPTION_FINALLY_TITLE"];
+    const toggleFinally = this.toggleFinally_.bind(this);
     if (this.finally_) {
       if (!this.getInput('FINALLY')) {
-        this.appendDummyInput('FINALLYTITLE').appendField(Blockly.Msg.EXCEPTION_FINALLY_TITLE || 'finally');
+        this.appendDummyInput('FINALLYTITLE')
+          .appendField(finallyTitle);
+        this.appendDummyInput('FINALLYBUTTONS')
+          .setAlign(Blockly.inputs.Align.RIGHT)
+          .appendField(
+            new Blockly.FieldImage(this.REMOVE_IMAGE_DATAURI, this.buttonSize,
+              this.buttonSize, Blockly.Msg.ARIA_LABEL_REMOVE_INPUT, toggleFinally, false));
         this.appendStatementInput('FINALLY');
       }
-      this.moveInputBefore('FINALLYTITLE', null);
-      this.moveInputBefore('FINALLY', null);
+      ['FINALLYTITLE', 'FINALLYBUTTONS', 'FINALLY'].forEach((name) => this.moveInputBefore(name, null));
     } else if (this.getInput('FINALLY')) {
-      this.removeInput('FINALLYTITLE');
-      this.removeInput('FINALLY');
+      ['FINALLYTITLE', 'FINALLYBUTTONS', 'FINALLY'].forEach((name) => this.removeInput(name));
     }
     if (this.getInput('ADDBUTTON')) this.removeInput('ADDBUTTON');
     var that = this;
@@ -282,10 +296,17 @@ Blockly.Constants.Exception.EXCEPTION_TRY_MUTATOR_MIXIN = {
         }
       };
     }();
-    this.appendDummyInput('ADDBUTTON')
+    const addButtons = this.appendDummyInput('ADDBUTTON')
       .appendField(
         new Blockly.FieldImage(this.ADD_IMAGE_DATAURI, this.buttonSize,
           this.buttonSize, Blockly.Msg.ARIA_LABEL_ADD_INPUT, addElseIf, false));
+    if (!this.finally_) {
+      addButtons
+        .appendField(finallyTitle)
+        .appendField(
+          new Blockly.FieldImage(this.ADD_IMAGE_DATAURI, this.buttonSize,
+            this.buttonSize, Blockly.Msg.ARIA_LABEL_ADD_INPUT, toggleFinally, false));
+    }
   },
   /**
    * Reconstructs the block with all child blocks attached.

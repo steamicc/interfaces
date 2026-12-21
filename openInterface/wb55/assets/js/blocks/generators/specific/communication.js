@@ -41,7 +41,7 @@ Blockly.Python.communication_graphSerialWrite = function (block) {
 
 Blockly.Python.communication_graphSerialWrite_datasFormat = function (block) {
     var name = block.getFieldValue("NAME");
-    var data = Blockly.Python.valueToCode(block, "DATA", Blockly.Python.ORDER_ATOMIC);
+    var data = Blockly.Python.valueToCode(block, "DATA", Blockly.Python.ORDER_ATOMIC) || "0"; // empty input: str() alone is not valid
     if (name == "") name = '""';
     if (!isNaN(data)) {
         data = data.toString();
@@ -249,6 +249,8 @@ Blockly.Python.communication_stm32_RTC_readTime = function (block) {
 // GPS
 
 Blockly.Python.communication_gps_getNMEA = function (block) {
+    Blockly.Python.addImport('machine', IMPORT_MACHINE);
+    Blockly.Python.addImport('utime', IMPORT_UTIME);
     const numPort = block.getFieldValue("UART");
     const objName = 'uart_' + numPort;
     switch (numPort) {
@@ -270,6 +272,8 @@ Blockly.Python.communication_gps_getNMEA = function (block) {
 };
 
 Blockly.Python.communication_gps_getGGAInformations = function (block) {
+    Blockly.Python.addImport('machine', IMPORT_MACHINE);
+    Blockly.Python.addImport('utime', IMPORT_UTIME);
     const numPort = block.getFieldValue("UART");
     const info = block.getFieldValue("INFO");
     const objName = 'uart_' + numPort;
@@ -320,6 +324,7 @@ Blockly.Python.communication_M24SR64_nfc_eraseTag = function () {
 // UART
 
 Blockly.Python.communication_uartInit = function (block) {
+    Blockly.Python.addImport('machine', IMPORT_MACHINE);
     const numPort = block.getFieldValue("UART");
     const uartName = 'uart_' + numPort;
     const baudrate = Blockly.Python.valueToCode(block, "BAUD", Blockly.Python.ORDER_NONE) || "9600";

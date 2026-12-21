@@ -257,12 +257,12 @@ Blockly.Python.math_min_max = function (block) {
   }
   switch (block.getFieldValue("OP")) {
     case "MIN":
-      code = "min(" + elements + ")"
+      code = "min(" + elements.join(", ") + ")"
       break;
     case "MAX":
-      code = "max(" + elements + ")"
+      code = "max(" + elements.join(", ") + ")"
   }
-  return [code, Blockly.Python.ORDER_NONE];
+  return [code, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
 

@@ -57,7 +57,24 @@ utils.prototypeBlocks['sum'] = function (type, fields, values, mutations, statem
 	};
 };
 
+// min(a, b, ...) and max(a, b, ...): the block of the interfaces that have it in their toolbox
+const minMaxBlock = (op, args) => {
+	if (args.length < 2 || args.some((arg) => arg.type === 'keyword_argument' || /splat/.test(arg.type)) || !utils.python2Blocks?.toolboxBlocks?.has('math_min_max')) return null;
+	return {
+		type: 'math_min_max',
+		fields: { OP: op },
+		values: Object.fromEntries(args.map((arg, i) => [`ADD${i}`, null])),
+		mutations: { items: args.length },
+		statementsNode: Object.fromEntries(args.map((arg, i) => [`ADD${i}`, arg])),
+		statement: null,
+	};
+};
+
 utils.prototypeBlocks['max'] = function (type, fields, values, mutations, statementsNode, statement) {
+	if (statementsNode.length > 1) {
+		const minMax = minMaxBlock('MAX', statementsNode);
+		if (minMax) return minMax;
+	}
 	return {
 		type: 'math_on_list',
 		fields: { OP: 'MAX' },
@@ -74,7 +91,7 @@ utils.prototypeBlocks['min'] = function (type, fields, values, mutations, statem
 	let min= null;
 	let max = null;
 	let valueConstraint = null;
-	if (statementsNode.length > 1){
+	if (statementsNode.length === 2){
 		if (statementsNode[0].type === 'call' && statementsNode[0].children[0]?.text === 'max'){
 			const getArgs = utils.getArgumentList(statementsNode[0].children.filter((child) => child.type === 'argument_list')[0].children);
 			if (getArgs.length === 2) {
@@ -95,7 +112,10 @@ utils.prototypeBlocks['min'] = function (type, fields, values, mutations, statem
 			};
 		}
 	} 
-
+	if (statementsNode.length > 1) {
+		const minMax = minMaxBlock('MIN', statementsNode);
+		if (minMax) return minMax;
+	}
 
 	return {
 		type: 'math_on_list',
