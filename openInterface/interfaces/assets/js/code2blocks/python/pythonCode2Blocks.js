@@ -944,6 +944,10 @@ export default class Python2Blocks {
 	 * @returns {object} - The block xml node with child nodes (if any)
 	 * */
 	determineBinaryExpressionBlockType(node) {
+		// "is not": two operator nodes, one comparison for the interceptors (not a chain)
+		if (node.type === 'comparison_operator' && node.children.length === 4 && `${node.children[1].text} ${node.children[2].text}` === 'is not') {
+			node = { ...node, children: [node.children[0], { ...node.children[1], text: 'is not' }, node.children[3]] };
+		}
 		for (const interceptor of utils.binaryExpressionInterceptors) {
 			const block = interceptor(node, this);
 			if (block) return block;
@@ -964,11 +968,14 @@ export default class Python2Blocks {
 			'<=': 'LTE',
 			'and': 'AND',
 			'or': 'OR',
+			// options of the comparison block in Python
+			'is': 'IS',
+			'is not': 'ISNOT',
 		};
 
 		const operatorText = node.children[1].text;
 		const operator = operatorType[operatorText];
-		// operators without block (ex: //, in, is, <<) and chained comparisons (ex: 1 < x < 5): kept as code
+		// operators without block (ex: //, in, <<) and chained comparisons (ex: 1 < x < 5): kept as code
 		if (!operator || (node.type === 'comparison_operator' && node.children.length > 3)) return this.untranslatableExpression(node);
 		if (operator === 'ADD') {
 			let stringNodes = utils.checkForStringLiteralOnly(node);
@@ -978,7 +985,7 @@ export default class Python2Blocks {
 		}
 		const [left, right] = this.binaryOperands(node);
 
-		const comparisonOperators = ['EQ', 'NEQ', 'GT', 'LT', 'GTE', 'LTE', 'AND', 'OR'];
+		const comparisonOperators = ['EQ', 'NEQ', 'GT', 'LT', 'GTE', 'LTE', 'IS', 'ISNOT', 'AND', 'OR'];
 		const interceptorResult = utils.checkBinaryInterceptor(left, operator, right);
 		if (interceptorResult) {
 			return interceptorResult;

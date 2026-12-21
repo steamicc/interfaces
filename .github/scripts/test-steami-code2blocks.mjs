@@ -1628,6 +1628,24 @@ s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
     regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
   },
   {
+    // steamicc/interfaces#305: x is None / x is not None are comparison blocks; a
+    // chain of comparisons stays code (steamicc/interfaces#186).
+    name: 'is-none-and-is-not-none-are-comparison-blocks',
+    code: `x = None
+if x is None:
+    print('vide')
+if x is not None:
+    print('plein')
+y = x is None
+z = 1 < x < 5
+`,
+    expectTypes: ['logic_compare', 'logic_null'],
+    countTypes: {logic_compare: 3},
+    fieldsMustInclude: ['logic_compare.OP=IS', 'logic_compare.OP=ISNOT'],
+    allowGeneric: true,
+    regenMustInclude: ['if x is None:\n', 'if x is not None:\n', 'y = x is None\n', 'z = (1 < x < 5)\n'],
+  },
+  {
     // steamicc/interfaces#134: the value block writes its unit, '' for none, and the
     // blocks write the functions right after the objects (py2vitta's order).
     name: 'value-without-unit-and-function-after-the-objects',
