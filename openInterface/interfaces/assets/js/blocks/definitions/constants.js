@@ -108,7 +108,7 @@ Blockly.Constants.getToolboxStyle = function () {
  * @return {String}
  */
 Blockly.Constants.getSelectedBoard = function () {
-    if (['arduino', 'esp32', 'pico', 'raspberrypi', 'unihiker'].includes(INTERFACE_NAME)) {
+    if (['arduino', 'esp32', 'pico', 'raspberrypi', 'unihiker', 'steami'].includes(INTERFACE_NAME)) {
         const value = getParamValue('board');
         if (value !== null && Object.keys(INTERFACE_BOARDS).includes(value)) {
             return value;
