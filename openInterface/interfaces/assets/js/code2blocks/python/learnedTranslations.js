@@ -136,6 +136,8 @@ export default class LearnedTranslations {
 	 */
 	async learn(types, translatedTypes = []) {
 		const workspace = new Blockly.Workspace();
+		// a block generated alone, out of any program (see isCodeCheck in codeFidelity.js)
+		workspace.isCodeCheck = true;
 		let sliceStart = performance.now();
 		// several seconds of work: the browser is given the hand between two blocks (no long task)
 		// ponytail: stops yielding (finishes synchronously) after a yield > 100 ms or 500 ms of yields in total (busy page, e.g. 3D simulator)
@@ -765,7 +767,10 @@ export default class LearnedTranslations {
 	renderDefinitions(template, fields) {
 		const key = template.type + JSON.stringify(template.mutations) + JSON.stringify(fields);
 		if (!this.renderedDefinitions.has(key)) {
-			this.workspace = this.workspace || new Blockly.Workspace();
+			if (!this.workspace) {
+				this.workspace = new Blockly.Workspace();
+				this.workspace.isCodeCheck = true;
+			}
 			let lines = [];
 			try {
 				const block = this.workspace.newBlock(template.type);

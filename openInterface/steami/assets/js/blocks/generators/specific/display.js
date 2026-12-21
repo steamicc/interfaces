@@ -38,7 +38,10 @@ function steamiFillKeyword(block) {
 const STEAMI_DRAWING_BLOCKS = new Set();
 
 // True when the program refreshes the screen itself (an enabled display_steami_refreshScreen block, as on the beta).
+// The Python to blocks conversion learns and checks each block alone (isCodeCheck): as in the code it converts, where
+// each screen.show() becomes a refresh block, the drawings then write no show() of their own (steamicc/interfaces#313).
 function steamiIsRefreshedByProgram(workspace) {
+    if (workspace.isCodeCheck) return true;
     return workspace.getBlocksByType("display_steami_refreshScreen", false).some((refresh) => refresh.isEnabled());
 }
 
