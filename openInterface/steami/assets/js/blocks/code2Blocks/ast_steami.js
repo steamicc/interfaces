@@ -3654,6 +3654,21 @@ function screenColorTuples(p2b) {
 		}
 		return n ? [n] : [];
 	};
+	// The parameters of the functions of the program, by position and name, and the calls of those functions.
+	const parameters = new Map();
+	for (const node of all) {
+		if (node.type !== 'function_definition') continue;
+		const name = node.children?.find((c) => c.type === 'identifier')?.text;
+		const list = node.children?.find((c) => c.type === 'parameters');
+		if (!name || !list) continue;
+		parameters.set(name, namedChildren(list).map((p) => (p.type === 'identifier' ? p.text : p.children?.find((c) => c.type === 'identifier')?.text)));
+	}
+	const userCalls = [];
+	for (const node of all) {
+		if (node.type !== 'call' || node.children?.[0]?.type !== 'identifier' || !parameters.has(node.children[0].text)) continue;
+		const args = node.children.find((c) => c.type === 'argument_list');
+		if (args) userCalls.push({ name: node.children[0].text, items: namedChildren(args) });
+	}
 	const colorValues = [];
 	const addColor = (n) => {
 		for (const leaf of leaves(n)) {
@@ -3667,6 +3682,15 @@ function screenColorTuples(p2b) {
 	for (let changed = true; changed;) {
 		const before = tuples.size + colorNames.size + colorLists.size + colorFunctions.size;
 		for (const name of [...colorFunctions]) returns.get(name).forEach(addColor);
+		// A colour given to a parameter that the function uses as a colour (`pave(x, y, GREEN)`).
+		for (const { name, items } of userCalls) {
+			const names = parameters.get(name);
+			items.forEach((item, index) => {
+				const keyword = item.type === 'keyword_argument';
+				const target = keyword ? item.children[0].text : names[index];
+				if (target && colorNames.has(target) && names.includes(target)) addColor(keyword ? item.children[item.children.length - 1] : item);
+			});
+		}
 		for (const { target, sequence } of loops) {
 			if (colorNames.has(target) && sequence?.type === 'identifier') colorLists.add(sequence.text);
 		}
