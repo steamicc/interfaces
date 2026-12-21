@@ -31,6 +31,16 @@ Blockly.Python.variables_get = function (block) {
     const name = block.getField("VAR")?.getVariable?.()?.name;
     return STEAMI_INSTANCE_NAMES.has(name) ? [name, Blockly.Python.ORDER_ATOMIC] : genericVariablesGet.call(this, block);
 };
+// Set, such a variable keeps its name too: `steami_gesture = Gesture()` of a project, read by code kept as is, must not
+// become `steami_gesture2 = Gesture()` (steamicc/interfaces#310).
+const genericVariablesSet = Blockly.Python.variables_set;
+Blockly.Python.variables_set = function (block) {
+    const name = block.getField("VAR")?.getVariable?.()?.name;
+    if (!STEAMI_INSTANCE_NAMES.has(name)) return genericVariablesSet.call(this, block);
+    const value = Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_NONE) || "0";
+    if (!Blockly.Python.variables_.includes(name)) Blockly.Python.variables_.push(name);
+    return name + " = " + value + NEWLINE;
+};
 
 Blockly.Python.sensors_steami_read = function (name, method = "read") {
     return [`${getSteamiObject(name)}.${method}()`, Blockly.Python.ORDER_ATOMIC];

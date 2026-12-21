@@ -5054,6 +5054,42 @@ try {
       exclude: [/title\('A'\)\n\s*steami_screen\.show/],
       include: ["steami_screen.title('A')\n"],
     },
+    // Generic call blocks of a beta project import the module they call: the "on start" block of this editor imports
+    // nothing (steamicc/interfaces#309).
+    {
+      name: 'a generic machine.PWM(machine.Pin(...)) call imports machine',
+      xml: stmt('variables_set', '<field name="VAR">pwm_p10</field><value name="VALUE">' +
+        '<block type="call_expression_return"><field name="NAME">machine</field><value name="chain">' +
+        '<block type="call_expression_editable_return"><mutation items="1"></mutation><field name="NAME">PWM</field>' +
+        '<value name="items0"><block type="call_expression_return"><field name="NAME">machine</field><value name="chain">' +
+        `<block type="call_expression_editable_return"><mutation items="1"></mutation><field name="NAME">Pin</field><value name="items0">${textXml('P10')}</value></block>` +
+        '</value></block></value></block></value></block></value>')(null),
+      include: ['import machine\n', "pwm_p10 = machine.PWM(machine.Pin('P10'))\n"],
+    },
+    {
+      name: 'a generic utime.sleep() statement imports utime',
+      xml: stmt('call_expression', '<field name="NAME">utime</field><value name="chain">' +
+        `<block type="call_expression_editable_return"><mutation items="1"></mutation><field name="NAME">sleep</field><value name="items0">${numXml(1)}</value></block>` +
+        '</value>')(null),
+      include: ['import utime\n', 'utime.sleep(1)\n'],
+    },
+    {
+      name: 'a generic call on a variable named like a module imports nothing',
+      xml: seq(setVar('math', 2), stmt('call_expression', '<field name="NAME">math</field><value name="chain">' +
+        '<block type="call_expression_editable_return"><mutation items="0"></mutation><field name="NAME">go</field></block></value>')),
+      include: ['math.go()\n'],
+      exclude: ['import math'],
+    },
+    // A variable of the program named like an instance of the blocks keeps its name when it is set, as when it is read
+    // (steamicc/interfaces#310: `steami_gesture = Gesture()` of a beta project, read by code kept as is).
+    {
+      name: 'setting a variable named like an instance of the blocks keeps its name',
+      xml: seq(stmt('variables_set', '<field name="VAR">steami_gesture</field><value name="VALUE">' +
+        '<block type="call_expression_editable_return"><mutation items="0"></mutation><field name="NAME">Gesture</field></block></value>'),
+      stmt('communication_serialWrite', `<value name="TEXT">${cond('steami_gesture')}</value>`)),
+      include: ['steami_gesture = Gesture()\n', 'print(str(steami_gesture))'],
+      exclude: ['steami_gesture2'],
+    },
   ];
   for (const gc of GENERATED) {
     const code = await tab.evaluate(`(() => {
