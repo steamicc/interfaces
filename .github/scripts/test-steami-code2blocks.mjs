@@ -5080,6 +5080,16 @@ try {
       include: ['math.go()\n'],
       exclude: ['import math'],
     },
+    // A variable of the program named like an instance of the blocks keeps its name when it is set, as when it is read
+    // (steamicc/interfaces#310: `steami_gesture = Gesture()` of a beta project, read by code kept as is).
+    {
+      name: 'setting a variable named like an instance of the blocks keeps its name',
+      xml: seq(stmt('variables_set', '<field name="VAR">steami_gesture</field><value name="VALUE">' +
+        '<block type="call_expression_editable_return"><mutation items="0"></mutation><field name="NAME">Gesture</field></block></value>'),
+      stmt('communication_serialWrite', `<value name="TEXT">${cond('steami_gesture')}</value>`)),
+      include: ['steami_gesture = Gesture()\n', 'print(str(steami_gesture))'],
+      exclude: ['steami_gesture2'],
+    },
   ];
   for (const gc of GENERATED) {
     const code = await tab.evaluate(`(() => {
