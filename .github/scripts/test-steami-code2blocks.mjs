@@ -1412,7 +1412,6 @@ s.text(a or b)
 s.clear(c)
 s.clear(*c)
 s.subtitle(*lines)
-s.subtitle(a, b)
 s.pixel(1, 2, c)
 `,
     expectTypes: [],
@@ -1420,7 +1419,7 @@ s.pixel(1, 2, c)
     forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_showSubtitle',
       'display_steami_setOledPixel'],
     regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
-      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.subtitle(a, b)', 's.pixel(1, 2, c)'],
+      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.pixel(1, 2, c)'],
   },
   {
     // text() without `at` is centred by the library: the block of the named
@@ -1626,6 +1625,73 @@ s.subtitle(*str('Pas de jauge\\n' + str(b.error())).split('\\n'))
 `,
     expectTypes: ['display_steami_showSubtitle', 'sensors_steami_getSensorInfo'],
     regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge\n' + str(steami_battery.error())).split('\n'))`],
+  },
+  {
+    // steamicc/interfaces#305: lines that are not all plain literals are one text
+    // join of the lines separated by newline blocks, written back as a split text.
+    name: 'subtitle-of-computed-lines-is-one-block',
+    code: `from steami import Battery, Screen
+ecran = Screen()
+batterie = Battery()
+t = 3.14159
+nom_carte = 'STeaMi'
+ecran.subtitle('Pas de jauge', batterie.error())
+ecran.subtitle('T: ' + str(round(t, 1)) + ' mA', 'ADV R: ' + str(t), nom_carte)
+`,
+    expectTypes: ['display_steami_showSubtitle', 'text_join_simple', 'text_newline'],
+    countTypes: {display_steami_showSubtitle: 2, text_newline: 3},
+    forbiddenTypes: ['untranslatable_block', 'untranslatable_expression'],
+    regenMustInclude: [
+      String.raw`steami_screen.subtitle(*str('Pas de jauge' + str("\n") + str(steami_battery.error())).split('\n'))`,
+      String.raw`str("\n") + str(nom_carte)).split('\n'))`,
+    ],
+    regenMustExclude: ['ecran'],
+  },
+  {
+    // The program written by the blocks gives the same lines when converted again
+    // (the beta wrote str('Pas de jauge') as the first line: same lines).
+    name: 'subtitle-of-computed-lines-round-trip',
+    code: `from steami import Battery, Screen
+ecran = Screen()
+batterie = Battery()
+ecran.subtitle(*str('Pas de jauge' + str("\\n") + str(batterie.error())).split('\\n'))
+`,
+    expectTypes: ['display_steami_showSubtitle', 'text_join_simple', 'text_newline'],
+    forbiddenTypes: ['untranslatable_block', 'untranslatable_expression'],
+    regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge' + str("\n") + str(steami_battery.error())).split('\n'))`],
+  },
+  {
+    // steamicc/interfaces#305: x is None / x is not None are comparison blocks; a
+    // chain of comparisons stays code (steamicc/interfaces#186).
+    name: 'is-none-and-is-not-none-are-comparison-blocks',
+    code: `x = None
+if x is None:
+    print('vide')
+if x is not None:
+    print('plein')
+y = x is None
+z = 1 < x < 5
+`,
+    expectTypes: ['logic_compare', 'logic_null'],
+    countTypes: {logic_compare: 3},
+    fieldsMustInclude: ['logic_compare.OP=IS', 'logic_compare.OP=ISNOT'],
+    allowGeneric: true,
+    regenMustInclude: ['if x is None:\n', 'if x is not None:\n', 'y = x is None\n', 'z = (1 < x < 5)\n'],
+  },
+  {
+    // steamicc/interfaces#305: max(a, b) and min(a, b) are the min / max block.
+    name: 'max-min-of-two-values-are-the-min-max-block',
+    code: `a = 1
+b = 2
+c = max(a, b)
+d = min(a, b)
+e = max(a, b, 3)
+`,
+    expectTypes: ['math_min_max'],
+    countTypes: {math_min_max: 3},
+    forbiddenTypes: ['call_expression_editable_return', 'math_on_list'],
+    fieldsMustInclude: ['math_min_max.OP=MAX', 'math_min_max.OP=MIN'],
+    regenMustInclude: ['c = max(a, b)\n', 'd = min(a, b)\n', 'e = max(a, b, 3)\n'],
   },
   {
     // steamicc/interfaces#134: the value block writes its unit, '' for none, and the
