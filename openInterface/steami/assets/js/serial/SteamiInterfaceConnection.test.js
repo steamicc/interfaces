@@ -317,6 +317,16 @@ test('"Later" on an outdated firmware uploads to /flash', async () => {
 	assert.strictEqual(indexOfWrite(ctx.events, 'steami.version', clickAt), -1);
 });
 
+test('the storage help line names the STeaMi board, not the revision chosen in the interface', async () => {
+	const ctx = await connected();
+	// The shared REPL takes the board chosen in the interface (STeaMi V1c by default), which
+	// can be another revision than the board plugged in (interfaces#296)
+	ctx.conn.repl.boardName = 'STeaMi V1c';
+	await ctx.conn.uploadPython();
+	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 1);
+	assert.strictEqual(ctx.conn.repl.boardName, 'STeaMi');
+});
+
 test('"Later" reconnects a board unplugged while the dialog was open', async () => {
 	const ctx = await connected({ mode: 'outdated', version: 'v0.29.0' });
 	await ctx.conn.uploadPython();
