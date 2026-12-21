@@ -7501,7 +7501,7 @@
    "source": "toolbox",
    "xml": "<block xmlns=\"https://developers.google.com/blockly/xml\" type=\"communication_graphSerialWrite\"><mutation items=\"1\"></mutation><value name=\"ADD0\"><block type=\"communication_graphSerialWrite_datasFormat\"><field name=\"NAME\">Donn\u00e9e1</field></block></value></block>",
    "fields": {},
-   "python": "import utime\n\nprint('@Graph:Donn\u00e9e1:' + str() + '|')\nutime.sleep_ms(50)\n",
+   "python": "import utime\n\nprint('@Graph:Donn\u00e9e1:' + str(0) + '|')\nutime.sleep_ms(50)\n",
    "revisions": [
     "v1a",
     "v1b",
