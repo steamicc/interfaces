@@ -230,7 +230,17 @@ class CodeManager {
     _xmlToWorkspace(xml) {
         const dom = Blockly.utils.xml.textToDom(xml);
         const ws = this._workspace;
-        const ids = Blockly.Xml.domToWorkspace(dom, ws);
+        // The translation of the code connects its blocks without the input checks: the saved project may not match them, and
+        // Blockly would reject the whole project.
+        const checker = ws.connectionChecker;
+        const doTypeChecks = checker.doTypeChecks;
+        checker.doTypeChecks = () => true;
+        let ids;
+        try {
+            ids = Blockly.Xml.domToWorkspace(dom, ws);
+        } finally {
+            checker.doTypeChecks = doTypeChecks;
+        }
         if (this._interface !== 'steami') return;
 
         // Blockly can bump blocks while rendering the XML. Restore the saved
