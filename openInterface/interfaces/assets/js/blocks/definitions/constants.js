@@ -1662,7 +1662,7 @@ Blockly.Constants.ST_BLE_SENSOR_SERVICES = {
         "title": "CO Sensor (ppm)",
         "uuid": "00008000-0001-11e1-ac36-0002a5d5c51b",
         "feature_mask_bit": "15",
-        "fmt": "<Hi",
+        "fmt": "<i",
         adapt: (value) => {
             return "int(" + value + "*100)";
         }
@@ -1680,7 +1680,7 @@ Blockly.Constants.ST_BLE_SENSOR_SERVICES = {
         "title": "Température 1 (°C)",
         "uuid": "00040000-0001-11e1-ac36-0002a5d5c51b",
         "feature_mask_bit": "18",
-        "fmt": "<Hh",
+        "fmt": "<h",
         adapt: (value) => {
             return "int(" + value + "*10)";
         }
