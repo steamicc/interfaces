@@ -9,7 +9,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.clear((0, 0, 255))\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.clear((0, 0, 255))\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_addColorText|{\"SCALE\":\"1\"}|toolbox|0",
@@ -20,7 +20,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)))\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)))\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_addColorText|{\"SCALE\":\"2\"}|toolbox|0",
@@ -31,7 +31,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=2)\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=2)\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_addColorText|{\"SCALE\":\"3\"}|toolbox|0",
@@ -42,7 +42,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=3)\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=3)\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_showCustomFace|{\"COMPACT\":\"False\"}|toolbox|0",
@@ -53,7 +53,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face([0b00000000, 0b00100100, 0b00100100, 0b00000000, 0b00000000, 0b01000010, 0b00111100, 0b00000000], compact=False)\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face([0b00000000, 0b00100100, 0b00100100, 0b00000000, 0b00000000, 0b01000010, 0b00111100, 0b00000000], compact=False)\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_showCustomFace|{\"COMPACT\":\"True\"}|toolbox|0",
@@ -64,7 +64,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face([0b00000000, 0b00100100, 0b00100100, 0b00000000, 0b00000000, 0b01000010, 0b00111100, 0b00000000], compact=True)\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.face([0b00000000, 0b00100100, 0b00100100, 0b00000000, 0b00000000, 0b01000010, 0b00111100, 0b00000000], compact=True)\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_setPixelColor|{\"UNIT\":\"GRID\"}|toolbox|0",
@@ -75,7 +75,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.pixel(steami_screen.u(64), steami_screen.u(64))\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.pixel(steami_screen.u(64), steami_screen.u(64))\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_setPixelColor|{\"UNIT\":\"PIXELS\"}|toolbox|0",
@@ -86,7 +86,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.pixel(64, 64)\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.pixel(64, 64)\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_drawLine|{\"UNIT\":\"GRID\"}|toolbox|0",
@@ -97,7 +97,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(steami_screen.u(20), steami_screen.u(64), steami_screen.u(108), steami_screen.u(64))\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(steami_screen.u(20), steami_screen.u(64), steami_screen.u(108), steami_screen.u(64))\nsteami_screen.show()\n"
   },
   {
    "key": "display_steami_drawLine|{\"UNIT\":\"PIXELS\"}|toolbox|0",
@@ -108,7 +108,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(20, 64, 108, 64)\n"
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.line(20, 64, 108, 64)\nsteami_screen.show()\n"
   },
   {
    "key": "io_steami_waitForPress|{}|toolbox|0",

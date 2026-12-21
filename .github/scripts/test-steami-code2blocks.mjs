@@ -3112,7 +3112,8 @@ steami_screen.show()
     regenMustMatch: ['^(?![\\s\\S]*show\\(\\)[\\s\\S]*show\\(\\))'],
   },
   {
-    name: 'lone-pixel-keeps-its-python',
+    // Without a refresh block, the drawing gets the show() of the beta (steamicc/interfaces#307).
+    name: 'lone-pixel-keeps-its-python-and-gains-the-show-of-the-beta',
     code: `from steami import Screen
 
 steami_screen = Screen()
@@ -3121,8 +3122,9 @@ steami_screen.pixel(steami_screen.u(5), steami_screen.u(6))
 `,
     expectTypes: ['display_steami_setPixelColor'],
     forbiddenTypes: ['display_steami_setOledPixel'],
-    regenMustInclude: ['steami_screen.pixel(steami_screen.u(5), steami_screen.u(6))\n'],
-    regenMustExclude: ['show()', '(255, 255, 255) if'],
+    regenMustInclude: ['steami_screen.pixel(steami_screen.u(5), steami_screen.u(6))\nsteami_screen.show()\n'],
+    regenMustExclude: ['(255, 255, 255) if'],
+    regenMustMatch: ['^(?![\\s\\S]*show\\(\\)[\\s\\S]*show\\(\\))'],
   },
   {
     name: 'line-then-show-is-taken-over-by-the-line-block',
@@ -3137,7 +3139,7 @@ steami_screen.show()
     regenMustInclude: ['steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4))\nsteami_screen.show()\n'],
   },
   {
-    name: 'lone-line-gains-no-show',
+    name: 'lone-line-gains-the-show-of-the-beta',
     code: `from steami import Screen
 
 steami_screen = Screen()
@@ -3145,7 +3147,8 @@ steami_screen.begin()
 steami_screen.line(steami_screen.u(1), steami_screen.u(2), steami_screen.u(3), steami_screen.u(4))
 `,
     expectTypes: ['display_steami_drawLine'],
-    regenMustExclude: ['show()'],
+    regenMustInclude: ['steami_screen.u(4))\nsteami_screen.show()\n'],
+    regenMustMatch: ['^(?![\\s\\S]*show\\(\\)[\\s\\S]*show\\(\\))'],
   },
   {
     // The beta block has a state: False hides the activity, True is what the call does without it.
@@ -4551,8 +4554,8 @@ try {
         '</value></block></next></block>',
       include: ['steami_screen.u(0), color=(255, 165, 0), fill=True)\n',
         "steami_screen.text('a', at='S', color=(255, 255, 85))\n"],
-      exclude: ['from steami_screen import'],
-      exclude: [/text\('a'[^\n]*\n\s*steami_screen\.show\(\)/],
+      // One run of drawings: a single show(), after the text.
+      exclude: ['from steami_screen import', /fill=True\)\n\s*steami_screen\.show/],
     },
     {
       name: 'clear leaves the show to nested if/else branches',
@@ -4722,8 +4725,8 @@ try {
       exclude: [CLEAR_THEN_SHOW],
     },
     {
-      name: 'background shows when nothing shows after it',
-      xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">0</field>'), title('A')),
+      name: 'background shows when nothing shows after it before a pause',
+      xml: seq(stmt('display_steami_setOledBackground', '<field name="BACKGROUND">0</field>'), title('A'), pause(), show),
       include: ['steami_screen.clear((0, 0, 0))\nsteami_screen.show()'],
     },
     {
@@ -4893,10 +4896,16 @@ try {
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\nsteami_screen.show()"],
     },
     {
-      name: 'a title before a scroll gets no show of its own and the scroll adds none',
-      xml: seq(title('A'), stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`)),
+      name: 'with a refresh block, a title before a scroll gets no show of its own and the scroll adds none',
+      xml: seq(title('A'), stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`), pause(), show),
       include: ["steami_screen.title('A')\nsteami_screen.scroll('a')\n"],
-      exclude: ['.show()'],
+      exclude: [/title\('A'\)\n\s*steami_screen\.show/, /scroll\('a'\)\n\s*steami_screen\.show/],
+    },
+    {
+      name: 'without a refresh block, a title before a scroll shows the screen and the scroll adds none',
+      xml: seq(title('A'), stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`)),
+      include: ["steami_screen.title('A')\nsteami_screen.show()\nsteami_screen.scroll('a')\n"],
+      exclude: [/scroll\('a'\)\n\s*steami_screen\.show/],
     },
     {
       name: 'a scroll after a clear and a show does not change the show of the clear',
@@ -5002,6 +5011,48 @@ try {
       xml: stmt('variables_set', '<field name="VAR">n</field><value name="VALUE">' +
         '<block type="sensors_steami_readSamplesInto"></block></value>')(null),
       include: ['from array import array', "n = steami_microphone.readinto(array('h', bytes(2 * 1600)))"],
+    },
+    // A program without the refresh block gets the show() of the beta: after the last drawing of a run
+    // (steamicc/interfaces#307).
+    {
+      name: 'without a refresh block, the last drawing of a run shows the screen',
+      xml: seq(clear, title('A'), stmt('display_steami_showGauge', `<value name="VALUE">${numXml(5)}</value>`), pause()),
+      include: ["steami_screen.clear()\nsteami_screen.title('A')\nsteami_screen.gauge(5, 0, 100)\nsteami_screen.show()\n"],
+      exclude: [CLEAR_THEN_SHOW, /title\('A'\)\n\s*steami_screen\.show/],
+    },
+    {
+      name: 'without a refresh block, comments and disabled blocks do not end a run of drawings',
+      xml: seq(title('A'), stmt('text_comment', '<field name="TEXT">c</field>'), pause(' disabled="true"'), title('B')),
+      include: ["steami_screen.title('B')\nsteami_screen.show()\n"],
+      exclude: [/title\('A'\)\n\s*steami_screen\.show/],
+    },
+    {
+      name: 'without a refresh block, the old text blocks show once after their run',
+      xml: seq(stmt('display_steami_addOledText', `<value name="TEXT">${textXml('a')}</value>`),
+        stmt('display_steami_addOledText', `<value name="TEXT">${textXml('b')}</value>`), pause()),
+      include: ["steami_screen.text('b', at=", ')\nsteami_screen.show()\n'],
+      exclude: [/text\('a'[^\n]*\n\s*steami_screen\.show/],
+    },
+    {
+      name: 'without a refresh block, a drawing at the end of an if branch shows the screen there',
+      xml: seq(ifBlock([title('A')(null)]), pause()),
+      include: ["if c0:\n    steami_screen.title('A')\n    steami_screen.show()\n"],
+    },
+    {
+      name: 'without a refresh block, the face given by a value shows the screen',
+      xml: stmt('display_steami_showFaceFromValue', `<value name="EXPRESSION">${textXml('happy')}</value>`)(null),
+      include: ["steami_screen.face('happy', compact=False)\nsteami_screen.show()\n"],
+    },
+    {
+      name: 'a disabled refresh block does not stop the show() of the drawings',
+      xml: seq(title('A'), stmt('display_steami_refreshScreen', '', ' disabled="true"')),
+      include: ["steami_screen.title('A')\nsteami_screen.show()\n"],
+    },
+    {
+      name: 'with a refresh block, the drawings leave the show() to the program',
+      xml: seq(title('A'), pause(), show),
+      exclude: [/title\('A'\)\n\s*steami_screen\.show/],
+      include: ["steami_screen.title('A')\n"],
     },
   ];
   for (const gc of GENERATED) {

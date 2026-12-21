@@ -17,6 +17,10 @@ const ADOPTED = [
   [/\bdef map \(value, from_min, from_max, to_min, to_max\):\n {2}return/g, 'def map_value(value, from_min, from_max, to_min, to_max):\n    return', () => true],
   // the variable of a pin read with a pull-up resistor
   [/\b(p\d+)\b(?= = machine\.Pin\(|\.value\(\))/g, '$1_pullup', (python) => python.includes('machine.Pin.PULL_UP')],
+  // the show() that the beta writes after the last drawing of a program without the refresh block: every drawing block
+  // generated alone gets one (steamicc/interfaces#307)
+  [/^(steami_screen\.(?:title|subtitle|value|gauge|bar|graph|menu|compass|watch|face|text|pixel|line|circle|rect|triangle|arc|clear)\(.*\)\n)(?!steami_screen\.show\(\)\n)/gm,
+    '$1steami_screen.show()\n', () => true],
 ];
 // The colour constants of steami_screen, as the colour blocks of the beta write them: a tuple of the same colour
 export const SCREEN_COLOURS = {
