@@ -1,0 +1,2 @@
+<!-- Exceptions (V1c): 4 blocks, saved by the Vittascience beta -->
+<xml xmlns="https://developers.google.com/blockly/xml"><block type="exception_raise" id="{h8jQKxr,zNU~C@Ty*vn" x="20" y="20"></block><block type="exception_exception" id="CJ^hyCn[?|:.*.d^()pE" x="20" y="110"></block><block type="exception_type" id="d_CSs8T6H,`;OZY5d[!^" x="20" y="200"><field name="TYPE">AssertionError</field></block><block type="exception_try" id=":o#MF,Z)8D6ogFZKSd^(" x="20" y="290"><mutation exceptarg="1"></mutation></block></xml>

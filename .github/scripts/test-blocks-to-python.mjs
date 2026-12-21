@@ -11,7 +11,13 @@
 //   (the dev site before #90), then makes ProjectManagerVisitor.js fail to load (a
 //   network error: loadingPrivate throws). No project manager is created, and the
 //   blocks must still update the Python editor.
+//
+// It also checks the toolbox of each revision of the board (V1a, V1b, V1c, steamicc/interfaces#284): each
+// block of the toolbox exists, its Python parses, and the toolbox holds the types of the toolbox of the
+// Vittascience beta (fixtures/steami-toolbox) minus the DonutBot blocks, plus the blocks of this editor that the beta does not show.
 // Run with with-steami-browser.sh (Node 22+, local HTTP site and Chrome DevTools).
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
 
@@ -175,6 +181,51 @@ const helpers = `window.__blocksTest = {
       })),
     });
   },
+  // the blocks of the toolbox, as created by a drag out of the flyout, with the Python they give alone
+  toolboxBlocks() {
+    const workspace = new Blockly.Workspace();
+    const blocks = [];
+    for (const item of Main.getWorkSpace().getToolbox().getToolboxItems()) {
+      const contents = item.getContents?.();
+      if (!Array.isArray(contents)) continue;
+      for (const info of contents) {
+        if (String(info.kind).toLowerCase() !== 'block') continue;
+        const xml = info.blockxml && (typeof info.blockxml === 'string' ? Blockly.utils.xml.textToDom(info.blockxml) : info.blockxml);
+        const record = {type: info.type ?? xml?.getAttribute('type')};
+        record.defined = Boolean(Blockly.Blocks[record.type]);
+        try {
+          workspace.clear();
+          const block = xml ? Blockly.Xml.domToBlock(xml, workspace)
+            : Blockly.serialization.blocks.append({...info, kind: undefined}, workspace);
+          Blockly.Python.init(workspace);
+          let code = Blockly.Python.blockToCode(block);
+          if (Array.isArray(code)) code = code[0];
+          record.code = Blockly.Python.finish(code);
+        } catch (error) {
+          record.error = String(error).slice(0, 200);
+        }
+        blocks.push(record);
+      }
+    }
+    workspace.dispose();
+    return JSON.stringify(blocks);
+  },
+  // block created alone in a workspace: its Python
+  blockCode(type) {
+    const workspace = new Blockly.Workspace();
+    try {
+      const block = workspace.newBlock(type);
+      block.initSvg?.();
+      Blockly.Python.init(workspace);
+      let code = Blockly.Python.blockToCode(block);
+      if (Array.isArray(code)) code = code[0];
+      return JSON.stringify({code: Blockly.Python.finish(code)});
+    } catch (error) {
+      return JSON.stringify({error: String(error).slice(0, 200)});
+    } finally {
+      workspace.dispose();
+    }
+  },
   // as a user who types a program in code mode, then goes back to mixed mode
   // (the opening of a wiki program on the dev site does the same)
   async openProgram(program) {
@@ -184,8 +235,8 @@ const helpers = `window.__blocksTest = {
   },
 };`;
 
-async function openInterface(options) {
-  const tab = await openTab(page.href, options);
+async function openInterface(options, url = page.href) {
+  const tab = await openTab(url, options);
   await until('interface loading', () => tab.evaluate(`(() => {
     const loader = document.querySelector('#index-loader');
     return typeof Main !== 'undefined' && Boolean(Main.getCodeEditor()?.container)
@@ -274,6 +325,113 @@ async function changeUnit(label, options = {}) {
     await tab.close();
   }
 }
+
+// Revisions of the board: the toolbox of each is read from the page opened with ?board=
+const revisions = ['v1a', 'v1b', 'v1c'];
+const fixture = (revision) => JSON.parse(readFileSync(new URL(`./fixtures/steami-toolbox/beta-${revision}.json`, import.meta.url)));
+
+// Blocks of this editor that the toolbox of the beta does not show
+const ownToolboxBlocks = ['display_steami_setOledPixel'];
+// Blocks of the beta that this editor hides: the DonutBot library (stm32_donutbot) is not in our firmware
+const hiddenToolboxBlocks = /^robots_donutbot_/;
+// Blocks of this editor without equivalent on the beta, out of the toolbox: old type -> type in the style of the beta
+const ownRenamedBlocks = {
+  communication_steami_fileWrite: 'communication_steami_writeFile',
+  communication_steami_withOpen: 'communication_steami_openFile',
+  io_steami_boardBegin: 'io_steami_startBoard',
+  io_steami_boardClaim: 'io_steami_claimChip',
+  io_steami_boardClaimStatus: 'io_steami_getClaimStatus',
+  io_steami_chip: 'io_steami_getChip',
+  io_steami_status: 'io_steami_getStatusValue',
+  display_steami_faceCustom: 'display_steami_showFaceFromValue',
+};
+
+// The Python of the blocks must parse: the version of Python that runs the validator parses it
+function pythonErrors(programs) {
+  const script = 'import ast, json, sys\n'
+    + 'out = []\n'
+    + 'for name, code in json.load(sys.stdin):\n'
+    + '    try:\n'
+    + '        ast.parse(code)\n'
+    + '    except SyntaxError as error:\n'
+    + '        out.append([name, str(error)])\n'
+    + 'print(json.dumps(out))\n';
+  return JSON.parse(execFileSync('python3', ['-I', '-c', script], {input: JSON.stringify(programs), encoding: 'utf8'}));
+}
+
+async function checkToolbox(revision) {
+  const url = new URL(page);
+  url.searchParams.set('board', revision);
+  const tab = await openInterface({}, url.href);
+  try {
+    const label = 'toolbox ' + revision + ': ';
+    // the toolbox may still be filled when the page is ready: read it again until it stops changing
+    let blocks = JSON.parse(await tab.evaluate('__blocksTest.toolboxBlocks()'));
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await delay(1000);
+      const again = JSON.parse(await tab.evaluate('__blocksTest.toolboxBlocks()'));
+      const unchanged = again.length === blocks.length;
+      blocks = again;
+      if (unchanged) break;
+    }
+    check(blocks.length > 100, label + 'toolbox nearly empty', blocks.length);
+    check(await tab.evaluate('Blockly.Constants.getSelectedBoard()') === revision, label + 'revision not selected');
+    const undefinedTypes = blocks.filter((block) => !block.defined).map((block) => block.type);
+    check(!undefinedTypes.length, label + 'types missing from Blockly.Blocks', undefinedTypes);
+    const failed = blocks.filter((block) => block.error).map((block) => [block.type, block.error]);
+    check(!failed.length, label + 'blocks that do not create or generate', failed);
+    const syntax = pythonErrors(blocks.filter((block) => block.code !== undefined).map((block) => [block.type, block.code]));
+    check(!syntax.length, label + 'Python that does not parse', syntax);
+
+    // same types as the beta, plus ours
+    const types = new Set(blocks.map((block) => block.type));
+    const expected = new Set([...fixture(revision).types.filter((type) => !hiddenToolboxBlocks.test(type)), ...ownToolboxBlocks]);
+    const missing = [...expected].filter((type) => !types.has(type));
+    const unexpected = [...types].filter((type) => !expected.has(type));
+    check(!missing.length, label + 'types of the beta toolbox (or of ours) missing', missing);
+    check(!unexpected.length, label + 'types that are neither in the beta toolbox nor ours', unexpected);
+    // our blocks come last in their category: after the ones of the beta
+    for (const type of ownToolboxBlocks.filter((type) => types.has(type))) {
+      const order = blocks.map((block) => block.type);
+      const after = order.slice(order.indexOf(type) + 1).filter((other) => !ownToolboxBlocks.includes(other));
+      const sameCategory = after.filter((other) => other.split('_')[0] === type.split('_')[0] && other.split('_')[1] === type.split('_')[1]);
+      check(!sameCategory.length, label + type + ' is not at the end of its category', sameCategory);
+    }
+  } finally {
+    await tab.close();
+  }
+}
+
+// The blocks kept from our editor exist, generate Python that parses, and old projects reach them
+async function checkOwnBlocks() {
+  const tab = await openInterface({});
+  try {
+    const label = 'own blocks: ';
+    const programs = [];
+    for (const [oldType, type] of Object.entries(ownRenamedBlocks)) {
+      check(await tab.evaluate(`Boolean(Blockly.Blocks[${JSON.stringify(type)}])`), label + type + ' is not defined');
+      check(await tab.evaluate(`typeof Blockly.Python[${JSON.stringify(type)}] === 'function'`), label + type + ' has no generator');
+      check(await tab.evaluate(`!Blockly.Blocks[${JSON.stringify(oldType)}]`), label + oldType + ' is still defined next to ' + type);
+      const migrated = await tab.evaluate(`STEAMI_PROJECT_BLOCKS[${JSON.stringify(oldType)}]?.({}, {})?.type`);
+      check(migrated === type, label + oldType + ' is not migrated to ' + type, migrated);
+      const {code, error} = JSON.parse(await tab.evaluate(`__blocksTest.blockCode(${JSON.stringify(type)})`));
+      check(code !== undefined, label + type + ' does not generate', error);
+      if (code !== undefined) programs.push([type, code]);
+    }
+    for (const type of ownToolboxBlocks) {
+      const {code, error} = JSON.parse(await tab.evaluate(`__blocksTest.blockCode(${JSON.stringify(type)})`));
+      check(code !== undefined, label + type + ' does not generate', error);
+      if (code !== undefined) programs.push([type, code]);
+    }
+    const syntax = pythonErrors(programs);
+    check(!syntax.length, label + 'Python that does not parse', syntax);
+  } finally {
+    await tab.close();
+  }
+}
+
+for (const revision of revisions) await checkToolbox(revision);
+await checkOwnBlocks();
 
 if (options.checkout) {
   const emptyLoading = {intercept: {pattern: '*/interfaces/assets/js/events/loadingPrivate.js*', status: 200,

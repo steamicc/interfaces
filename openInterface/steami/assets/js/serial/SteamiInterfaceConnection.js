@@ -478,8 +478,11 @@
 
 		/**
 		 * Install in /flash/lib the libraries that the program needs and that the
-		 * firmware does not have. Only the missing or different files are downloaded,
-		 * all of them before the first write. A program that needs none sends nothing.
+		 * firmware does not have, and on a V1a or V1b the drivers that it no longer
+		 * has (condition 'v1ab'). The board is asked its revision once per connection
+		 * (the answer is kept on the REPL, made again by a connection). Only the
+		 * missing or different files are downloaded, all of them before the first
+		 * write. A program that needs nothing sends nothing.
 		 * Returns false, after a message, when the program cannot run.
 		 */
 		conn.installLibraries = async function () {
@@ -490,9 +493,12 @@
 			const needed = steamiLibraries
 				? steamiLibraries.neededLibraries([code, ...own.map((lib) => lib.code)], getLibraries(), Object.keys(externalLibraries))
 				: [];
-			if (!needed.length) return true;
+			const drivers = steamiLibraries && repl ? getLibraries().filter(({ condition }) => condition === 'v1ab') : [];
+			const ask = drivers.length > 0 && repl._steamiV1ab === undefined;
+			if (repl?._steamiV1ab) needed.push(...drivers);
+			if (!needed.length && !ask) return true;
 
-			const names = needed.map(({ name }) => name).join(', ');
+			const names = [...needed, ...(ask ? drivers : [])].map(({ name }) => name).join(', ');
 			const warn = (key, fallback, vars = {}) => this._writeConsole(
 				translate(`modals.steamiFirmware.console.${key}`, fallback, { libraries: names, ...vars }),
 				'warning'
@@ -536,6 +542,10 @@
 				};
 				repl.readingDelay = Math.min(origDelay, LIBRARY_READING_DELAY_MS);
 				await run(() => repl.sendPasteCommand(steamiLibraries.HELPER));
+				if (ask) {
+					repl._steamiV1ab = await command(steamiLibraries.revisionCommand()) === 'YES';
+					if (repl._steamiV1ab) needed.push(...drivers);
+				}
 				const missing = [];
 				for (const { name: library, files } of needed) {
 					for (const file of files) {
