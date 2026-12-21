@@ -218,8 +218,20 @@ Blockly.Python['define_i2c_declaration'] = function (block) {
 	return [`i2c = I2C(scl=Pin(${scl}), sda=Pin(${sda}))`, Blockly.Python.ORDER_ATOMIC];
 };
 
+// A call kept as code that starts with a MicroPython module (`machine.Pin(...)`, `utime.sleep(1)`) imports it, with the
+// tag the blocks use: an interface whose "on start" block imports nothing would otherwise lose the import. A variable of
+// the program with the same name is not a module.
+const CALL_EXPRESSION_MODULES = ['machine', 'utime', 'pyb', 'math', 'gc', 'sys', 'ustruct'];
+function importCalledModule(block, name) {
+	if (!CALL_EXPRESSION_MODULES.includes(name) || block.workspace.getVariableMap().getVariable(name)) return;
+	// the same import kept as code in the "on start" block is not written twice
+	if (Object.values(Blockly.Python.imports_ || {}).includes('import ' + name)) return;
+	Blockly.Python.addImport(name, 'import ' + name);
+}
+
 Blockly.Python['call_expression'] = function (block) {
 	const name = block.getFieldValue('NAME');
+	importCalledModule(block, name);
 	const chain = Blockly.Python.valueToCode(block, 'chain', Blockly.Python.ORDER_NONE);
 	return `${name}.${chain}\n`;
 };
@@ -276,6 +288,8 @@ Blockly.Python['untranslatable_block'] = function (block) {
 	}
 	// import of the "on start" block: with the other imports, before the functions using it
 	if (/^(import|from)\s/.test(code) && /^(scratch_)?on_start$/.test(block.getSurroundParent()?.type) && Blockly.Python.imports_) {
+		// already written by a block (ex: the import of a generic call)
+		if (Object.values(Blockly.Python.imports_).includes(code)) return '';
 		Blockly.Python.addImport('untranslatable_' + code, code);
 		return '';
 	}
@@ -289,6 +303,7 @@ Blockly.Python['untranslatable_expression'] = function (block) {
 
 Blockly.Python['call_expression_return'] = function (block) {
 	const name = block.getFieldValue('NAME');
+	importCalledModule(block, name);
 	const chain = Blockly.Python.valueToCode(block, 'chain', Blockly.Python.ORDER_NONE);
 	return [`${name}.${chain}`, Blockly.Python.ORDER_ATOMIC];
 };
