@@ -126,6 +126,24 @@ Blockly.Python.io_steami_pin = function (block) {
     return [`Pin(${block.getFieldValue("PIN")}, ${mode})`, Blockly.Python.ORDER_ATOMIC];
 };
 
+// A kept `from machine import Pin, I2C` that the program has at its head already imports Pin: the import of the pin block
+// is written once. The head is read when the code is generated, so the block imports Pin again as soon as that line
+// is no longer there (steamicc/interfaces#333).
+const sharedFinishWithPin = Blockly.Python.finish;
+Blockly.Python.finish = function (userLoop) {
+    const imports = Blockly.Python.imports_;
+    const importsPin = (code) => {
+        const names = /^from\s+machine\s+import\s+([\s\S]+)$/.exec(String(code).replace(/#[^\n]*/g, '').trim())?.[1]
+            .trim().replace(/^\(([\s\S]*)\)$/, "$1").split(",").map((name) => name.trim().replace(/\s+/g, " "));
+        return Boolean(names?.includes("Pin"));
+    };
+    if (imports && imports.machine_Pin === "from machine import Pin"
+        && Object.entries(imports).some(([tag, code]) => tag !== "machine_Pin" && importsPin(code))) {
+        delete imports.machine_Pin;
+    }
+    return sharedFinishWithPin.call(this, userLoop);
+};
+
 Blockly.Python.io_steami_pinOnOff = function (block) {
     return `${steamiPinName(block)}.${block.getFieldValue("STATE")}()` + NEWLINE;
 };

@@ -5763,6 +5763,36 @@ match x:
     regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'led.on()'],
     regenMustExclude: ['p0.on()'],
   },
+  {
+    // steamicc/interfaces#333: the raw import of Pin (kept for the names it imports with it) is the import of the pin block
+    name: 'pin-block-and-a-kept-import-of-pin-import-it-once',
+    code: `from machine import Pin, I2C
+entree = Pin('P0', Pin.IN, Pin.PULL_UP)
+print(entree.value(), Pin.IN)
+bus = I2C(1)
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenExact: `from machine import Pin, I2C
+
+entree = Pin('P0', Pin.IN, Pin.PULL_UP)
+print(entree.value(), Pin.IN)
+bus = I2C(1)
+`,
+  },
+  {
+    // an import of Pin under another name, or of the module, is not the import of the block
+    name: 'pin-block-keeps-its-import-next-to-another-import-of-machine',
+    code: `from machine import Pin as Broche, I2C
+from machine import Pin
+entree = Pin('P0', Pin.IN)
+print(entree.value(), Broche)
+bus = I2C(1)
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenOrder: ['from machine import Pin as Broche, I2C\n', 'from machine import Pin\n', "entree = Pin('P0', Pin.IN)\n"],
+  },
   // END pin blocks
 ];
 
@@ -5889,6 +5919,30 @@ try {
     if (!ok) {
       failed += 1;
       console.log(JSON.stringify(before.stdout), after ? JSON.stringify(after.stdout + after.stderr) : '', '\n' + regen);
+    }
+  }
+
+  // steamicc/interfaces#333: the import of Pin written by the pin block depends on the program as it is now: it is written
+  // again when the kept import is deleted.
+  {
+    const imports = await tab.evaluate(`(() => {
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      p2b.code = ${JSON.stringify("from machine import Pin, I2C\nentree = Pin('P0', Pin.IN)\nprint(entree.value(), Pin.IN)\nbus = I2C(1)\n")};
+      p2b.injectBlocks();
+      const count = () => (Blockly.Python.workspaceToCode(ws).match(/^from machine import .*\\bPin\\b.*$/gm) || []);
+      const before = count();
+      const raw = ws.getAllBlocks(false).find(b => b.type === 'untranslatable_block' && /^from machine import/.test(b.getFieldValue('CODE')));
+      raw.dispose(true);
+      return {before, after: count()};
+    })()`);
+    const ok = imports.before.length === 1 && imports.before[0] === 'from machine import Pin, I2C'
+      && imports.after.length === 1 && imports.after[0] === 'from machine import Pin';
+    console.log(`${ok ? 'PASS' : 'FAIL'} the pin block imports Pin again when the kept import of machine is deleted`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(imports));
     }
   }
 
