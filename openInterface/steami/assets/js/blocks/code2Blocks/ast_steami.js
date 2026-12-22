@@ -3439,7 +3439,7 @@ function isTextJoinFormat(node) {
 // A template that is a single decimals field gives that block alone.
 function plainFormatItems(node) {
 	const callee = node.children[0];
-	const template = plainStringValue(callee.children[0]);
+	const template = formatTemplateValue(callee.children[0]);
 	const args = callArgs(node);
 	if (template === null || args.length === 0
 		|| args.some((arg) => ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(arg.type))) return null;
@@ -3466,11 +3466,40 @@ function plainFormatItems(node) {
 	if (fields !== args.length) return null;
 	const items = [];
 	args.forEach((arg, i) => {
-		if (texts[i] !== '') items.push(strNode(texts[i]));
+		if (texts[i] !== '') items.push(templateTextNode(texts[i]));
 		items.push(decimals[i] === null ? arg : decimalsNode(arg, decimals[i]));
 	});
-	if (texts[fields] !== '') items.push(strNode(texts[fields]));
+	if (texts[fields] !== '') items.push(templateTextNode(texts[fields]));
 	return items;
+}
+
+// The text of the template of a format() call, with the escape sequences it holds decoded, or null. The text block
+// writes back a line feed, a tab, a backslash and the quotes as they were written: any other escape (a hexadecimal or
+// unicode one, a carriage return, a null, a backslash at the end of a line) stays code, and so does a bytes or f-string.
+// A raw string is its text (steamicc/interfaces#333).
+const TEMPLATE_ESCAPES = { '\\n': '\n', '\\t': '\t', '\\\\': '\\', "\\'": "'", '\\"': '"' };
+function formatTemplateValue(node) {
+	const n = unwrapParens(node);
+	if (!n || n.type !== 'string') return null;
+	const parts = n.children || [];
+	const raw = /^[rR]/.test(parts[0]?.text || '');
+	if (parts[0]?.type !== 'string_start' || !/^[rR]?("|'|"""|''')$/.test(parts[0].text) || parts[parts.length - 1]?.type !== 'string_end') return null;
+	// the escape sequences are inside the string_content parts: read the text of the literal itself
+	if (!parts.slice(1, -1).every((part) => part.type === 'string_content')) return null;
+	const content = parts.slice(1, -1).map((part) => part.text).join('');
+	if (raw) return content;
+	let supported = true;
+	const text = content.replace(/\\([\s\S])/g, (escape) => {
+		if (!(escape in TEMPLATE_ESCAPES)) supported = false;
+		return TEMPLATE_ESCAPES[escape] ?? escape;
+	});
+	return supported ? text : null;
+}
+
+// A text of the template, as a text block when it holds a character that a program writes with an escape.
+function templateTextNode(text) {
+	if (!/[\\\n\t]/.test(text)) return strNode(text);
+	return { type: 'learned_block', text: '', children: [], block: makeBlock('text', { TEXT: text }) };
 }
 
 // The decimals block `'{:.Nf}'.format(x)`, as a node that stands for a block already built.

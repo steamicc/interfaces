@@ -1138,6 +1138,58 @@ attendre(10)
     regenMustInclude: ['attendre(10)'],
   },
   {
+    // steamicc/interfaces#333: the escapes of a template are in the text of the join, which writes them back
+    name: 'format-template-with-an-escape-is-a-text-join',
+    code: `a = 1
+texte = 'x\\n{}'.format(a)
+print(texte)
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    forbiddenTypes: ['untranslatable_expression'],
+    allowGeneric: false,
+    regenMustInclude: ["texte = 'x\\n' + str(a)"],
+  },
+  {
+    name: 'format-template-with-escapes-and-decimals',
+    code: `a = 1
+b = 2.5
+texte = '{}\\t|\\\\|\\'|{:.2f}\\n'.format(a, b)
+`,
+    expectTypes: ['text_join_simple', 'text_steami_formatDecimals'],
+    forbiddenTypes: ['untranslatable_expression'],
+    allowGeneric: false,
+    regenExact: `a = 1
+b = 2.5
+texte = str(a) + "\\t|\\\\|'|" + '{:.2f}'.format(b) + '\\n'
+`,
+  },
+  {
+    // a raw string is its text, backslashes included
+    name: 'format-template-raw-string-is-a-text-join',
+    code: `a = 1
+texte = r'x\\n{}'.format(a)
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    forbiddenTypes: ['untranslatable_expression'],
+    allowGeneric: false,
+    regenMustInclude: ["texte = 'x\\\\n' + str(a)"],
+  },
+  {
+    // an escape that the text block does not write back as it is stays code
+    name: 'format-template-with-another-escape-stays-code',
+    code: `a = 1
+t1 = '\\x41{}'.format(a)
+t2 = '\\u00e9{}'.format(a)
+t3 = '\\r{}'.format(a)
+t4 = '\\0{}'.format(a)
+t6 = b'x{}'.format(a)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['text_join_simple'],
+    allowGeneric: true,
+    regenMustInclude: ["'\\x41{}'.format(a)", "'\\u00e9{}'.format(a)", "'\\r{}'.format(a)", "'\\0{}'.format(a)", "b'x{}'.format(a)"],
+  },
+  {
     // steamicc/interfaces#331: the comments between the arguments of a multi-line format() call were lost.
     name: 'format-with-comments-between-arguments-stays-raw',
     code: `a = 1
@@ -5727,6 +5779,44 @@ try {
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
+    }
+  }
+
+  // steamicc/interfaces#333: a template with an escape gives exactly the same text once the blocks write it back: the
+  // program and the regenerated program print the same bytes under CPython.
+  const FORMAT_ESCAPE_PROGRAMS = [
+    "a = 1\nprint('x\\n{}'.format(a))\n",
+    "a = 'v'\nprint('{}\\ty\\t{}'.format(a, a))\n",
+    "a = 'v'\nprint('\\\\{}\\\\'.format(a))\n",
+    "a = 'v'\nprint('it\\'s {}'.format(a))\n",
+    "a = 'v'\nprint(\"say \\\"{}\\\" it's\".format(a))\n",
+    "a = 'v'\nprint(r'x\\n{}\\\\'.format(a))\n",
+    "a = 'v'\nprint(r'\\'{}'.format(a))\n",
+    "a = 'v'\nprint('{{\\n}}{}'.format(a))\n",
+    "a = 2.5\nprint('\\tt={:.1f}\\n'.format(a), end='')\n",
+    "a = 'v'\nprint('''l1\\nl2 {}\n l3'''.format(a))\n",
+    "a = 'v'\nprint('é\\n{}'.format(a))\n",
+  ];
+  for (const program of FORMAT_ESCAPE_PROGRAMS) {
+    const regen = await tab.evaluate(`(() => {
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      p2b.code = ${JSON.stringify(program)};
+      try {
+        p2b.injectBlocks();
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const before = spawnSync('python3', ['-I', '-c', program], {encoding: 'utf8', timeout: 20000});
+    const after = regen.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', regen], {encoding: 'utf8', timeout: 20000});
+    const ok = after !== null && before.status === 0 && after.status === 0 && before.stdout === after.stdout;
+    console.log(`${ok ? 'PASS' : 'FAIL'} the template of a format() writes the same text after the blocks: ${JSON.stringify(program).slice(0, 60)}`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(before.stdout), after ? JSON.stringify(after.stdout + after.stderr) : '', '\n' + regen);
     }
   }
 
