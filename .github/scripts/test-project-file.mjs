@@ -70,13 +70,13 @@ const state = `JSON.stringify({
 // Vittascience (project_panel.js) also reads the file.
 const upstream = readFileSync(new URL('../../interfaces/assets/js/events/project_panel.js', import.meta.url), 'utf8')
   .match(/^function extractProjectInformations\([\s\S]*?^\}/m)[0];
-const saveProject = (name) => `(async () => {
+const saveProject = (name, button) => `(async () => {
   const files = [];
   const click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { files.push({name: this.download, content: fetch(this.href).then((r) => r.text())}); };
   let proposed;
   window.prompt = (question, value) => { proposed = value; return ${JSON.stringify(name)}; };
-  document.querySelector('#steami-save-project').click();
+  document.querySelector('${button}').click();
   HTMLAnchorElement.prototype.click = click;
   if (!files.length) return JSON.stringify({count: 0});
   const text = await files[0].content;
@@ -87,7 +87,7 @@ const saveProject = (name) => `(async () => {
 })()`;
 
 // Opens the page (in block mode, the default), then the file; `accept` answers the confirmation
-async function openFile(name, text, {accept = true, startMode = 'blocks', after = null, save} = {}) {
+async function openFile(name, text, {accept = true, startMode = 'blocks', after = null, save, saveButton = '#steami-save-project'} = {}) {
   const url = new URL(page);
   url.searchParams.set('mode', startMode);
   const tab = await openTab(url.href);
@@ -107,7 +107,7 @@ async function openFile(name, text, {accept = true, startMode = 'blocks', after 
     })()`);
     await delay(3000);
     const result = JSON.parse(await tab.evaluate(state));
-    if (save !== undefined) result.saved = JSON.parse(await tab.evaluate(saveProject(save)));
+    if (save !== undefined) result.saved = JSON.parse(await tab.evaluate(saveProject(save, saveButton)));
     if (after) {
       await tab.evaluate(after);
       await delay(3000);
@@ -183,6 +183,10 @@ const writtenAgain = await openFile(written.saved.name, written.saved.text);
 check(written.saved.name === 'projet.py' && writtenAgain.mode === 'code' && writtenAgain.sent === plainText, 'program saved in code mode', {written, writtenAgain});
 const cancelled = await openFile('programme.py', plainText, {save: null});
 check(cancelled.saved.count === 0 && !cancelled.alerts.length, 'cancelled saving', cancelled.saved);
+
+// "Télécharger .py" of the upload menu: the same file
+const menu = await openFile('essai.py', project(), {save: 'menu', saveButton: '#download-python-opt'});
+check(menu.saved.count === 1 && menu.saved.name === 'menu.py' && menu.saved.upstream.xml.includes('variables_set'), 'download button of the menu', menu.saved);
 
 if (failures.length) {
   console.error(failures.join('\n'));

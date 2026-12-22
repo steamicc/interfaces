@@ -150,14 +150,18 @@ ${codeManager.getCode()}`;
         input.accept = '.py';
         input.hidden = true;
         open.addEventListener('click', () => input.click());
-        save.addEventListener('click', () => {
+        const onSave = () => {
             try {
                 saveFile();
             } catch (error) {
                 console.error('[project-file]', error);
                 alert(text('write'));
             }
-        });
+        };
+        save.addEventListener('click', onSave);
+        // "Télécharger .py" (menu of the upload button): the function of buttons.js reads the account of the user,
+        // which this site does not have
+        window.downloadScript = onSave;
         input.addEventListener('change', async () => {
             const file = input.files[0];
             if (!file) return;
