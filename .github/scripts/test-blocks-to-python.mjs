@@ -331,7 +331,7 @@ const revisions = ['v1a', 'v1b', 'v1c'];
 const fixture = (revision) => JSON.parse(readFileSync(new URL(`./fixtures/steami-toolbox/beta-${revision}.json`, import.meta.url)));
 
 // Blocks of this editor that the toolbox of the beta does not show
-const ownToolboxBlocks = ['display_steami_setOledPixel'];
+const ownToolboxBlocks = ['display_steami_setOledPixel', 'math_steami_isNaN'];
 // Blocks of the beta that this editor hides: the DonutBot library (stm32_donutbot) is not in our firmware
 const hiddenToolboxBlocks = /^robots_donutbot_/;
 // Blocks of this editor without equivalent on the beta, out of the toolbox: old type -> type in the style of the beta

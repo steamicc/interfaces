@@ -87,6 +87,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "text_steami_getKeyFromText": this.Set.text("TEXT", "(33, 7)"),
             "math_RSA_generate_keys": this.Set.number("PRIME_LENGTH", 16),
             "math_steami_quotient": this.Set.number("DIVIDEND", 64) + this.Set.number("DIVISOR", 10),
+            "math_steami_isNaN": this.Set.number("NUM", 0),
             // display - LCD
             "display_lcdSetText": this.Set.text('TEXT'),
             "display_lcdSetColor": this.Set.number("R") + this.Set.number("G", 255) + this.Set.number("B"),
