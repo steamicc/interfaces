@@ -511,7 +511,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'math_modulo',
                 'math_constrain',
                 'math_random_float',
-                'math_atan2'
+                'math_atan2',
+                'math_steami_isNaN'
             ]
         }
     ],

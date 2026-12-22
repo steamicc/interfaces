@@ -573,6 +573,17 @@
    "python": "from steami import Steami\n\nresult = Steami.calibrated('IMP34DT05')\n"
   },
   {
+   "key": "math_steami_isNaN|{}|toolbox|0",
+   "type": "math_steami_isNaN",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "import math\n\nresult = math.isnan(0)\n"
+  },
+  {
    "key": "sensors_steami_hts221_readData|{\"DATA_TYPE\":\"temperature\"}|bare|0",
    "type": "sensors_steami_hts221_readData",
    "source": "bare",

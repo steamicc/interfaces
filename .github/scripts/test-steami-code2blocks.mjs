@@ -4513,6 +4513,80 @@ d = '{!r}'.format(a)
     forbiddenTypes: ['text_join_simple'],
     regenMustInclude: ["'{:>6}'.format(a)", "'{:e}'.format(a)", "'{!r}'.format(a)"],
   },
+  {
+    // math.isnan(x) is a block of its own, not a generic call
+    name: 'math-isnan',
+    code: `import math
+cap = float('nan')
+if math.isnan(cap):
+    print('pas de cap')
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: false,
+    regenMustInclude: ['import math', 'math.isnan(cap)'],
+    regenMustExclude: ['import math\nimport math'],
+  },
+  {
+    // in the value of a conditional expression, as in boussole/inclinee
+    name: 'math-isnan-in-conditional-expression',
+    code: `import math
+
+def degres(cap):
+    return 'nan' if math.isnan(cap) else str(round(cap) % 360)
+
+print(degres(1.5))
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: false,
+    regenMustInclude: ['import math', 'math.isnan(cap)'],
+  },
+  {
+    // a module that is not math, or a reassigned name `math`, is not the block
+    name: 'isnan-of-another-module-stays-code',
+    code: `import numpy
+print(numpy.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['numpy.isnan(1)'],
+    regenMustExclude: ['math.isnan'],
+  },
+  {
+    name: 'isnan-after-from-math-import',
+    code: `from math import isnan
+cap = float('nan')
+print(isnan(cap))
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['from math import isnan', 'math.isnan(cap)'],
+  },
+  {
+    // `math` is not the module here: the call stays code
+    name: 'isnan-with-a-reassigned-math-name-stays-code',
+    code: `import math
+math = Capteur()
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    // no import of math at all, or an isnan with another meaning
+    name: 'isnan-without-import-stays-code',
+    code: `def isnan(x):
+    return x != x
+print(isnan(1))
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['isnan(1)'],
+  },
 ];
 
 const tab = await openTab();

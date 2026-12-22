@@ -1136,6 +1136,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'math_number_property',
                     'math_modulo',
                     'math_steami_quotient',
+                    'math_steami_isNaN',
                     'math_atan2',
                     'math_min_max'
                 ]
