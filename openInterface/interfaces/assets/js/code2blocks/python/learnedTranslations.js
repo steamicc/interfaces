@@ -155,7 +155,11 @@ export default class LearnedTranslations {
 		const time = Date.now();
 		// blocks with a hand written translation: learned too, used only when that translation gives a generic block
 		const translated = new Set(translatedTypes);
+		// blocks whose translation depends on the program (ex: a call on a variable that holds the object of the block):
+		// a template would recognize the same call on any variable
+		const notLearned = new Set(typeof NOT_LEARNED_BLOCKS !== 'undefined' ? NOT_LEARNED_BLOCKS : []);
 		for (const type of [...new Set([...types, ...translatedTypes])]) {
+			if (notLearned.has(type)) continue;
 			await yieldIfLong();
 			try {
 				const templates = this.learnBlock(workspace, type);

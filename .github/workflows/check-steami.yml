@@ -12,6 +12,7 @@ on:
       - ".github/scripts/check-steami-autocomplete.py"
       - ".github/scripts/bundle-steami-libraries.py"
       - ".github/scripts/extract-steami-blocks.sh"
+      - ".github/scripts/prepare-pin-blocks.py"
       - ".github/scripts/compare-generated-python.mjs"
       - ".github/scripts/steami-golden.mjs"
       - ".github/scripts/test-project-migration.mjs"
@@ -86,7 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: 43b2ffa1f9bc078b03f63ca1da971bc0254e8ebe # lib main with the blocks validator for the beta names (micropython-steami-lib#824)
+          ref: 77fdf25a30a871bdd514b22688b8f8ae244670ac # lib main with on() and off() on the fake Pin of the blocks validator (micropython-steami-lib#833)
           path: validator
           persist-credentials: false
 
