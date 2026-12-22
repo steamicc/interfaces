@@ -4224,7 +4224,12 @@ def run_runner_phase(command: list[str], env: dict, phase: str, attempts: int = 
 
 
 def _project_file(job: dict, xml: str, regen_code: str) -> str:
-    """Vittascience project file: docstring header with the blocks, then the code."""
+    """Vittascience project file: docstring header with the blocks, then the code.
+
+    The header is a Python docstring: a backslash or three quotes in the text of a block would break it, so they
+    are written as XML references, as the editor does when it saves a project (the opening reads them back).
+    """
+    xml = xml.replace("\\", "&#92;").replace('"""', "&quot;&quot;&quot;")
     return "\n".join(
         [
             '"""',
