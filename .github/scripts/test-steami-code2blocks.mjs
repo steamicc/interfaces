@@ -2279,7 +2279,7 @@ L[0].append(3)
   },
   {
     // steamicc/interfaces#130: the global block holds one name; a statement with
-    // several names stays code instead of keeping only the last one.
+    // several names keeps them all (one block per name) instead of only the last one.
     name: 'global-with-several-names-keeps-them-all',
     code: `temp = 0
 hum = 0
@@ -2290,8 +2290,109 @@ def lire():
     hum = 2
 `,
     expectTypes: ['procedures_defnoreturn'],
-    allowGeneric: true,
-    regenMustInclude: ['    global temp, hum\n'],
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['    global temp\n    global hum\n'],
+  },
+  {
+    // steamicc/interfaces#321: `global compteur, son_actif` in a function called from the loop.
+    name: 'global-several-names',
+    code: `from time import sleep
+
+compteur = 0
+son_actif = False
+
+def attendre(pas):
+    global compteur, son_actif
+    for pause in range(int(pas)):
+        son_actif = not son_actif
+        compteur = compteur + 1
+        sleep(0.1)
+
+while True:
+    attendre(5)
+`,
+    expectTypes: ['procedures_defnoreturn', 'variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['    global compteur\n    global son_actif\n', 'compteur = compteur + 1'],
+  },
+  {
+    // steamicc/interfaces#321: a function inside a function, three names.
+    name: 'global-several-names-nested',
+    code: `a = 0
+b = 0
+c = 0
+
+def dehors():
+    def dedans():
+        global a, b, c
+        a = 1
+        b = 2
+        c = 3
+    dedans()
+
+dehors()
+`,
+    expectTypes: ['procedures_defnoreturn', 'variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 3},
+    regenMustInclude: ['global a\n', 'global b\n', 'global c\n'],
+  },
+  {
+    // steamicc/interfaces#321: at module level (a no-op in Python) no name is lost.
+    name: 'global-at-module-level',
+    code: `x = 0
+y = 0
+global x, y
+x = 1
+y = 2
+`,
+    expectTypes: ['variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['global x', 'global y', 'x = 1', 'y = 2'],
+    regenMustExclude: ['global x, y'],
+  },
+  {
+    // steamicc/interfaces#321: the statement follows an `if` in the body of a function.
+    name: 'global-several-names-after-if',
+    code: `a = 0
+b = 0
+
+def regler(cond):
+    if cond:
+        print('oui')
+    global a, b
+    a = 1
+    b = 2
+
+regler(True)
+`,
+    expectTypes: ['procedures_defnoreturn', 'variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['global a\n', 'global b\n', 'a = 1', 'b = 2'],
+    regenMustExclude: ['global a, b'],
+  },
+  {
+    // steamicc/interfaces#321: the statement is inside the body of an `if` (Python accepts it).
+    name: 'global-several-names-in-if',
+    code: `a = 0
+b = 0
+
+def regler(cond):
+    if cond:
+        global a, b
+        a = 1
+        b = 2
+
+regler(True)
+`,
+    expectTypes: ['procedures_defnoreturn', 'variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['global a\n', 'global b\n', 'a = 1', 'b = 2'],
+    regenMustExclude: ['global a, b'],
   },
   {
     // steamicc/interfaces#192: an import protected by try stays where it is, as
