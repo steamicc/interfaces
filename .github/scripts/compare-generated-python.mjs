@@ -47,7 +47,8 @@ function pageSide({generate}) {
       entry.fields = {};
       for (const input of block.inputList) {
         for (const field of input.fieldRow) {
-          if (field.name && typeof field.getOptions === 'function') entry.fields[field.name] = String(field.getValue());
+          // a variable field holds the id of a variable, which changes at each run: its Python is the name of the variable
+          if (field.name && typeof field.getOptions === 'function' && !(field instanceof Blockly.FieldVariable)) entry.fields[field.name] = String(field.getValue());
         }
       }
       entry.python = generate(block);
@@ -61,7 +62,7 @@ function pageSide({generate}) {
     let cases = [{}];
     for (const input of block.inputList) {
       for (const field of input.fieldRow) {
-        if (field.name && typeof field.getOptions === 'function') {
+        if (field.name && typeof field.getOptions === 'function' && !(field instanceof Blockly.FieldVariable)) {
           cases = cases.flatMap((fields) => field.getOptions().map(([, value]) => ({...fields, [field.name]: value})));
         }
       }

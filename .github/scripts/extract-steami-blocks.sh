@@ -10,7 +10,7 @@ trap 'rm -rf "$temp"' EXIT
 for attempt in 1 2 3; do
   if bash "$scripts/with-steami-browser.sh" "$interfaces" \
     node "$validator/scripts/extract_vittascience_blocks.mjs" "$interfaces" >"$temp/fixture.json" 2>"$temp/extractor.log"; then
-    cat "$temp/fixture.json"
+    python3 -I "$scripts/prepare-pin-blocks.py" <"$temp/fixture.json"
     exit 0
   fi
   # The initial navigation can replace the execution context of a newly opened tab.

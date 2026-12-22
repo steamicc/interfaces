@@ -46,6 +46,8 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
 const STEAMI_CHIP_OPTIONS = ['BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL', 'LIS2MDL', 'BQ27441', 'MCP23009E', 'SSD1327', 'GC9A01', 'IMP34DT05', 'DAPLINK'];
 const STEAMI_STATUS_OPTIONS = ['OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY'];
 const STEAMI_BUTTONS_OPTIONS = ['SWITCH', [['A', 'A'], ['B', 'B'], ['Menu', 'MENU'], 'UP', 'DOWN', 'LEFT', 'RIGHT']];
+// variable of the pin blocks, named like the sketch of the design: `led` for an output, `contact` for an input
+const STEAMI_PIN_VARIABLE = (variable) => ({ type: 'field_variable', name: 'VAR', variable });
 const STEAMI_PADS_OPTIONS = ['PAD', ['P24', 'P25', 'P28', 'P29'].map(pad => [pad, pad])];
 
 Blockly.Constants.defineSteamiBlocks('io_blocks', {
@@ -62,6 +64,11 @@ Blockly.Constants.defineSteamiBlocks('io_blocks', {
     io_steami_writePad: { args: [STEAMI_PADS_OPTIONS, 'STATE'] },
     io_steami_setPadMode: { args: [STEAMI_PADS_OPTIONS, ['MODE', ['set_input()', 'set_input(False)', 'set_output()']]] },
     io_steami_readPullUpPin: { args: [['PIN', Blockly.Constants.Pins.digital[BOARD_DEFAULT]]], output: 'Boolean' },
+    // pin objects of the program: the pin is a value kept in a variable, which the other blocks name
+    io_steami_pin: { args: [['PIN', Blockly.Constants.Pins.digital[BOARD_DEFAULT]], ['MODE', ['OUT', 'IN', 'IN_PULL_UP', 'IN_PULL_DOWN']]], output: null },
+    io_steami_pinOnOff: { args: [['STATE', ['on', 'off']], STEAMI_PIN_VARIABLE('led')] },
+    io_steami_pinWrite: { args: [STEAMI_PIN_VARIABLE('led'), 'VALUE'] },
+    io_steami_pinRead: { args: [STEAMI_PIN_VARIABLE('contact')], output: 'Number' },
     // board
     io_steami_getBoardInfo: { args: [['INFO', ['release_name()', 'revision()', 'origin()', 'board_name()']]], output: 'String' },
     io_steami_isV1c: { output: 'Boolean' },

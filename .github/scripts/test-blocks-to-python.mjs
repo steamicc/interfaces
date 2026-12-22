@@ -188,10 +188,12 @@ const helpers = `window.__blocksTest = {
     for (const [category, item] of Main.getWorkSpace().getToolbox().getToolboxItems().entries()) {
       const contents = item.getContents?.();
       if (!Array.isArray(contents)) continue;
+      let group = 0; // a label starts a new group of the category
       for (const info of contents) {
+        if (String(info.kind).toLowerCase() === 'label') group++;
         if (String(info.kind).toLowerCase() !== 'block') continue;
         const xml = info.blockxml && (typeof info.blockxml === 'string' ? Blockly.utils.xml.textToDom(info.blockxml) : info.blockxml);
-        const record = {type: info.type ?? xml?.getAttribute('type'), category};
+        const record = {type: info.type ?? xml?.getAttribute('type'), group: category + '.' + group};
         record.defined = Boolean(Blockly.Blocks[record.type]);
         try {
           workspace.clear();
@@ -331,7 +333,8 @@ const revisions = ['v1a', 'v1b', 'v1c'];
 const fixture = (revision) => JSON.parse(readFileSync(new URL(`./fixtures/steami-toolbox/beta-${revision}.json`, import.meta.url)));
 
 // Blocks of this editor that the toolbox of the beta does not show
-const ownToolboxBlocks = ['display_steami_setOledPixel', 'math_steami_isNaN', 'text_steami_formatDecimals'];
+const ownToolboxBlocks = ['display_steami_setOledPixel', 'math_steami_isNaN', 'text_steami_formatDecimals',
+  'io_steami_pin', 'io_steami_pinOnOff', 'io_steami_pinWrite', 'io_steami_pinRead'];
 // Blocks of the beta that this editor hides: the DonutBot library (stm32_donutbot) is not in our firmware
 const hiddenToolboxBlocks = /^robots_donutbot_/;
 // Blocks of this editor without equivalent on the beta, out of the toolbox: old type -> type in the style of the beta
@@ -390,13 +393,13 @@ async function checkToolbox(revision) {
     const unexpected = [...types].filter((type) => !expected.has(type));
     check(!missing.length, label + 'types of the beta toolbox (or of ours) missing', missing);
     check(!unexpected.length, label + 'types that are neither in the beta toolbox nor ours', unexpected);
-    // our blocks come last in their category: after the ones of the beta
+    // our blocks come last in their group of the category: after the ones of the beta
     for (const type of ownToolboxBlocks.filter((type) => types.has(type))) {
       const index = blocks.findIndex((block) => block.type === type);
       const sameCategory = blocks.slice(index + 1)
-        .filter((other) => other.category === blocks[index].category && !ownToolboxBlocks.includes(other.type))
+        .filter((other) => other.group === blocks[index].group && !ownToolboxBlocks.includes(other.type))
         .map((other) => other.type);
-      check(!sameCategory.length, label + type + ' is not at the end of its category', sameCategory);
+      check(!sameCategory.length, label + type + ' is not at the end of its group', sameCategory);
     }
   } finally {
     await tab.close();

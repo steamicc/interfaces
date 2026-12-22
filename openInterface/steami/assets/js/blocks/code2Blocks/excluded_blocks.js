@@ -100,6 +100,10 @@ const AUTHORIZED_BLOCKS_IO = [
     "io_steami_setPadMode",
     "io_steami_readPad",
     "io_steami_writePad",
+    "io_steami_pin",
+    "io_steami_pinOnOff",
+    "io_steami_pinWrite",
+    "io_steami_pinRead",
     "io_steami_hasFunction",
     "sensors_steami_startSensor",
     "sensors_steami_isAvailable",
@@ -140,6 +144,10 @@ const AUTHORIZED_BLOCKS_COMMUNICATION = [
     "communication_steami_radioSendValue",
     "communication_steami_bleSendTemperature",
 ];
+
+// Pin blocks (steamicc/interfaces#326): translated by code2Blocks/ast_steami.js only for a variable that holds a pin of the
+// program, never by a template learned from their generators (it would take `timer.on()` or `sensor.value()` for a pin).
+const NOT_LEARNED_BLOCKS = ["io_steami_pin", "io_steami_pinOnOff", "io_steami_pinWrite", "io_steami_pinRead"];
 
 /**
  * List of all authorized blocks (concatenation of all the authorized blocks by category)
