@@ -4184,6 +4184,7 @@ try {
         xml,
         regenCode,
         regenError,
+        injectErrors,
       };
     })()`);
 
@@ -4382,6 +4383,8 @@ def convert_files(
                     "blockCount": conv["blockCount"],
                     "generic": conv["generic"] + job["dropped"],
                     "regenError": conv["regenError"],
+                    # Errors logged by the conversion (console.error), kept even when blocks exist.
+                    "injectErrors": conv.get("injectErrors") or [],
                     "normalizedCode": job["normalizedCode"],
                     "regenCode": conv["regenCode"],
                     "xml": xml,
@@ -4490,6 +4493,7 @@ def main() -> int:
                 "generic": r["generic"],
                 "equal": r["equal"],
                 "error": r.get("error"),
+                "injectErrors": r.get("injectErrors", []),
             }
             for r in results
         ]
@@ -4503,7 +4507,7 @@ def main() -> int:
             any_failure = True
             print(f"[ERROR] {Path(r['input']).name}: {r['error']}")
             continue
-        has_error = bool(r.get("regenError") or r["verify"].get("error"))
+        has_error = bool(r.get("regenError") or r["verify"].get("error") or r.get("injectErrors"))
         status = "OK" if not r["generic"] and not has_error and r["verify"]["synced"] else "WARN"
         if r["generic"] or has_error or not r["verify"]["synced"]:
             any_generic = True
@@ -4528,6 +4532,8 @@ def main() -> int:
             print(f"    ! {g}")
         if r.get("regenError"):
             print(f"    ! regen error: {r['regenError']}")
+        for logged in r.get("injectErrors", []):
+            print(f"    ! logged error: {logged.splitlines()[0] if logged else logged}")
         if r["verify"].get("error"):
             print(f"    ! reload error: {r['verify']['error']}")
         if r["verify"].get("diffHint"):

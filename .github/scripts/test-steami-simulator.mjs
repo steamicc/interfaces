@@ -1816,7 +1816,12 @@ async function programsInventory(file) {
   if (!programs || typeof programs !== 'object' || Array.isArray(programs)) {
     throw new Error('--programs attend un objet {identifiant: {code, modules}}');
   }
-  return Object.entries(programs).map(([identifiant, program]) => {
+  const filters = options.filter === undefined ? null : options.filter.split(',').map(filter => filter.trim());
+  const selected = Object.entries(programs).filter(([identifiant]) =>
+    !filters || filters.some(filter => filter && identifiant.includes(filter))
+  );
+  if (filters && !selected.length) throw new Error(`--filter ne correspond à aucun identifiant de ${file}`);
+  return selected.map(([identifiant, program]) => {
     if (typeof program?.code !== 'string') return {identifiant, erreur: 'Programme sans code'};
     const modules = program.modules ?? {};
     if (typeof modules !== 'object' || Array.isArray(modules) ||
@@ -1898,6 +1903,18 @@ async function testWikiExample(example, result, filename) {
   }
 }
 
+// The inventory and the report to replay are read and checked before Chrome starts: a wrong file fails at once.
+const examples = !programMode ? [] : options.programs
+  ? await programsInventory(resolve(options.programs))
+  : await wikiInventory(resolve(options.wiki));
+if (programMode && !examples.length) {
+  throw new Error(options.programs ? 'Aucun programme fourni' : 'Aucun exemple du wiki ne correspond au filtre');
+}
+const previousResults = options['retry-startup'] ? JSON.parse(await readFile(options['retry-startup'], 'utf8')) : null;
+if (previousResults && !Array.isArray(previousResults)) {
+  throw new Error('--retry-startup attend le fichier resultats.json d’un passage précédent');
+}
+
 // Chrome may take more than 12 s to start on a busy runner (run 47657293976)
 await until('Chrome DevTools', async () => {
   try {
@@ -1913,21 +1930,18 @@ function exampleKey(revision, page, line, source) {
 
 const results = [];
 if (programMode) {
-  const examples = options.programs
-    ? await programsInventory(resolve(options.programs))
-    : await wikiInventory(resolve(options.wiki));
-  if (!examples.length) throw new Error(options.programs ? 'Aucun programme fourni' : 'Aucun exemple du wiki ne correspond au filtre');
   let queue = revisions.flatMap(revision => examples.map((example, index) => ({
     example, index, revision,
   })));
   if (options['retry-startup']) {
-    const previous = JSON.parse(await readFile(options['retry-startup'], 'utf8'));
-    const pending = new Set(previous.filter(row =>
+    // a program is told by its identifier; a row of the wiki by its page, line and source
+    const key = (revision, identifiant, page, line, source) => options.programs
+      ? JSON.stringify([revision, identifiant])
+      : exampleKey(revision, page, line, source);
+    const pending = new Set(previousResults.filter(row =>
       row.status === 'demarrage_non_observe' && revisions.includes(row.revision)
-    ).map(row => exampleKey(row.revision, row.page, row.line, row.source)));
-    queue = queue.filter(({example, revision}) =>
-      pending.delete(exampleKey(revision, example.page, example.ligne, example.source))
-    );
+    ).map(row => key(row.revision, row.identifiant, row.page, row.line, row.source)));
+    queue = queue.filter(({example, revision}) => pending.delete(key(revision, example.identifiant, example.page, example.ligne, example.source)));
     if (pending.size) throw new Error(`${pending.size} cas à rejouer sont absents de l’inventaire courant`);
     if (!queue.length) throw new Error('Aucun démarrage à rejouer');
   }

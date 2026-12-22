@@ -441,6 +441,14 @@ class FormatSpecTests(unittest.TestCase):
     def test_plain_f_has_six_decimals(self):
         self.assertIn("'{:.6f}'.format(x)", normalize("x = 1.5\nprint(f'{x:f}')\n"))
 
+    def test_more_than_six_decimals_stay_a_format_call(self):
+        # The decimals block goes from 0 to 6: a seventh decimal is not rewritten, and keeps its precision.
+        for src in ("x = 1.5\nprint('{:.7f}'.format(x))\n", "x = 1.5\nprint(f'{x:.7f}')\n"):
+            out = normalize(src)
+            self.assertIn("'{:.7f}'.format(x)", out)
+            self.assertNotIn("round", out)
+            self.assertEqual(run(out), run(src))
+
     def test_decimals_without_width_stay_a_format_call(self):
         # The decimals block writes '{:.Nf}'.format(x): no str(), no round().
         for src in ("x = 1.25\nprint(f'{x:.1f}')\n", "x = 1.25\nprint('{:.1f}'.format(x))\n"):
@@ -1982,10 +1990,26 @@ class ReportTests(unittest.TestCase):
     def test_unequal_fails_only_with_require_equal(self):
         code, report = self.run_main([self.result(False)])
         self.assertEqual(code, 0)
-        self.assertEqual(list(report[0]), ["input", "output", "blockCount", "generic", "equal", "error"])
+        self.assertEqual(list(report[0]), ["input", "output", "blockCount", "generic", "equal", "error", "injectErrors"])
         self.assertFalse(report[0]["equal"])
         code, _ = self.run_main([self.result(False)], "--require-equal")
         self.assertEqual(code, 1)
+
+    def test_logged_errors_are_in_the_report_and_the_output(self):
+        # An error logged while the blocks were built is kept even when blocks exist; --strict fails on it.
+        logged = dict(self.result(True), injectErrors=["Error: boom\n    at somewhere"])
+        out = io.StringIO()
+        report_path = Path(tempfile.mkdtemp()) / "r.json"
+        argv = ["py2vitta", "a.py", "--report", str(report_path), "--strict"]
+        with mock.patch.object(py2vitta, "convert_files", return_value=[logged]), \
+                mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out):
+            code = py2vitta.main()
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(report_path.read_text(encoding="utf-8"))[0]["injectErrors"], logged["injectErrors"])
+        self.assertIn("[WARN]", out.getvalue())
+        self.assertIn("! logged error: Error: boom", out.getvalue())
+        code, _ = self.run_main([logged])
+        self.assertEqual(code, 0)
 
     def test_equal_passes_with_require_equal(self):
         code, report = self.run_main([self.result(True)], "--require-equal")
