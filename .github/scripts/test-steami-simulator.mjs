@@ -9,6 +9,7 @@ const {values: options, positionals} = parseArgs({
   allowPositionals: true,
   options: {
     wiki: {type: 'string'},
+    programs: {type: 'string'},
     filter: {type: 'string'},
     'retry-startup': {type: 'string'},
     revision: {type: 'string'},
@@ -16,7 +17,9 @@ const {values: options, positionals} = parseArgs({
     jobs: {type: 'string', default: '1'},
   },
 });
-if (options['retry-startup'] && !options.wiki) throw new Error('--retry-startup nécessite --wiki');
+if (options.wiki && options.programs) throw new Error('--wiki et --programs sont exclusifs');
+const programMode = !!(options.wiki || options.programs);
+if (options['retry-startup'] && !programMode) throw new Error('--retry-startup nécessite --wiki ou --programs');
 const reportDir = positionals[0] ?? 'steami-e2e-report';
 if (options['retry-startup'] && resolve(options['retry-startup']) === resolve(reportDir, 'resultats.json')) {
   throw new Error('Choisir un nouveau dossier de rapport pour conserver le premier passage');
@@ -176,7 +179,7 @@ async function startProgram(browser, revision, code, {hidden = false, modules = 
       }
     `);
   }
-  if (options.wiki) {
+  if (programMode) {
     await until('STeaMi simulator definition', () => evaluate(
       'typeof Simulator !== "undefined" && typeof Simulator.Mosaic?.updateSteamiRelease === "function"',
     ));
@@ -1807,10 +1810,27 @@ function classifyWikiError(example, revision, message, consoleText) {
   return 'erreur';
 }
 
+// {identifiant: {code, modules}}: the programs are run like the wiki ones.
+async function programsInventory(file) {
+  const programs = JSON.parse(await readFile(file, 'utf8'));
+  if (!programs || typeof programs !== 'object' || Array.isArray(programs)) {
+    throw new Error('--programs attend un objet {identifiant: {code, modules}}');
+  }
+  return Object.entries(programs).map(([identifiant, program]) => {
+    if (typeof program?.code !== 'string') return {identifiant, erreur: 'Programme sans code'};
+    const modules = program.modules ?? {};
+    if (typeof modules !== 'object' || Array.isArray(modules) ||
+        Object.values(modules).some(source => typeof source !== 'string')) {
+      return {identifiant, erreur: 'modules doit associer un nom de fichier à un texte'};
+    }
+    return {identifiant, code: program.code, modules};
+  });
+}
+
 async function testWikiExample(example, result, filename) {
   const browser = await newBrowserTab();
   try {
-    await startProgram(browser, result.revision, example.code);
+    await startProgram(browser, result.revision, example.code, {modules: example.modules});
     const startDeadline = Date.now() + 12000;
     let deadline;
     let snapshot;
@@ -1892,9 +1912,11 @@ function exampleKey(revision, page, line, source) {
 }
 
 const results = [];
-if (options.wiki) {
-  const examples = await wikiInventory(resolve(options.wiki));
-  if (!examples.length) throw new Error('Aucun exemple du wiki ne correspond au filtre');
+if (programMode) {
+  const examples = options.programs
+    ? await programsInventory(resolve(options.programs))
+    : await wikiInventory(resolve(options.wiki));
+  if (!examples.length) throw new Error(options.programs ? 'Aucun programme fourni' : 'Aucun exemple du wiki ne correspond au filtre');
   let queue = revisions.flatMap(revision => examples.map((example, index) => ({
     example, index, revision,
   })));
@@ -1916,7 +1938,9 @@ if (options.wiki) {
     while (next < queue.length) {
       const row = next++;
       const {example, index, revision} = queue[row];
-      const result = {
+      const result = options.programs ? {
+        identifiant: example.identifiant, scenario: example.identifiant, revision, captures: [],
+      } : {
         scenario: example.source?.split('/').at(-1) ?? 'Extrait du wiki',
         page: example.page, line: example.ligne, source: example.source, revision, captures: [],
       };
@@ -2043,7 +2067,7 @@ const labels = {
 };
 const counts = Object.entries(Object.groupBy(results, result => result.status));
 const summary = counts.map(([status, rows]) => `<li>${escape(labels[status])} · ${rows.length}</li>`).join('');
-const sections = results.map(result => `<details${options.wiki ? '' : ' open'}>
+const sections = results.map(result => `<details${programMode ? '' : ' open'}>
 <summary>${escape(result.revision)} · ${escape(labels[result.status])} · ${escape(result.scenario)}</summary>
 ${result.page ? `<p>${escape(result.page)}${result.line ? ':' + result.line : ''}</p>` : ''}
 ${result.error ? `<pre>${escape(result.error)}</pre>` : ''}
@@ -2062,7 +2086,7 @@ await writeFile(join(reportDir, 'index.html'), `<!doctype html>
 <title>Tests du simulateur STeaMi</title>
 <style>body{font:16px system-ui;margin:2rem;color:#172125}details{margin-block:1rem}pre{white-space:pre-wrap}img{width:min(100%,640px);border:1px solid #ccd5da;margin:0 1rem 1rem 0}</style>
 <h1>Tests du simulateur STeaMi</h1>
-<p>${options.wiki ? 'Une sortie observée confirme une activité dans l’interface. Les mesures et interactions précises demandent des assertions dédiées.' : 'Le scénario lit 500 mm, place le curseur à 0 mm (aucune cible : mesure invalide) puis à 2500 mm et appuie chaque fois sur A pour actualiser l’écran.'}</p>
+<p>${programMode ? 'Une sortie observée confirme une activité dans l’interface. Les mesures et interactions précises demandent des assertions dédiées.' : 'Le scénario lit 500 mm, place le curseur à 0 mm (aucune cible : mesure invalide) puis à 2500 mm et appuie chaque fois sur A pour actualiser l’écran.'}</p>
 <ul>${summary}</ul>
 ${sections}
 </html>`);

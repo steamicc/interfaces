@@ -1988,13 +1988,13 @@ screen.show()
     return "{:.1f}".format(valeur) if valeur > 0 else "--"
 
 print("{:.1f}".format(3.14159))
-print("{} et {}".format(1, len("ab")))
+print("{:>4} et {}".format(1, len("ab")))
 print(foo("a"))
 `,
     expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     // print(x) removes the quotes of its argument's text (shared ast_communication.js)
-    regenMustInclude: ['"{:.1f}".format(valeur)', '"{:.1f}".format(3.14159)', '"{} et {}".format(1, len("ab"))', "foo('a')"],
+    regenMustInclude: ['"{:.1f}".format(valeur)', '"{:.1f}".format(3.14159)', '"{:>4} et {}".format(1, len("ab"))', "foo('a')"],
     regenMustExclude: ['str(valeur)', '{:.1f}.format(3', 'foo(a)'],
   },
   {
@@ -4299,6 +4299,61 @@ ecran.show()
     expectTypes: ['display_steami_showFace', 'colour_picker'],
     regenMustInclude: ["face('happy', compact=False, color=(119, 255, 119))"],
     regenMustExclude: ['import GREEN'],
+  },
+  {
+    // steamicc/interfaces#317: a .format() whose fields are all `{}` is a text join.
+    name: 'plain-format-joins-text',
+    code: `n = 3
+c = 2
+etat = 'allumee'
+print('Nombre : {}'.format(n))
+x = 'Claquement {} : LED {}'.format(c, etat)
+y = 'Total {} / {{}}'.format(n)
+z = '{}{}'.format(n, c)
+`,
+    expectTypes: ['text_join_simple'],
+    allowGeneric: false,
+    forbiddenTypes: ['untranslatable_expression', 'text_join'],
+    regenMustInclude: ["'Nombre : ' + str(n)", "'Claquement ' + str(c) + ' : LED ' + str(etat)", "'Total ' + str(n) + ' / {}'", 'str(n) + str(c)'],
+    regenMustExclude: ['.format('],
+  },
+  {
+    // Doubled braces are text: the braces stay in the text, none is lost.
+    name: 'format-escaped-braces-stays-raw',
+    code: `v = 1
+a = '{{x}} = {}'.format(v)
+`,
+    expectTypes: ['text_join_simple'],
+    allowGeneric: false,
+    regenMustInclude: ["'{x} = ' + str(v)"],
+  },
+  {
+    // An index or a name is not a plain field: the call is kept as code.
+    name: 'format-indexed-or-named-stays-raw',
+    code: `a = 1
+b = '{0} {0}'.format(a)
+c = '{nom}'.format(nom=a)
+d = '{} {}'.format(a)
+e = '{}'.format(*a)
+f = '{'.format(a)
+`,
+    expectTypes: ['untranslatable_expression'],
+    allowGeneric: true,
+    forbiddenTypes: ['text_join_simple'],
+    regenMustInclude: ["'{0} {0}'.format(a)", "'{nom}'.format(nom=a)", "'{} {}'.format(a)", "'{}'.format(*a)"],
+  },
+  {
+    // A specification the blocks cannot write is kept as code, not approximated.
+    name: 'format-unsupported-spec-stays-raw',
+    code: `a = 1
+b = '{:>6}'.format(a)
+c = '{:e}'.format(a)
+d = '{!r}'.format(a)
+`,
+    expectTypes: ['untranslatable_expression'],
+    allowGeneric: true,
+    forbiddenTypes: ['text_join_simple'],
+    regenMustInclude: ["'{:>6}'.format(a)", "'{:e}'.format(a)", "'{!r}'.format(a)"],
   },
 ];
 
