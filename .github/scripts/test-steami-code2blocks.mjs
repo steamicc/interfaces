@@ -6564,6 +6564,73 @@ print(1,  # one
     regenMustInclude: ['# one'],
     regenOrder: ['x = [1,', 'print(1,'],
   },
+  // steamicc/interfaces#343: a comment inside the brackets of the header of a compound statement
+  {
+    name: 'comment-in-an-elif-condition-keeps-the-statement',
+    code: `x = 5
+if x > 9:
+    print(1)
+elif (x > 1 and  # c
+      x < 9):
+    print(2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = 5
+if x > 9:
+    print(1)
+elif (x > 1 and  # c
+      x < 9):
+    print(2)
+`,
+  },
+  {
+    name: 'comment-in-a-while-condition-keeps-the-statement',
+    code: `x = 5
+while (x > 1 and  # c
+       x < 9):
+    x = x + 1
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = 5
+while (x > 1 and  # c
+       x < 9):
+    x = x + 1
+print(str(x))
+`,
+  },
+  {
+    name: 'comment-in-the-range-of-a-for-keeps-the-statement',
+    code: `for i in range(3,  # c
+               5):
+    print(i)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `for i in range(3,  # c
+               5):
+    print(i)
+`,
+  },
+  {
+    name: 'comment-in-the-parameters-of-a-def-keeps-the-statement',
+    code: `def f(a,  # c
+      b):
+    return a + b
+
+print(f(1, 2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(a,  # c
+      b):
+    return a + b
+
+print(str(f(1, 2)))
+`,
+  },
 ];
 
 const tab = await openTab();

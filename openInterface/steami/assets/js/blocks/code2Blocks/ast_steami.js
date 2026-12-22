@@ -4773,6 +4773,17 @@ function nestedFunctionsNeedOuterScope(node, p2b) {
 // an operand that follows it (`x = (1 +` newline `# inside` newline `2)` gave `x = 1 + # inside`: the program is lost).
 // The statement that holds such an expression stays code, comment included (steamicc/interfaces#343).
 const STATEMENTS_WITH_EXPRESSIONS = new Set(['expression_statement', 'return_statement', 'assert_statement', 'raise_statement', 'delete_statement']);
+// The header of a compound statement (its condition, its parameters, the range of a loop), not its bodies: the whole
+// statement stays code when a comment is inside the brackets of a header.
+const COMPOUND_STATEMENTS = new Set(['if_statement', 'while_statement', 'for_statement', 'with_statement', 'function_definition',
+	'class_definition', 'try_statement']);
+const HEADER_CLAUSES = new Set(['elif_clause', 'else_clause', 'except_clause', 'except_group_clause', 'finally_clause']);
+function headerHoldsComment(node) {
+	return (node?.children || []).some((child) => {
+		if (child.type === 'block' || child.type === 'comment') return false;
+		return HEADER_CLAUSES.has(child.type) ? headerHoldsComment(child) : holdsComment(child);
+	});
+}
 function holdsComment(node) {
 	return (node?.children || []).some((child) => child.type === 'comment' || (child.type !== 'block' && holdsComment(child)));
 }
@@ -4781,7 +4792,8 @@ function holdsComment(node) {
 	const blockType = p2b?.getBlockType;
 	if (typeof blockType === 'function' && !blockType.steamiCommentInBrackets) {
 		const keepsComment = function (node, ...rest) {
-			if (STATEMENTS_WITH_EXPRESSIONS.has(node?.type) && holdsComment(node)) return this.untranslatableBlock(node);
+			if ((STATEMENTS_WITH_EXPRESSIONS.has(node?.type) && holdsComment(node))
+				|| (COMPOUND_STATEMENTS.has(node?.type) && headerHoldsComment(node))) return this.untranslatableBlock(node);
 			return blockType.call(this, node, ...rest);
 		};
 		keepsComment.steamiCommentInBrackets = true;
