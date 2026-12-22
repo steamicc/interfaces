@@ -2884,7 +2884,8 @@ export default class Python2Blocks {
 					}
 
 					// to rework in an object for exclusion
-				} else if (child.type !== 'function_definition' && child.type !== 'decorated_definition') {
+				} else if ((child.type !== 'function_definition' && child.type !== 'decorated_definition') || this.keepsDefinitionInPlace?.(child)) {
+					// (a definition that reads the code of the module when it is defined stays at its place: STeaMi)
 					onStart.push(child);
 				} else {
 					other.push(child);

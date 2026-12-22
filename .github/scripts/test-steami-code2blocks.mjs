@@ -6631,6 +6631,51 @@ print(f(1, 2))
 print(str(f(1, 2)))
 `,
   },
+  // steamicc/interfaces#343: the decorators and the default values of a function are evaluated when it is defined: a
+  // function that reads a name of the module code stays at its place, after that code
+  {
+    name: 'default-value-reading-a-module-variable-keeps-the-function-in-place',
+    code: `level = 3
+
+def f(x=level):
+    return x
+
+print(f())
+`,
+    expectTypes: ['variables_set'],
+    allowGeneric: true,
+    regenOrder: ['level = 3\n', 'def f(x=level):\n', 'print(str(f()))\n'],
+  },
+  {
+    name: 'decorator-reading-a-module-variable-keeps-the-function-in-place',
+    code: `def deco(n):
+    return lambda f: f
+
+level = 3
+
+@deco(level)
+def g():
+    print(1)
+
+g()
+`,
+    expectTypes: ['variables_set'],
+    allowGeneric: true,
+    regenOrder: ['def deco(n):\n', 'level = 3\n', '@deco(level)\ndef g():\n', 'g()\n'],
+  },
+  {
+    name: 'default-value-reading-an-import-keeps-the-function-with-the-functions',
+    code: `import math
+
+def h(x=math.pi):
+    return x
+
+print(h())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ['import math\n', 'def h(x=math.pi):\n', 'print(str(h()))\n'],
+  },
 ];
 
 const tab = await openTab();

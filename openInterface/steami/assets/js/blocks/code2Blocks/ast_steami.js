@@ -4792,6 +4792,7 @@ function holdsComment(node) {
 	const blockType = p2b?.getBlockType;
 	if (typeof blockType === 'function' && !blockType.steamiCommentInBrackets) {
 		const keepsComment = function (node, ...rest) {
+			if (definitionsKeptInPlace.has(node)) return this.untranslatableBlock(node);
 			if ((STATEMENTS_WITH_EXPRESSIONS.has(node?.type) && holdsComment(node))
 				|| (COMPOUND_STATEMENTS.has(node?.type) && headerHoldsComment(node))) return this.untranslatableBlock(node);
 			return blockType.call(this, node, ...rest);
@@ -4799,6 +4800,52 @@ function holdsComment(node) {
 		keepsComment.steamiCommentInBrackets = true;
 		p2b.getBlockType = keepsComment;
 	}
+}
+
+// A function is defined where the blocks write the functions: before the code of the module. Its decorators and the
+// default values of its parameters are evaluated when it is defined, so a function that reads a name that the code of the
+// module binds (`level = 3` then `def f(x=level)` or `@deco(level)`) stays code at its place, in the start block
+// (steamicc/interfaces#343). The import, the functions and the classes of the program are not such names.
+const definitionsKeptInPlace = new WeakSet();
+function namesReadAtDefinition(node) {
+	const names = new Set();
+	const read = (n) => {
+		if (n.type === 'identifier') names.add(n.text);
+		for (const child of n.children || []) read(child);
+	};
+	const fn = node.type === 'decorated_definition' ? node.children?.find((c) => c.type === 'function_definition') : node;
+	for (const child of node.children || []) if (child.type === 'decorator') read(child);
+	for (const child of fn?.children?.find((c) => c.type === 'parameters')?.children || []) {
+		if (child.type === 'default_parameter' || child.type === 'typed_default_parameter') read(child.children[child.children.length - 1]);
+	}
+	return names;
+}
+{
+	const p2b = window.Python2Blocks;
+	p2b.keepsDefinitionInPlace = function (node) {
+		if (node.type !== 'function_definition' && node.type !== 'decorated_definition') return false;
+		const read = namesReadAtDefinition(node);
+		if (!read.size) return false;
+		const bound = new Set();
+		for (const statement of this._moduleChildren || []) {
+			if (['function_definition', 'decorated_definition', 'import_statement', 'import_from_statement'].includes(statement.type)) continue;
+			const names = [];
+			const collect = (n) => {
+				if (n.type === 'assignment' || n.type === 'augmented_assignment' || n.type === 'named_expression') getTargetIdentifiers(n.children?.[0], names);
+				else if (n.type === 'for_statement' || n.type === 'for_in_clause') {
+					const forIdx = n.children?.findIndex((c) => c.type === 'for');
+					if (forIdx >= 0) getTargetIdentifiers(n.children[forIdx + 1], names);
+				} else if (n.type === 'class_definition') names.push(n.children?.find((c) => c.type === 'identifier')?.text);
+				if (n.type === 'function_definition' || n.type === 'lambda' || n.type === 'class_definition') return;
+				for (const child of n.children || []) collect(child);
+			};
+			collect(statement);
+			for (const name of names) if (name) bound.add(name);
+		}
+		const keeps = [...read].some((name) => bound.has(name));
+		if (keeps) definitionsKeptInPlace.add(node);
+		return keeps;
+	};
 }
 
 // The names of `names` that `node` binds by its own header (a target, a parameter, `as`, `global`): not its body.
