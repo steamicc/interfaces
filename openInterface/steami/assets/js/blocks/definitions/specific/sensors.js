@@ -277,13 +277,36 @@ Blockly.Constants.defineSteamiBlocks('actuators_blocks', {
     actuators_steami_noTone: {}
 });
 
+// A project saved with another number of decimals than the block offers (0 to 6): the field limits it when the project
+// opens, and the block says that it did, until the number is changed (steamicc/interfaces#333).
+Blockly.Extensions.register('steami_decimals_limited', function () {
+    const block = this;
+    const field = this.getField('DECIMALS');
+    const fromXml = field.fromXml;
+    field.fromXml = function (element) {
+        const saved = element.textContent;
+        fromXml.call(this, element);
+        if (Number(saved) !== this.getValue() || !/^\s*-?\d+(\.\d+)?\s*$/.test(saved)) {
+            const message = Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_WARNING']
+                || 'This project saved %1 decimals, which the block does not offer (0 to 6): it writes %2.';
+            block.setWarningText(message.replace('%1', saved.trim()).replace('%2', String(this.getValue())), 'steamiDecimals');
+        }
+    };
+    this.setOnChange(function (event) {
+        if (event.type === Blockly.Events.BLOCK_CHANGE && event.blockId === this.id && event.element === 'field' && event.name === 'DECIMALS') {
+            this.setWarningText(null, 'steamiDecimals');
+        }
+    });
+});
+
 Blockly.Constants.defineSteamiBlocks('text_blocks', {
     text_steami_getKeyFromText: { args: ['TEXT:String'], output: 'Array' },
     text_steami_getCharacterCode: { args: ['TEXT:String'], output: 'Number' },
     // A number written with a fixed number of decimals: '{:.Nf}'.format(x), N from 0 to 6
     text_steami_formatDecimals: {
         args: ['VALUE:Number', { type: 'field_number', name: 'DECIMALS', value: 1, min: 0, max: 6, precision: 1 }],
-        output: 'String'
+        output: 'String',
+        extensions: ['steami_decimals_limited']
     }
 });
 

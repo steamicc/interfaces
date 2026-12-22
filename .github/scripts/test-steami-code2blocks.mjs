@@ -5946,6 +5946,42 @@ try {
     }
   }
 
+  // steamicc/interfaces#333: the decimals of a saved project outside 0..6 are limited by the block, and the block says so
+  {
+    const results = await tab.evaluate(`(async () => {
+      const ws = Blockly.getMainWorkspace();
+      const out = {};
+      for (const saved of ['9', '-2', '2.5', '3', 'abc']) {
+        ws.clear();
+        const xml = '<xml><block type="variables_set"><field name="VAR">t</field><value name="VALUE"><block type="text_steami_formatDecimals">'
+          + '<field name="DECIMALS">' + saved + '</field><value name="VALUE"><block type="math_number"><field name="NUM">1</field></block></value>'
+          + '</block></value></block></xml>';
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
+        const block = ws.getAllBlocks(false).find(b => b.type === 'text_steami_formatDecimals');
+        const warning = () => (block.getIcon?.(Blockly.icons.IconType.WARNING) || block.warning)?.getText?.() || null;
+        const before = warning();
+        const code = Blockly.Python.workspaceToCode(ws).trim();
+        let after = before;
+        if (saved === '9') {
+          block.setFieldValue('2', 'DECIMALS');
+          await new Promise(resolve => setTimeout(resolve, 100));
+          after = warning();
+        }
+        out[saved] = {before, after, code};
+      }
+      return out;
+    })()`);
+    const warned = (saved, kept) => results[saved].before?.includes(saved) && results[saved].before.includes(kept);
+    const ok = warned('9', '6') && warned('-2', '0') && warned('2.5', '3') && results.abc.before
+      && results['3'].before === null && results['9'].after === null
+      && results['9'].code === "t = '{:.6f}'.format(1)" && results['-2'].code === "t = '{:.0f}'.format(1)";
+    console.log(`${ok ? 'PASS' : 'FAIL'} the decimals of a saved project outside 0..6 are limited with a warning on the block`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(results, null, 1));
+    }
+  }
+
   const stableLoad = await tab.evaluate(`(() => {
     const cm = CodeManager.getSharedInstance();
     const ws = Blockly.getMainWorkspace();
