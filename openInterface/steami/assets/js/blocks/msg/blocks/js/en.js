@@ -403,6 +403,7 @@ Blockly.Msg['TEXT_STEAMI_GETCHARACTERCODE_TITLE'] = 'code of character %1';
 Blockly.Msg['TEXT_STEAMI_GETCHARACTERCODE_TOOLTIP'] = 'Returns the code of a character (A: 65).';
 Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_TITLE'] = 'write %1 with %2 decimals';
 Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_TOOLTIP'] = 'Writes a number with a fixed number of decimals (0 to 6), for example 21.5 with 1 decimal.';
+Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_WARNING'] = 'This project saved %1 decimals, which the block does not offer (0 to 6): it writes %2.';
 Blockly.Msg['MATH_STEAMI_QUOTIENT_TITLE'] = 'quotient of the integer division of %1 by %2';
 Blockly.Msg['MATH_STEAMI_QUOTIENT_TOOLTIP'] = 'Returns the quotient of the integer division of two numbers.';
 Blockly.Msg['MATH_STEAMI_ISNAN_TITLE'] = 'is %1 not a number (NaN)';

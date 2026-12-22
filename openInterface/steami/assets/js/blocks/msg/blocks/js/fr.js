@@ -404,6 +404,7 @@ Blockly.Msg['TEXT_STEAMI_GETCHARACTERCODE_TITLE'] = 'code du caractère %1';
 Blockly.Msg['TEXT_STEAMI_GETCHARACTERCODE_TOOLTIP'] = 'Renvoie le code d\'un caractère (A : 65).';
 Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_TITLE'] = 'écrire %1 avec %2 décimales';
 Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_TOOLTIP'] = 'Écrit un nombre avec un nombre fixe de décimales (de 0 à 6), par exemple 21,5 avec 1 décimale.';
+Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_WARNING'] = 'Ce projet enregistrait %1 décimales, que le bloc ne propose pas (de 0 à 6) : il en écrit %2.';
 Blockly.Msg['MATH_STEAMI_QUOTIENT_TITLE'] = 'quotient de la division entière de %1 par %2';
 Blockly.Msg['MATH_STEAMI_QUOTIENT_TOOLTIP'] = 'Renvoie le quotient de la division entière de deux nombres.';
 Blockly.Msg['MATH_STEAMI_ISNAN_TITLE'] = '%1 n\'est pas un nombre (NaN)';

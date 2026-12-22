@@ -641,6 +641,9 @@ function analyzeSteamiClasses(p2b) {
 		isModuleBound: (name) => moduleBindingCounts.has(name),
 		moduleBindingCount: (name) => moduleBindingCounts.get(name) || 0,
 		timeNames,
+		// `from time import *` (or utime) and no other star import that could bind the name (steamicc/interfaces#333)
+		timeStarImported: false,
+		timeStarName: (name) => result.timeStarImported && TIME_EXPORT_NAMES.has(name) && !moduleBindingCounts.has(name),
 		// the name is imported from time or utime only, as the same function every time
 		isOnlyTimeImport: (name) => timeImportCounts.has(name) && timeImportCounts.get(name) === (moduleBindingCounts.get(name) || 0)
 			&& timeImportOriginals.get(name).size === 1,
@@ -858,6 +861,21 @@ function analyzeSteamiClasses(p2b) {
 
 	for (const stmt of topLevel) walkModule(stmt, true);
 	for (const stmt of topLevel) countClassAndMatchBindings(stmt);
+
+	// The star imports of the program, wherever they are: the ones of steami and steami_screen export no time name.
+	const starModules = [];
+	const collectStarImports = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'import_from_statement' && node.children?.some((c) => c.type === 'wildcard_import')) {
+			const relative = node.children.some((c) => c.type === 'relative_import');
+			starModules.push(relative ? '.' : (node.children.find((c) => c.type === 'dotted_name')?.text ?? '.'));
+		}
+		for (const child of node.children || []) collectStarImports(child);
+	};
+	for (const stmt of topLevel) collectStarImports(stmt);
+	result.timeStarImported = starModules.some((m) => m === 'time' || m === 'utime')
+		&& starModules.every((m) => ['time', 'utime', 'steami', 'steami_screen'].includes(m));
+	result.otherStarImported = starModules.some((m) => !['time', 'utime', 'steami', 'steami_screen'].includes(m));
 
 	for (const name of shadowedNames) importedClasses.delete(name);
 	if (shadowedNames.has('steami')) steamiModuleImported = false;
@@ -3114,6 +3132,7 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
  */
 function importedTimeFunction(name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (analysis && !analysis.timeNames.has(name) && analysis.timeStarName(name) && !analysis.isShadowed(name, currentCallNode)) return name;
 	const original = analysis?.timeNames.get(name);
 	if (!original || !analysis.isOnlyTimeImport(name) || analysis.isShadowed(name, currentCallNode)) return null;
 	return original;
@@ -3123,6 +3142,8 @@ function importedTimeFunction(name) {
 function bareTimeNameFree(name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
 	if (!analysis || analysis.isShadowed(name, currentCallNode)) return false;
+	// a name that the program does not import itself can come from another star import
+	if (!analysis.timeNames.has(name) && analysis.otherStarImported) return false;
 	return analysis.timeNames.has(name) ? importedTimeFunction(name) !== null : !analysis.isModuleBound(name);
 }
 
@@ -3192,7 +3213,12 @@ function isMathNameRebound(code, name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
 	if (analysis && (analysis.moduleBindingCount(name) > 1 || analysis.isShadowed(name, currentCallNode))) return true;
 	const word = escapeRegExp(name);
-	const withoutImports = code.replace(/^(?:import\s+math|from\s+math\s+import\s+[^\n]*)[ \t]*(?:#[^\n]*)?$/gm, '');
+	// `import math` and `import os, math` bind the module itself (steamicc/interfaces#333): the line keeps its other
+	// items, which can rebind the name (`import math, os as math`)
+	const withoutImports = code
+		.replace(/^from\s+math\s+import\s+[^\n]*[ \t]*(?:#[^\n]*)?$/gm, '')
+		.replace(/^import[ \t]+[^\n#;\\]+/gm, (line) => 'import ' + line.slice('import'.length).split(',')
+			.filter((item) => item.trim() !== 'math').join(','));
 	return [
 		new RegExp(`^\\s*([\\w.]+\\s*,\\s*)*${word}\\s*(,\\s*[\\w.]+\\s*)*(=(?!=)|[-+*/%]=)`, 'm'),
 		new RegExp(`\\bdef\\s+${word}\\b`),
@@ -3204,7 +3230,10 @@ function isMathNameRebound(code, name) {
 
 function mathImports(code, form) {
 	const text = String(code || '');
-	if (form === 'module') return /^import\s+math[ \t]*(?:#[^\n]*)?$/m.test(text);
+	if (form === 'module') {
+		return [...text.matchAll(/^import[ \t]+([^\n#;\\]+?)[ \t]*(?:#[^\n]*)?$/gm)]
+			.some((match) => match[1].split(',').some((item) => item.trim() === 'math'));
+	}
 	return [...text.matchAll(/^from\s+math\s+import\s+(\([^)]*\)|[^\n]+)/gm)].some((match) => {
 		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['math']);
 		return parsed?.names.some(({ name, bound }) => name === 'isnan' && bound === 'isnan');
@@ -3410,7 +3439,7 @@ function isTextJoinFormat(node) {
 // A template that is a single decimals field gives that block alone.
 function plainFormatItems(node) {
 	const callee = node.children[0];
-	const template = plainStringValue(callee.children[0]);
+	const template = formatTemplateValue(callee.children[0]);
 	const args = callArgs(node);
 	if (template === null || args.length === 0
 		|| args.some((arg) => ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(arg.type))) return null;
@@ -3437,11 +3466,40 @@ function plainFormatItems(node) {
 	if (fields !== args.length) return null;
 	const items = [];
 	args.forEach((arg, i) => {
-		if (texts[i] !== '') items.push(strNode(texts[i]));
+		if (texts[i] !== '') items.push(templateTextNode(texts[i]));
 		items.push(decimals[i] === null ? arg : decimalsNode(arg, decimals[i]));
 	});
-	if (texts[fields] !== '') items.push(strNode(texts[fields]));
+	if (texts[fields] !== '') items.push(templateTextNode(texts[fields]));
 	return items;
+}
+
+// The text of the template of a format() call, with the escape sequences it holds decoded, or null. The text block
+// writes back a line feed, a tab, a backslash and the quotes as they were written: any other escape (a hexadecimal or
+// unicode one, a carriage return, a null, a backslash at the end of a line) stays code, and so does a bytes or f-string.
+// A raw string is its text (steamicc/interfaces#333).
+const TEMPLATE_ESCAPES = { '\\n': '\n', '\\t': '\t', '\\\\': '\\', "\\'": "'", '\\"': '"' };
+function formatTemplateValue(node) {
+	const n = unwrapParens(node);
+	if (!n || n.type !== 'string') return null;
+	const parts = n.children || [];
+	const raw = /^[rR]/.test(parts[0]?.text || '');
+	if (parts[0]?.type !== 'string_start' || !/^[rR]?("|'|"""|''')$/.test(parts[0].text) || parts[parts.length - 1]?.type !== 'string_end') return null;
+	// the escape sequences are inside the string_content parts: read the text of the literal itself
+	if (!parts.slice(1, -1).every((part) => part.type === 'string_content')) return null;
+	const content = parts.slice(1, -1).map((part) => part.text).join('');
+	if (raw) return content;
+	let supported = true;
+	const text = content.replace(/\\([\s\S])/g, (escape) => {
+		if (!(escape in TEMPLATE_ESCAPES)) supported = false;
+		return TEMPLATE_ESCAPES[escape] ?? escape;
+	});
+	return supported ? text : null;
+}
+
+// A text of the template, as a text block when it holds a character that a program writes with an escape.
+function templateTextNode(text) {
+	if (!/[\\\n\t]/.test(text)) return strNode(text);
+	return { type: 'learned_block', text: '', children: [], block: makeBlock('text', { TEXT: text }) };
 }
 
 // The decimals block `'{:.Nf}'.format(x)`, as a node that stands for a block already built.
@@ -4075,9 +4133,18 @@ function analyzePins(p2b) {
 	const walk = (node) => {
 		if (!node || typeof node !== 'object') return;
 		switch (node.type) {
-			case 'match_statement':
-				unknown = true;
+			case 'case_pattern': {
+				// a capture, a `*rest`, a `**rest`, an `as` target or the value of a class pattern can bind any name of the
+				// pattern (steamicc/interfaces#333): each name counts as one more binding, as an assignment does
+				const names = [];
+				const collect = (child) => {
+					if (child?.type === 'identifier') names.push(child.text);
+					for (const next of child?.children || []) collect(next);
+				};
+				collect(node);
+				for (const name of names) bind(name, node);
 				break;
+			}
 			case 'expression_statement': {
 				const assign = node.children?.[0];
 				if (assign?.type === 'assignment' && assign.children?.length === 3 && assign.children[1]?.type === '='
