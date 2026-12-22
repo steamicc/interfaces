@@ -6454,6 +6454,67 @@ print(x)
     regenOrder: ['print = 5\n', 'x = 2\n', 'print(x)\n'],
     regenMustExclude: ['print2'],
   },
+  // steamicc/interfaces#343: the functions keep the order of the program: a decorated function (kept as code) was written
+  // before the function that it uses as a decorator
+  {
+    name: 'decorated-function-stays-after-its-decorator',
+    code: `def deco(f):
+    return f
+
+@deco
+def g():
+    print(1)
+
+g()
+`,
+    expectTypes: ['procedures_defreturn'],
+    allowGeneric: true,
+    regenOrder: ['def deco(f):\n', '@deco\ndef g():\n', 'g()\n'],
+  },
+  {
+    name: 'functions-around-a-decorated-function-keep-their-order',
+    code: `def a():
+    print(1)
+
+@deco
+def b():
+    print(2)
+
+def deco(f):
+    return f
+
+def c():
+    print(3)
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenOrder: ['def a():\n', '@deco\ndef b():\n', 'def deco(f):\n', 'def c():\n'],
+  },
+  // steamicc/interfaces#343: the docstring and `from __future__` are the first statements of a program: the imports
+  // that the blocks write at the head went before them
+  {
+    name: 'docstring-and-future-import-stay-first',
+    code: `"""Program."""
+from __future__ import print_function
+import os
+x = 1
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ['"""Program."""\n', 'from __future__ import print_function\n', 'import os\n', 'x = 1\n'],
+  },
+  {
+    name: 'docstring-before-the-imports-stays-first',
+    code: `"""Program."""
+import os
+from machine import Pin
+print(1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ['"""Program."""\n', 'import os\n', 'from machine import Pin\n', 'print(str(1))\n'],
+  },
 ];
 
 const tab = await openTab();

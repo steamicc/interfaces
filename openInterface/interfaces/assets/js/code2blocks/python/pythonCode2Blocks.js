@@ -3043,7 +3043,9 @@ export default class Python2Blocks {
 			const untranslatableBlocks = allBlocks.filter((block) => block.type === 'untranslatable_block');
 			const onStart = allBlocks.find((block) => block.type === 'on_start' || block.type === 'scratch_on_start');
 			const loopBlock = allBlocks.find((block) => block.type === 'forever' || block.type === 'scratch_forever');
-			const functionBlocks = allBlocks.filter((block) => block.type === 'procedures_defnoreturn' || block.type === 'procedures_defreturn');
+			// a function or class kept as code, out of the "on start" block, is written with the functions: in the order of the program
+			const functionBlocks = allBlocks.filter((block) => block.type === 'procedures_defnoreturn' || block.type === 'procedures_defreturn'
+				|| Blockly.Python.codeDefinitionName?.(block));
 			const oneventBlocks = allBlocks.filter((block) => block.type.match(/io_on/g));
 			const callBackBlocks = allBlocks.filter((block) => block.type.match(/callback_decorated/g));
 			const toolboxMode = Blockly.Constants.getToolboxStyle();
