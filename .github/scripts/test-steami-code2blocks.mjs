@@ -5793,7 +5793,488 @@ bus = I2C(1)
     allowGeneric: true,
     regenOrder: ['from machine import Pin as Broche, I2C\n', 'from machine import Pin\n', "entree = Pin('P0', Pin.IN)\n"],
   },
+  {
+    // steamicc/interfaces#333: an unknown pin of `machine.Pin` / `pyb.Pin` never acts on a pin of the list.
+    name: 'machine-pin-unknown-name-calls-stay-raw',
+    code: `import machine
+x = machine.Pin('P99', machine.Pin.OUT)
+x.on()
+x.off()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_writeDigitalPin'],
+    regenMustExclude: ['p0 = machine.Pin', 'p0.on()', 'p0.off()'],
+    regenOrder: ["x = machine.Pin('P99', machine.Pin.OUT)\n", 'x.on()\n', 'x.off()\n'],
+  },
+  {
+    name: 'machine-pin-number-calls-stay-raw',
+    code: `import machine
+y = machine.Pin(5, machine.Pin.OUT)
+y.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_writeDigitalPin'],
+    regenMustExclude: ['p0 = machine.Pin', 'p0.on()'],
+    regenOrder: ['y = machine.Pin(5, machine.Pin.OUT)\n', 'y.on()\n'],
+  },
+  {
+    name: 'pyb-pin-unknown-name-calls-stay-raw',
+    code: `import pyb
+x = pyb.Pin('P99', pyb.Pin.OUT)
+x.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_writeDigitalPin'],
+    regenMustExclude: ['p0 = machine.Pin', 'p0.on()'],
+    regenOrder: ["x = pyb.Pin('P99', pyb.Pin.OUT)\n", 'x.on()\n'],
+  },
+  {
+    name: 'machine-pin-listed-name-is-still-a-digital-write',
+    code: `import machine
+x = machine.Pin('P3', machine.Pin.OUT)
+x.on()
+`,
+    expectTypes: ['io_writeDigitalPin'],
+    allowGeneric: true,
+    regenMustInclude: ["p3 = machine.Pin('P3', machine.Pin.OUT)", 'p3.on()'],
+  },
+  // steamicc/interfaces#333: one name for one variable between the blocks and the code that stays raw
+  {
+    name: 'builtin-as-a-value-stays-code',
+    code: `handler = print
+handler('a')
+x = max
+print(x(1, 2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['print2', 'max2'],
+    regenOrder: ['handler = print\n', "handler('a')\n", 'x = max\n', 'x(1, 2)'],
+  },
+  {
+    name: 'renamed-name-without-raw-code-stays-a-variable',
+    code: `entrée = 3
+print(entrée)
+`,
+    expectTypes: ['variables_set', 'variables_get'],
+    regenOrder: ['entr_C3_A9e = 3\n', 'print(str(entr_C3_A9e))\n'],
+  },
+  {
+    name: 'renamed-name-used-by-raw-code-is-code-everywhere',
+    code: `entrée = 3
+print(entrée)
+x = [entrée for _ in range(2)]
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['entr_C3_A9e'],
+    regenOrder: ['entrée = 3\n', 'print(str(entrée))\n', 'x = [entrée for _ in range(2)]\n', 'print(str(x))\n'],
+  },
+  {
+    name: 'renamed-name-used-by-raw-code-in-a-class-is-code-everywhere',
+    code: `entrée = 3
+class A:
+    def m(self):
+        return entrée
+print(A().m())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['entr_C3_A9e'],
+    regenOrder: ['entrée = 3\n', 'class A:\n', 'return entrée', 'A().m()'],
+  },
+  {
+    name: 'reserved-name-used-by-raw-code-is-code-everywhere',
+    code: `def go(input):
+    return [input for _ in range(2)]
+input = 3
+print(input)
+for input in range(2):
+    print(input)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['input2'],
+    regenOrder: ['def go(input):\n', 'input = 3\n', 'print(str(input))\n', 'for input in range(2):\n    print(input)'],
+  },
+  {
+    name: 'call-of-a-program-function-named-like-a-math-function',
+    code: `def sqrt(a):
+    return a * 2
+
+print(sqrt(4))
+x = math.sqrt(9)
+`,
+    expectTypes: ['procedures_callreturn'],
+    allowGeneric: true,
+    regenMustInclude: ['print(str(sqrt(4)))', 'x = math.sqrt(9)'],
+    regenMustExclude: ['math.sqrt(4)'],
+  },
+  {
+    // a parameter named utime: the time calls of the program are not the ones of the blocks
+    name: 'utime-as-a-parameter-keeps-time-calls-as-code',
+    code: `import utime
+def f(utime):
+    return utime + 1
+print(f(2))
+utime.sleep_ms(3)
+print(utime.ticks_ms())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause', 'io_initChronometer_simple'],
+    regenOrder: ['import utime\n', 'def f(utime):\n', 'print(str(f(2)))\n', 'utime.sleep_ms(3)\n', 'print(str(utime.ticks_ms()))'],
+  },
+  {
+    name: 'utime-as-a-variable-keeps-time-calls-as-code',
+    code: `import utime
+utime = 3
+print(utime)
+utime.sleep_ms(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenOrder: ['import utime\n', 'utime = 3\n', 'print(str(utime))\n', 'utime.sleep_ms(3)\n'],
+  },
+  {
+    // the blocks write `utime.sleep_ms(3)` and `utime.ticks_ms()`: not what the program calls when utime is a number
+    name: 'utime-as-a-variable-keeps-imported-time-calls-as-code',
+    code: `from time import sleep_ms, ticks_ms
+utime = 5
+sleep_ms(3)
+print(ticks_ms() + utime)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause', 'io_initChronometer_simple'],
+    regenMustExclude: ['utime.sleep_ms', 'utime.ticks_ms'],
+    regenOrder: ['utime = 5\n', 'sleep_ms(3)\n', 'ticks_ms()'],
+  },
+  {
+    name: 'utime-module-still-gives-time-blocks',
+    code: `import utime
+def f():
+    import utime
+    utime.sleep_ms(3)
+utime.sleep_ms(3)
+print(utime.ticks_ms())
+`,
+    expectTypes: ['io_pause', 'io_initChronometer_simple'],
+    allowGeneric: true,
+  },
+  {
+    // steamicc/interfaces#333: the parentheses that held the two lines are written again, the code parses
+    name: 'multi-line-string-format-keeps-its-parentheses',
+    code: `a = 1
+x = ('a {} '
+  'b'.format(a))
+def f(a):
+    return ('c {} '
+      'd'.format(a))
+print(x)
+print(f(2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ["x = ('a {} '\n  'b'.format(a))\n", "return ('c {} '\n      'd'.format(a))\n"],
+  },
+  {
+    name: 'multi-line-call-in-brackets-is-not-wrapped',
+    code: `import machine
+x = machine.foo(1,
+  2).bar
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['(machine.foo'],
+  },
+  {
+    // Blockly takes `n` and `N` for one variable and refuses them: they stay code, the rest is converted
+    name: 'variables-that-differ-by-case-stay-code',
+    code: `n = 1
+N = 2
+print(n)
+print(N)
+for Count in range(3):
+    print(Count)
+count = 4
+def f(a, A):
+    return a + A
+print(f(1, 2))
+total = 5
+print(total)
+`,
+    expectTypes: ['variables_set', 'variables_get'],
+    allowGeneric: true,
+    regenOrder: ['def f(a, A):\n', 'n = 1\n', 'N = 2\n', 'print(str(n))\n', 'print(str(N))\n', 'for Count in range(3):\n    print(Count)\n', 'count = 4\n', 'total = 5\n', 'print(str(total))\n'],
+  },
+  // steamicc/interfaces#333: nested functions and module-level imports
+  {
+    name: 'nested-function-with-the-import-of-a-rebound-name-keeps-both-imports',
+    code: `from time import sleep_ms
+sleep_ms = 4
+def dehors():
+    from time import sleep_ms
+    def dedans():
+        sleep_ms(3)
+    dedans()
+dehors()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from time import sleep_ms
+
+def dehors():
+    from time import sleep_ms
+    def dedans():
+        sleep_ms(3)
+    dedans()
+
+sleep_ms = 4
+dehors()
+`,
+  },
+  {
+    name: 'module-import-kept-when-a-function-has-the-same-import',
+    code: `from time import sleep_ms
+sleep_ms = 4
+def f():
+    from time import sleep_ms
+    sleep_ms(3)
+f()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from time import sleep_ms
+
+def f():
+    from time import sleep_ms
+    sleep_ms(3)
+
+sleep_ms = 4
+f()
+`,
+  },
+  {
+    name: 'nested-function-reads-a-variable-of-the-outer-function',
+    code: `def a():
+    n = 3
+    def b():
+        print(n)
+    b()
+a()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def a():
+    n = 3
+    def b():
+        print(n)
+    b()
+
+a()
+`,
+  },
+  {
+    name: 'nested-function-reads-a-parameter-of-the-outer-function',
+    code: `def a(p):
+    def b():
+        print(p)
+    b()
+a(1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def a(p):
+    def b():
+        print(p)
+    b()
+
+a(1)
+`,
+  },
+  {
+    name: 'nested-function-with-nonlocal-stays-in-its-function',
+    code: `def a():
+    n = 3
+    def b():
+        nonlocal n
+        n = 4
+    b()
+    print(n)
+a()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def a():
+    n = 3
+    def b():
+        nonlocal n
+        n = 4
+    b()
+    print(n)
+
+a()
+`,
+  },
+  {
+    name: 'two-nested-functions-of-the-same-name-stay-in-their-functions',
+    code: `def a():
+    def b():
+        print(1)
+    b()
+def c():
+    def b():
+        print(2)
+    b()
+a()
+c()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def a():
+    def b():
+        print(1)
+    b()
+
+def c():
+    def b():
+        print(2)
+    b()
+
+a()
+c()
+`,
+  },
+  {
+    name: 'self-contained-nested-function-keeps-its-conversion',
+    code: `def a():
+    def b():
+        print(1)
+    b()
+a()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def b():
+    print(str(1))
+
+def a():
+    b()
+
+a()
+`,
+  },
+  // steamicc/interfaces#333, review of the batch
+  {
+    // `_` bound only by a raw comprehension or lambda is not the variable of the program: the loop stays blocks
+    name: 'name-bound-by-a-raw-comprehension-is-not-a-program-variable',
+    code: `for _ in range(3):
+    print("x")
+l = [0 for _ in range(3)]
+m = lambda _: 1
+`,
+    expectTypes: ['controls_repeat'],
+    allowGeneric: true,
+    regenMustInclude: ['for count in range(3):\n'],
+  },
+  {
+    // an import on several lines is written once, as one block
+    name: 'multi-line-import-is-restored-once',
+    code: `from math import (
+    sqrt,
+    floor,
+)
+print(sqrt(4))
+`,
+    expectTypes: ['math_single'],
+    allowGeneric: true,
+    countTypes: { untranslatable_block: 1 },
+    regenMustInclude: ['from math import (\n    sqrt,\n    floor,\n)\n'],
+  },
+  {
+    // the blocks write `utime.*`: a variable `time` does not matter when the program only uses utime
+    name: 'time-variable-does-not-stop-utime-blocks',
+    code: `import utime
+time = 3
+utime.sleep_ms(3)
+print(time + utime.ticks_ms())
+`,
+    expectTypes: ['io_pause', 'io_initChronometer_simple'],
+    allowGeneric: true,
+  },
+  {
+    name: 'function-renamed-by-the-generator-stays-code-with-its-calls',
+    code: `def input(p):
+    return p + 1
+x = [input(i) for i in range(3)]
+print(input(2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['input2'],
+    regenOrder: ['def input(p):\n', 'x = [input(i) for i in range(3)]\n', 'print(str(input(2)))\n'],
+  },
+  {
+    name: 'function-with-an-accent-stays-code-with-its-calls',
+    code: `def lire_entrée(p):
+    return p + 1
+x = [lire_entrée(i) for i in range(3)]
+print(lire_entrée(2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustExclude: ['entr_C3_A9e'],
+    regenOrder: ['def lire_entrée(p):\n', 'x = [lire_entrée(i) for i in range(3)]\n', 'print(str(lire_entrée(2)))\n'],
+  },
+  {
+    name: 'functions-that-differ-by-case-stay-code',
+    code: `def Foo():
+    print(1)
+def foo():
+    print(2)
+Foo()
+foo()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def Foo():
+    print(1)
+
+def foo():
+    print(2)
+
+Foo()
+foo()
+`,
+  },
   // END pin blocks
+  {
+    // steamicc/interfaces#333: the function is kept as code because a raw list calls it, and its body then names
+    // `entrée`, which must stay code too: the rule is applied until no new name appears
+    name: 'renamed-name-found-in-a-function-kept-as-code',
+    code: `entrée = 5
+def lire_entrée(p):
+    return p + entrée
+valeurs = [lire_entrée(i) for i in range(2)]
+print(valeurs)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def lire_entrée(p):
+    return p + entrée
+
+entrée = 5
+valeurs = [lire_entrée(i) for i in range(2)]
+print(str(valeurs))
+`,
+  },
 ];
 
 const tab = await openTab();
