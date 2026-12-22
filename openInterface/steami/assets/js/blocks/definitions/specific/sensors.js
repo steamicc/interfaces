@@ -279,7 +279,12 @@ Blockly.Constants.defineSteamiBlocks('actuators_blocks', {
 
 Blockly.Constants.defineSteamiBlocks('text_blocks', {
     text_steami_getKeyFromText: { args: ['TEXT:String'], output: 'Array' },
-    text_steami_getCharacterCode: { args: ['TEXT:String'], output: 'Number' }
+    text_steami_getCharacterCode: { args: ['TEXT:String'], output: 'Number' },
+    // A number written with a fixed number of decimals: '{:.Nf}'.format(x), N from 0 to 6
+    text_steami_formatDecimals: {
+        args: ['VALUE:Number', { type: 'field_number', name: 'DECIMALS', value: 1, min: 0, max: 6, precision: 1 }],
+        output: 'String'
+    }
 });
 
 Blockly.Constants.defineSteamiBlocks('math_blocks', {

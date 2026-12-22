@@ -1171,6 +1171,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'text_comment',
                     'text',
                     'text_join',
+                    'text_steami_formatDecimals',
                     'text_newline',
                     'text_append'
                 ]

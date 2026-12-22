@@ -83,6 +83,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_steami_usbSetName": this.Set.text("NAME", "DATA") + this.Set.text("EXT", "CSV"),
             "communication_steami_usbGetNameResult": this.Set.text("NAME", "DATA") + this.Set.text("EXT", "CSV"),
             "communication_steami_usbWrite": this.Set.text("TEXT", "{hello}"),
+            "text_steami_formatDecimals": this.Set.number("VALUE", 21.456),
             "text_steami_getCharacterCode": this.Set.text("TEXT", "A"),
             "text_steami_getKeyFromText": this.Set.text("TEXT", "(33, 7)"),
             "math_RSA_generate_keys": this.Set.number("PRIME_LENGTH", 16),
