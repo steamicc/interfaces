@@ -3447,7 +3447,12 @@ function decimalsNode(value, count) {
 
 utils.callInterceptors.push((node, parent, p2b) => {
 	const callee = node.children[0];
-	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format' || isTextJoinFormat(node)) return null;
+	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format') return null;
+	// a comment between the arguments would be lost, with the text join as with any block
+	if (node.children.some((child) => child.type === 'argument_list' && child.children?.some((c) => c.type === 'comment'))) {
+		return p2b.untranslatableExpression(node);
+	}
+	if (isTextJoinFormat(node)) return null;
 	const items = plainFormatItems(node);
 	if (items?.length === 1 && items[0].type === 'learned_block') return items[0].block;
 	if (items) return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, items, null);

@@ -1036,6 +1036,31 @@ g()
     regenMustInclude: ['def f(sleep_ms):\n    from time import sleep_ms\n    sleep_ms(10)\n', 'sleep_ms = autre\n    sleep_ms(10)'],
   },
   {
+    // steamicc/interfaces#331: the comments between the arguments of a multi-line format() call were lost.
+    name: 'format-with-comments-between-arguments-stays-raw',
+    code: `a = 1
+b = 2
+print('{} et {}'.format(
+    a,  # premier
+    b,  # second
+))
+texte = '{} / {}'.format(
+    a,  # un
+    b,
+)
+joint = ('{}' * 3).format(
+    texte,
+    texte,  # deux
+    texte,
+)
+valeur = '{:.2f}'.format(  # decimales
+    a)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['# premier', '# second', '# un', '# deux', '# decimales'],
+  },
+  {
     // A name that raw code still uses keeps its place in the import.
     name: 'time-import-partial-keeps-used-name',
     code: `from time import ticks_ms, ticks_diff
