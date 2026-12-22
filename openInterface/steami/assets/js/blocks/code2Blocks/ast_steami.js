@@ -3192,7 +3192,12 @@ function isMathNameRebound(code, name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
 	if (analysis && (analysis.moduleBindingCount(name) > 1 || analysis.isShadowed(name, currentCallNode))) return true;
 	const word = escapeRegExp(name);
-	const withoutImports = code.replace(/^(?:import\s+math|from\s+math\s+import\s+[^\n]*)[ \t]*(?:#[^\n]*)?$/gm, '');
+	// `import math` and `import os, math` bind the module itself (steamicc/interfaces#333): the line keeps its other
+	// items, which can rebind the name (`import math, os as math`)
+	const withoutImports = code
+		.replace(/^from\s+math\s+import\s+[^\n]*[ \t]*(?:#[^\n]*)?$/gm, '')
+		.replace(/^import[ \t]+[^\n#;\\]+/gm, (line) => 'import ' + line.slice('import'.length).split(',')
+			.filter((item) => item.trim() !== 'math').join(','));
 	return [
 		new RegExp(`^\\s*([\\w.]+\\s*,\\s*)*${word}\\s*(,\\s*[\\w.]+\\s*)*(=(?!=)|[-+*/%]=)`, 'm'),
 		new RegExp(`\\bdef\\s+${word}\\b`),
@@ -3204,7 +3209,10 @@ function isMathNameRebound(code, name) {
 
 function mathImports(code, form) {
 	const text = String(code || '');
-	if (form === 'module') return /^import\s+math[ \t]*(?:#[^\n]*)?$/m.test(text);
+	if (form === 'module') {
+		return [...text.matchAll(/^import[ \t]+([^\n#;\\]+?)[ \t]*(?:#[^\n]*)?$/gm)]
+			.some((match) => match[1].split(',').some((item) => item.trim() === 'math'));
+	}
 	return [...text.matchAll(/^from\s+math\s+import\s+(\([^)]*\)|[^\n]+)/gm)].some((match) => {
 		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['math']);
 		return parsed?.names.some(({ name, bound }) => name === 'isnan' && bound === 'isnan');

@@ -4818,6 +4818,65 @@ print(math.isnan(1))
     allowGeneric: true,
     regenMustInclude: ['isnan(1)'],
   },
+  {
+    // steamicc/interfaces#333: `import os, math` imports math too; the import of os stays in the program
+    name: 'isnan-after-import-of-several-modules',
+    code: `import os, math
+cap = float('nan')
+print(math.isnan(cap))
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
+  },
+  {
+    name: 'isnan-after-import-of-math-among-others-with-a-comment',
+    code: `import math, os  # outils
+cap = float('nan')
+print(math.isnan(cap))
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import math, os', 'math.isnan(cap)'],
+  },
+  {
+    // `import os as math` binds math to os, whatever else the line imports
+    name: 'isnan-with-math-bound-by-an-import-as-stays-code',
+    code: `import math
+import os as math
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import os as math', 'math.isnan(1)'],
+  },
+  {
+    name: 'isnan-with-math-rebound-in-a-multiple-import-stays-code',
+    code: `import math, os as math
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import math, os as math', 'math.isnan(1)'],
+  },
+  {
+    // Windows line ends: the editor keeps them, the conversion reads the program with \n
+    name: 'isnan-in-a-program-with-crlf-line-ends',
+    code: 'import math\r\ncap = float(\'nan\')\r\nprint(math.isnan(cap))\r\n',
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(cap)'],
+    regenMustExclude: ['\r'],
+  },
+  {
+    name: 'isnan-after-import-of-several-modules-in-a-program-with-crlf-line-ends',
+    code: 'import os, math\r\ncap = float(\'nan\')\r\nprint(math.isnan(cap))\r\n',
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
+  },
   // Decimals block (text_steami_formatDecimals): '{:.Nf}'.format(x), N from 0 to 6.
   {
     name: 'decimals-alone',
