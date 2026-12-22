@@ -3304,6 +3304,33 @@ wrapPrototype('isnan', function (type, identifier, values, mutations, args) {
 	return makeBlock('math_steami_isNaN', {}, { NUM: args[0] });
 });
 
+// The blocks that stand for a function of Python or of the math module called by its bare name. A call of such a name
+// is that block only when the program does not bind the name itself: a variable, a lambda, a parameter, a loop variable
+// or an import from another module (`sqrt = lambda a: a * 2`, `def g(sqrt)`, `from mymath import sqrt`, `print = 5`).
+// The call then stays code. `from math import sqrt` (the only binding of the name) keeps the block. A function that the
+// program defines is handled by the call of that function (steamicc/interfaces#343).
+const BARE_FUNCTION_BLOCKS = new Set(['print', 'str', 'int', 'float', 'bool', 'long', 'type', 'len', 'sum', 'max', 'min', 'list',
+	'ord', 'round', 'map', 'Exception', 'sqrt', 'atan2']);
+const BARE_MATH_FUNCTIONS = new Set(['sqrt', 'atan2']);
+
+function fromMathBinds(code, name) {
+	return [...String(code || '').matchAll(/^from\s+math\s+import\s+(\([^)]*\)|[^\n]+)/gm)].some((match) => {
+		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['math']);
+		return parsed?.names.some((item) => item.name === name && item.bound === name);
+	});
+}
+
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node?.children?.[0];
+	const name = callee?.type === 'identifier' ? callee.text : null;
+	if (!name || !BARE_FUNCTION_BLOCKS.has(name) || (p2b._functions && Object.hasOwn(p2b._functions, name))) return null;
+	const analysis = getSteamiClassAnalysis(p2b);
+	if (!analysis) return null;
+	const bindings = analysis.moduleBindingCount(name);
+	const own = bindings === 1 && BARE_MATH_FUNCTIONS.has(name) && fromMathBinds(p2b.code, name);
+	return analysis.isShadowed(name, node) || (bindings > 0 && !own) ? p2b.untranslatableExpression(node) : null;
+});
+
 // Python constructs that the generic translation gets wrong in STeaMi programs.
 
 // The argument filtering of the generic call translation cannot represent
@@ -4558,6 +4585,13 @@ utils.callInterceptors.unshift((node, parent, p2b) => {
 	if (typeof generic !== 'function') warnMissingOverride('resolveBlockType');
 	if (typeof generic === 'function' && !generic.steamiTimeRebound) {
 		const withoutLearned = function (node, parent = null, grandParent = null) {
+			// the learned block of a call (`print(x)`) is written from the text of the call: not for a name that the program binds
+			const analysis = typeof node?.text === 'string' && node.type !== 'block' ? getSteamiClassAnalysis(this) : null;
+			if (analysis && [...node.text.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)].some(([, name]) => BARE_FUNCTION_BLOCKS.has(name)
+				&& !(this._functions && Object.hasOwn(this._functions, name))
+				&& (analysis.moduleBindingCount(name) > 0 || analysis.isShadowed(name, node)))) {
+				return this.getNodeBlockType(node, parent, grandParent);
+			}
 			const others = renamedNamesOf(this)?.others;
 			if (others && (others.has('utime') || (others.has('time') && /\btime\./.test(node?.text || ''))) && typeof node?.text === 'string' && node.type !== 'block') {
 				const imported = [...(getSteamiClassAnalysis(this)?.timeNames.keys() || [])];

@@ -6397,6 +6397,63 @@ print(type(n))
     expectTypes: ['variables_type_of'],
     regenMustInclude: ['print(str(type(n)))\n'],
   },
+  // steamicc/interfaces#343: a name that the program binds (a variable, a parameter, another import) is not the block
+  // of the same name: `sqrt` was replaced by `math.sqrt`, `print` by the builtin
+  {
+    name: 'variable-named-like-a-math-block-stays-a-call-of-the-variable',
+    code: `sqrt = lambda a: a * 2
+print(sqrt(4))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_single'],
+    regenMustInclude: ['sqrt = lambda a: a * 2\n', 'print(str(sqrt(4)))\n'],
+    regenMustExclude: ['math.sqrt', 'import math'],
+  },
+  {
+    name: 'parameter-named-like-a-math-block-stays-a-call-of-the-parameter',
+    code: `def g(sqrt):
+    return sqrt(4)
+print(g(abs))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_single'],
+    regenMustInclude: ['def g(sqrt):\n    return sqrt(4)\n'],
+    regenMustExclude: ['math.sqrt', 'import math'],
+  },
+  {
+    name: 'name-imported-from-another-module-is-not-the-math-block',
+    code: `from mymath import sqrt
+print(sqrt(4))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_single'],
+    regenMustInclude: ['from mymath import sqrt\n', 'print(str(sqrt(4)))\n'],
+    regenMustExclude: ['math.sqrt', 'import math'],
+  },
+  {
+    name: 'name-imported-from-math-stays-the-math-block',
+    code: `from math import sqrt
+print(sqrt(4))
+`,
+    expectTypes: ['math_single'],
+    allowGeneric: true,
+    regenMustInclude: ['math.sqrt(4)'],
+  },
+  {
+    name: 'print-rebound-by-the-program-is-not-the-builtin',
+    code: `print = 5
+x = 2
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_serialWrite'],
+    regenOrder: ['print = 5\n', 'x = 2\n', 'print(x)\n'],
+    regenMustExclude: ['print2'],
+  },
 ];
 
 const tab = await openTab();
