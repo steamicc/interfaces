@@ -403,6 +403,7 @@ function analyzeThreeAxisSensors(p2b) {
 
 	// Find candidate top-level unconditional zero-arg initializations.
 	const candidates = new Map();
+	const plainOutputs = new Set();
 	topLevel.forEach((stmt, stmtIndex) => {
 		if (stmt.type !== 'expression_statement' || stmt.children?.length !== 1) return;
 		const assign = stmt.children[0];
@@ -3959,12 +3960,37 @@ function pinOfCall(call) {
 	return mode ? { pin: `'${name}'`, mode } : null;
 }
 
+// A `Pin(...)` that the blocks refuse but whose `.on()` and `.off()` the previous conversion writes right (a digital
+// write block of the same pin, an output): the literal name is in the list of the pins, the mode is `Pin.OUT` (by
+// position or `mode=`), and the only other argument is `value=`. Any other form made it write another pin or mode.
+function isPlainOutputPin(call) {
+	if (call?.type !== 'call' || call.children?.length !== 2) return false;
+	const [callee, argList] = call.children;
+	if (callee?.type !== 'identifier' || callee.text !== 'Pin' || argList?.type !== 'argument_list') return false;
+	const items = (argList.children || []).filter((c) => !['(', ')', ','].includes(c.type));
+	if ((argList.children || []).some((c) => c.type === 'comment')) return false;
+	const digital = typeof BOARD_DEFAULT !== 'undefined' ? Blockly?.Constants?.Pins?.digital?.[BOARD_DEFAULT] : null;
+	const name = plainStringValue(items[0]);
+	if (!name || !Array.isArray(digital) || !digital.some(([, value]) => value === `'${name}'`)) return false;
+	const rest = items.slice(1);
+	const positional = rest.filter((c) => c.type !== 'keyword_argument');
+	const keywords = rest.filter((c) => c.type === 'keyword_argument');
+	const keyword = (node) => node.children?.find((c) => c.type === 'identifier')?.text;
+	const valueOf = (node) => node.children?.[node.children.length - 1]?.text.replace(/\s+/g, '');
+	if (rest.some((c) => !['keyword_argument', 'attribute'].includes(c.type)) || positional.length > 1) return false;
+	const modes = [...positional.map((c) => c.text.replace(/\s+/g, '')),
+		...keywords.filter((c) => keyword(c) === 'mode').map(valueOf)];
+	return modes.length === 1 && modes[0] === 'Pin.OUT' && keywords.every((c) => ['mode', 'value'].includes(keyword(c)))
+		&& keywords.filter((c) => keyword(c) === 'value').length <= 1;
+}
+
 function analyzePins(p2b) {
-	const result = { variables: new Map(), assignments: new Map() };
+	const result = { variables: new Map(), assignments: new Map(), previous: new Set() };
 	const top = p2b?._moduleChildren;
 	if (!Array.isArray(top)) return result;
 	const bindings = new Map();
 	const candidates = new Map();
+	const plainOutputs = new Set();
 	let unknown = false;
 	const bind = (name, node) => {
 		if (!bindings.has(name)) bindings.set(name, []);
@@ -3987,6 +4013,7 @@ function analyzePins(p2b) {
 					&& assign.children[0]?.type === 'identifier') {
 					const info = pinOfCall(assign.children[2]);
 					if (info) candidates.set(assign, info);
+					if (isPlainOutputPin(assign.children[2])) plainOutputs.add(assign);
 				}
 				break;
 			}
@@ -4050,6 +4077,10 @@ function analyzePins(p2b) {
 	};
 	walk({ children: top });
 	if (unknown) return result;
+	// the variables whose `.on()` and `.off()` keep the previous conversion: bound once, to a plain output pin
+	for (const [name, nodes] of bindings) {
+		if (nodes.length === 1 && plainOutputs.has(nodes[0])) result.previous.add(name);
+	}
 	// `Pin` is the one of `from machine import Pin`, at the top of the program
 	const pinBindings = bindings.get('Pin') || [];
 	if (pinBindings.length !== 1 || !top.includes(pinBindings[0])) return result;
@@ -4094,14 +4125,18 @@ function pinBlock(type, name, statementsNode, fields = {}) {
 }
 
 // A call on a variable: the block of the pin it holds, or null when the variable is not a pin of the program. A pin
-// that the blocks cannot write back (`Pin('P99', Pin.OUT)`, `Pin('P0', mode=Pin.OUT)`) keeps its calls as code too:
-// the core would otherwise turn them into the call of another pin.
+// that the blocks cannot write back keeps its calls as code, unless it is a plain output (`mode=Pin.OUT`, `value=1`)
+// that the previous conversion handles right: the core would otherwise turn the calls into those of another pin or mode
+// (`Pin('P99', Pin.OUT)`, `Pin(5, Pin.OUT)`, `Pin('P0', Pin.OPEN_DRAIN)`...).
 function pinCall(method, identifier, statementsNode, parent, build) {
 	const callee = currentCallNode?.children?.[0];
 	if (callee?.type !== 'attribute' || callee.children?.length !== 3 || callee.children[0]?.type !== 'identifier'
 		|| callee.children[0].text !== identifier || callee.children[2]?.text !== method) return null;
-	const isPin = getPinAnalysis(utils.python2Blocks)?.variables.has(identifier);
+	const analysis = getPinAnalysis(utils.python2Blocks);
+	const isPin = analysis?.variables.has(identifier);
 	if (!isPin && utils.python2Blocks._classes?.[identifier]?.className !== 'Pin') return null;
+	// a pin of the previous conversion, which writes it right for on() and off()
+	if (!isPin && (method === 'on' || method === 'off') && analysis?.previous.has(identifier)) return null;
 	const block = isPin && !lostArguments(statementsNode) ? build(splitArgs(statementsNode)) : null;
 	return block || rawCall(`${identifier}.${method}`, statementsNode);
 }

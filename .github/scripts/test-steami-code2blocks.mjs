@@ -4750,15 +4750,120 @@ led.on()
     regenMustInclude: ['Pin(nom, Pin.OUT)', 'led.on()'],
   },
   {
-    name: 'pin-keyword-stays-raw',
+    // The literal name is in the list and the pin is a plain output: the previous conversion is kept (a digital write
+    // block on the same pin, which writes `p0 = machine.Pin('P0', machine.Pin.OUT)`), as on the base of the pin blocks.
+    name: 'pin-keyword-mode-keeps-previous-conversion',
     code: `from machine import Pin
 led = Pin('P0', mode=Pin.OUT)
 led.on()
+led.off()
+`,
+    expectTypes: ['io_writeDigitalPin'],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", "p0 = machine.Pin('P0', machine.Pin.OUT)", 'p0.on()', 'p0.off()'],
+  },
+  {
+    name: 'pin-value-argument-keeps-previous-conversion',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT, value=1)
+led.on()
+led.off()
+`,
+    expectTypes: ['io_writeDigitalPin'],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
+    regenMustInclude: ["led = Pin('P0', Pin.OUT, value=1)", "p0 = machine.Pin('P0', machine.Pin.OUT)", 'p0.on()', 'p0.off()'],
+  },
+  {
+    // The previous conversion writes another pin or another mode for these: the calls stay code.
+    name: 'pin-first-argument-not-in-list-stays-raw',
+    code: `from machine import Pin
+a = Pin(5, Pin.OUT)
+a.on()
+b = Pin()
+b.on()
+c = Pin('p0', Pin.OUT)
+c.off()
 `,
     expectTypes: [],
     allowGeneric: true,
-    forbiddenTypes: ['io_steami_pin', 'io_steami_pinOnOff', 'io_writeDigitalPin'],
-    regenMustInclude: ["Pin('P0', mode=Pin.OUT)", 'led.on()'],
+    forbiddenTypes: ['io_writeDigitalPin', 'io_steami_pinOnOff'],
+    regenMustInclude: ['a.on()\n', 'b.on()\n', 'c.off()\n'],
+    regenMustExclude: ['machine.Pin('],
+  },
+  {
+    name: 'pin-other-mode-or-pull-keeps-calls-raw',
+    code: `from machine import Pin
+a = Pin('P0', Pin.OPEN_DRAIN)
+a.on()
+b = Pin('P1')
+b.on()
+c = Pin('P2', Pin.OUT, Pin.PULL_UP)
+c.on()
+d = Pin('P3', Pin.IN, value=1)
+d.off()
+e = Pin('P4', Pin.OUT, drive=1)
+e.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_writeDigitalPin', 'io_steami_pinOnOff'],
+    regenMustInclude: ['a.on()\n', 'b.on()\n', 'c.on()\n', 'd.off()\n', 'e.on()\n'],
+    regenMustExclude: ['machine.Pin('],
+  },
+  {
+    // value() has no previous conversion: its calls stay code for a pin the blocks refuse.
+    name: 'pin-refused-value-calls-stay-raw',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT, value=1)
+led.value(0)
+x = led.value()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_pinWrite', 'io_steami_pinRead', 'io_readDigitalPin'],
+    regenMustInclude: ['led.value(0)\n', 'x = led.value()\n'],
+  },
+  {
+    name: 'pin-call-with-argument-stays-raw',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.on(1)
+led.off(1)
+led.value(1, 2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_steami_pinOnOff', 'io_steami_pinWrite'],
+    regenMustInclude: ['led.on(1)\n', 'led.off(1)\n', 'led.value(1, 2)\n'],
+  },
+  {
+    // A pin of the module used in a function is the same variable: the blocks name it.
+    name: 'pin-used-in-function',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+def clignoter():
+    led.on()
+    led.off()
+clignoter()
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
+    allowGeneric: false,
+    countTypes: { io_steami_pinOnOff: 2 },
+    regenMustInclude: ["led = Pin('P0', Pin.OUT)", 'def clignoter():\n    led.on()\n    led.off()\n'],
+  },
+  {
+    // The import stays while raw code uses Pin.
+    name: 'pin-import-kept-for-raw-code',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.on()
+autre = Pin('P99', Pin.OUT)
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
+    allowGeneric: true,
+    regenMustInclude: ["autre = Pin('P99', Pin.OUT)", "led = Pin('P0', Pin.OUT)", 'from machine import Pin\n'],
   },
   {
     name: 'pin-unknown-name-stays-raw',
@@ -4843,16 +4948,16 @@ for led2 in range(2):
     regenMustInclude: ['led.on()\n', 'led.value(1)\n', 'led2.on()\n'],
   },
   {
-    // Pin is not the one of machine: nothing is a pin block.
-    name: 'pin-not-imported-from-machine-stays-raw',
+    // Pin is not imported from machine: no pin block, the previous conversion stays (it writes the same pin and mode).
+    name: 'pin-not-imported-from-machine-keeps-previous-conversion',
     code: `import machine
 led = Pin('P0', Pin.OUT)
 led.on()
 `,
-    expectTypes: [],
+    expectTypes: ['io_writeDigitalPin'],
     allowGeneric: true,
     forbiddenTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
-    regenMustInclude: ["led = Pin('P0', Pin.OUT)\n", 'led.on()\n'],
+    regenMustInclude: ["led = Pin('P0', Pin.OUT)\n", "p0 = machine.Pin('P0', machine.Pin.OUT)", 'p0.on()\n'],
   },
   // END pin blocks
 ];
@@ -5315,6 +5420,16 @@ try {
       ),
       include: ['import machine\n', 'from machine import Pin\n', "led = Pin('P0', Pin.OUT)\n", "led2 = Pin('P1', Pin.OUT)\n", 'machine.Pin('],
       exclude: ['from machine import Pin\nfrom machine import Pin'],
+    },
+    {
+      // A value that is not an option is refused by the dropdown when the project opens: the block keeps its default,
+      // so the generator has no unknown mode to meet.
+      name: 'pin block with a mode and a state that are not options keeps the defaults',
+      xml: seq(
+        stmt('variables_set', '<field name="VAR">led</field><value name="VALUE"><block type="io_steami_pin"><field name="PIN">\'P0\'</field><field name="MODE">BOGUS</field></block></value>'),
+        stmt('io_steami_pinOnOff', '<field name="STATE">BOGUS</field><field name="VAR">led</field>'),
+      ),
+      include: ["led = Pin('P0', Pin.OUT)\n", 'led.on()\n'],
     },
     // END pin blocks
     {

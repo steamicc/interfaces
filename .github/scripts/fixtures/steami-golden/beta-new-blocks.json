@@ -878,7 +878,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "pin.on()\n"
+   "python": "led.on()\n"
   },
   {
    "key": "io_steami_pinOnOff|{\"STATE\":\"off\"}|toolbox|0",
@@ -889,7 +889,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "pin.off()\n"
+   "python": "led.off()\n"
   },
   {
    "key": "io_steami_pinWrite|{}|toolbox|0",
@@ -900,7 +900,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "pin.value(0)\n"
+   "python": "led.value(0)\n"
   },
   {
    "key": "io_steami_pinRead|{}|toolbox|0",
@@ -911,7 +911,7 @@
     "v1b",
     "v1c"
    ],
-   "python": "result = pin.value()\n"
+   "python": "result = contact.value()\n"
   },
   {
    "key": "communication_steami_bleScan|{}|toolbox|0",

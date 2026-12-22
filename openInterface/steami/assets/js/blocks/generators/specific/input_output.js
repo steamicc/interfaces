@@ -121,13 +121,13 @@ const STEAMI_PIN_MODES = { OUT: "Pin.OUT", IN: "Pin.IN", IN_PULL_UP: "Pin.IN, Pi
 const steamiPinName = (block) => Blockly.Python.nameDB_.getName(block.getFieldValue("VAR"), Blockly.VARIABLE_CATEGORY_NAME);
 
 Blockly.Python.io_steami_pin = function (block) {
-    const mode = STEAMI_PIN_MODES[block.getFieldValue("MODE")] || STEAMI_PIN_MODES.IN;
+    const mode = STEAMI_PIN_MODES[block.getFieldValue("MODE")];
     Blockly.Python.addImport("machine_Pin", "from machine import Pin");
     return [`Pin(${block.getFieldValue("PIN")}, ${mode})`, Blockly.Python.ORDER_ATOMIC];
 };
 
 Blockly.Python.io_steami_pinOnOff = function (block) {
-    return `${steamiPinName(block)}.${block.getFieldValue("STATE") === "off" ? "off" : "on"}()` + NEWLINE;
+    return `${steamiPinName(block)}.${block.getFieldValue("STATE")}()` + NEWLINE;
 };
 
 Blockly.Python.io_steami_pinWrite = function (block) {
