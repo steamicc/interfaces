@@ -6515,6 +6515,55 @@ print(1)
     allowGeneric: true,
     regenOrder: ['"""Program."""\n', 'import os\n', 'from machine import Pin\n', 'print(str(1))\n'],
   },
+  // steamicc/interfaces#343: a comment inside the brackets of an expression: the operand after it was lost
+  // (`x = 1 + # inside`), or the comment itself
+  {
+    name: 'comment-inside-an-arithmetic-in-parentheses-is-kept',
+    code: `x = (1 +
+     # inside
+     2)
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = (1 +
+     # inside
+     2)
+print(str(x))
+`,
+  },
+  {
+    name: 'comment-after-an-operator-in-a-sum-of-three-is-kept',
+    code: `x = (
+    1 +  # a
+    2 +
+    3
+)
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = (
+    1 +  # a
+    2 +
+    3
+)
+print(str(x))
+`,
+  },
+  {
+    name: 'comment-between-the-items-of-a-list-is-kept',
+    code: `x = [1,  # one
+     2]
+print(x)
+print(1,  # one
+      2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['# one'],
+    regenOrder: ['x = [1,', 'print(1,'],
+  },
 ];
 
 const tab = await openTab();

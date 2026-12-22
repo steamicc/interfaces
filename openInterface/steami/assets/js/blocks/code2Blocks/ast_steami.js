@@ -4765,6 +4765,26 @@ function nestedFunctionsNeedOuterScope(node, p2b) {
 	}
 }
 
+// A comment inside the brackets of an expression is a child of the expression in the syntax tree: the blocks lose it, and
+// an operand that follows it (`x = (1 +` newline `# inside` newline `2)` gave `x = 1 + # inside`: the program is lost).
+// The statement that holds such an expression stays code, comment included (steamicc/interfaces#343).
+const STATEMENTS_WITH_EXPRESSIONS = new Set(['expression_statement', 'return_statement', 'assert_statement', 'raise_statement', 'delete_statement']);
+function holdsComment(node) {
+	return (node?.children || []).some((child) => child.type === 'comment' || (child.type !== 'block' && holdsComment(child)));
+}
+{
+	const p2b = window.Python2Blocks;
+	const blockType = p2b?.getBlockType;
+	if (typeof blockType === 'function' && !blockType.steamiCommentInBrackets) {
+		const keepsComment = function (node, ...rest) {
+			if (STATEMENTS_WITH_EXPRESSIONS.has(node?.type) && holdsComment(node)) return this.untranslatableBlock(node);
+			return blockType.call(this, node, ...rest);
+		};
+		keepsComment.steamiCommentInBrackets = true;
+		p2b.getBlockType = keepsComment;
+	}
+}
+
 // The names of `names` that `node` binds by its own header (a target, a parameter, `as`, `global`): not its body.
 function nodeBindsAny(node, names) {
 	const hit = (target) => {
