@@ -2348,8 +2348,51 @@ x = 1
 y = 2
 `,
     expectTypes: ['variables_global'],
-    allowGeneric: true,
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
     regenMustInclude: ['global x', 'global y', 'x = 1', 'y = 2'],
+    regenMustExclude: ['global x, y'],
+  },
+  {
+    // steamicc/interfaces#321: the statement follows an `if` in the body of a function.
+    name: 'global-several-names-after-if',
+    code: `a = 0
+b = 0
+
+def regler(cond):
+    if cond:
+        print('oui')
+    global a, b
+    a = 1
+    b = 2
+
+regler(True)
+`,
+    expectTypes: ['procedures_defnoreturn', 'variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['global a\n', 'global b\n', 'a = 1', 'b = 2'],
+    regenMustExclude: ['global a, b'],
+  },
+  {
+    // steamicc/interfaces#321: the statement is inside the body of an `if` (Python accepts it).
+    name: 'global-several-names-in-if',
+    code: `a = 0
+b = 0
+
+def regler(cond):
+    if cond:
+        global a, b
+        a = 1
+        b = 2
+
+regler(True)
+`,
+    expectTypes: ['procedures_defnoreturn', 'variables_global'],
+    allowGeneric: false,
+    countTypes: {variables_global: 2},
+    regenMustInclude: ['global a\n', 'global b\n', 'a = 1', 'b = 2'],
+    regenMustExclude: ['global a, b'],
   },
   {
     // steamicc/interfaces#192: an import protected by try stays where it is, as
