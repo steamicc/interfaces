@@ -5315,6 +5315,47 @@ activer()
 x.fill(0)
 `,
   },
+  {
+    // steamicc/interfaces#331: Blockly writes `entrée` as `entr_C3_A9e` in the blocks, not in a call that stays code.
+    name: 'pin-name-that-blockly-rewrites-is-not-a-pin-block',
+    code: `from machine import Pin
+entrée = Pin('P0', Pin.IN, Pin.PULL_UP)
+def rappel(p):
+    print('x')
+entrée.irq(trigger=Pin.IRQ_FALLING, handler=rappel)
+print(entrée.value())
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenMustExclude: ['entr_C3_A9e'],
+    regenOrder: ["entrée = Pin('P0', Pin.IN, Pin.PULL_UP)\n", 'entrée.irq(trigger=Pin.IRQ_FALLING, handler=rappel)\n', 'entrée.value()'],
+  },
+  {
+    name: 'pin-name-reserved-by-the-generator-is-not-a-pin-block',
+    code: `from machine import Pin
+input = Pin('P1', Pin.IN)
+input.irq(handler=None)
+print(input.value())
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenMustExclude: ['input2'],
+    regenOrder: ["input = Pin('P1', Pin.IN)\n", 'input.irq(handler=None)\n', 'input.value()'],
+  },
+  {
+    // a name that the generator keeps is a pin block, with a call that stays code
+    name: 'pin-name-kept-by-the-generator-with-raw-call-is-a-pin-block',
+    code: `from machine import Pin
+entree = Pin('P0', Pin.IN, Pin.PULL_UP)
+entree.irq(handler=None)
+print(entree.value())
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenOrder: ["entree = Pin('P0', Pin.IN, Pin.PULL_UP)\n", 'entree.irq(handler=None)\n', 'entree.value()'],
+  },
   // END pin blocks
 ];
 

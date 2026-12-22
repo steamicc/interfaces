@@ -4038,6 +4038,18 @@ function isPlainOutputPin(call) {
 		&& keywords.filter((c) => keyword(c) === 'value').length <= 1;
 }
 
+// True when the Python generator writes the variable under the name the program gives it: not an accent, not a
+// reserved word (`print`, `input`, `abs`...). A fresh table of names, so that the answer does not depend on the names
+// of a previous generation; without the table, only the plain ASCII names that no builtin takes.
+function generatorKeepsName(name) {
+	try {
+		const names = new Blockly.Names(Blockly.Python.RESERVED_WORDS_);
+		return names.getName(name, Blockly.Variables?.NAME_TYPE ?? 'VARIABLE') === name;
+	} catch {
+		return false;
+	}
+}
+
 function analyzePins(p2b) {
 	const result = { variables: new Map(), assignments: new Map(), previous: new Set() };
 	const top = p2b?._moduleChildren;
@@ -4141,7 +4153,9 @@ function analyzePins(p2b) {
 	const machineImport = pinBindings[0].type === 'import_from_statement' ? parseFromImport(pinBindings[0].text, ['machine']) : null;
 	if (!machineImport?.names.some(({ name, bound }) => name === 'Pin' && bound === 'Pin')) return result;
 	for (const [name, nodes] of bindings) {
-		if (nodes.length === 1 && candidates.has(nodes[0])) {
+		// the blocks write the variable under the name the generator gives it: a pin block for a name that it rewrites
+		// (`entrée` -> `entr_C3_A9e`, `input` -> `input2`) would leave the calls that stay code on another name
+		if (nodes.length === 1 && candidates.has(nodes[0]) && generatorKeepsName(name)) {
 			result.variables.set(name, candidates.get(nodes[0]));
 			result.assignments.set(nodes[0], candidates.get(nodes[0]));
 		}
