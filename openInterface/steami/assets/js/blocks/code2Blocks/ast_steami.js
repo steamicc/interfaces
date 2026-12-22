@@ -3260,9 +3260,49 @@ function isTextJoinFormat(node) {
 		&& args.length >= 3 && args.every((arg) => arg.type === 'string' || arg.type === 'identifier');
 }
 
+// A `.format()` whose fields are all `{}` (`'Nombre : {}'.format(n)`) is a text
+// join: the texts between the fields and the arguments, in order. `{{` and `}}`
+// are the text `{` and `}`. Any other field (`{0}`, `{nom}`, `{:.1f}`), a stray
+// brace, a text with an escape sequence or an argument that is not a plain
+// positional value gives null: the call stays as code, with no text lost.
+function plainFormatItems(node) {
+	const callee = node.children[0];
+	const template = plainStringValue(callee.children[0]);
+	const args = callArgs(node);
+	if (template === null || args.length === 0
+		|| args.some((arg) => ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(arg.type))) return null;
+	const texts = [''];
+	let fields = 0;
+	for (let i = 0; i < template.length; i++) {
+		const pair = template.slice(i, i + 2);
+		if (pair === '{{' || pair === '}}') {
+			texts[fields] += template[i];
+			i++;
+		} else if (pair === '{}') {
+			fields++;
+			texts.push('');
+			i++;
+		} else if (template[i] === '{' || template[i] === '}') {
+			return null;
+		} else {
+			texts[fields] += template[i];
+		}
+	}
+	if (fields !== args.length) return null;
+	const items = [];
+	args.forEach((arg, i) => {
+		if (texts[i] !== '') items.push(strNode(texts[i]));
+		items.push(arg);
+	});
+	if (texts[fields] !== '') items.push(strNode(texts[fields]));
+	return items;
+}
+
 utils.callInterceptors.push((node, parent, p2b) => {
 	const callee = node.children[0];
 	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format' || isTextJoinFormat(node)) return null;
+	const items = plainFormatItems(node);
+	if (items) return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, items, null);
 	return p2b.untranslatableExpression(node);
 });
 
