@@ -236,6 +236,12 @@ Blockly.Python.math_steami_quotient = function (block) {
     return [`${input("DIVIDEND", "0")} // ${input("DIVISOR", "1")}`, Blockly.Python.ORDER_MULTIPLICATIVE];
 };
 
+// True when a number is NaN (a sensor that has no value, such as a compass without calibration, returns it)
+Blockly.Python.math_steami_isNaN = function (block) {
+    Blockly.Python.addImport('math', IMPORT_MATH);
+    return [`math.isnan(${steamiInput(block, "NUM", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 // A threshold or a limit is written in the call only when it is not the default of the library
 function steamiDefaultOmitted(block, name, byDefault) {
     const value = steamiValue(block, name, byDefault);

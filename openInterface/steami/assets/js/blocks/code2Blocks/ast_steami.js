@@ -3125,6 +3125,38 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	return null;
 });
 
+// math.isnan(x), also written isnan(x) after `from math import isnan`: the block that writes it. The name must be
+// the one of the math module: not rebound by an assignment, a parameter, a loop variable or another import.
+function isMathNameRebound(code, name) {
+	const word = escapeRegExp(name);
+	const withoutImports = code.replace(/^(?:import\s+math|from\s+math\s+import\s+[^\n]*)[ \t]*(?:#[^\n]*)?$/gm, '');
+	return [
+		new RegExp(`^\\s*([\\w.]+\\s*,\\s*)*${word}\\s*(,\\s*[\\w.]+\\s*)*(=(?!=)|[-+*/%]=)`, 'm'),
+		new RegExp(`\\bdef\\s+${word}\\b`),
+		new RegExp(`\\bdef\\s+\\w+\\s*\\([^)]*\\b${word}\\b`),
+		new RegExp(`\\bfor\\s+[^\\n]*\\b${word}\\b[^\\n]*\\bin\\b`),
+		new RegExp(`\\b(global|import|as)\\s+[^\\n]*\\b${word}\\b`),
+	].some((re) => re.test(withoutImports));
+}
+
+function mathImports(code, form) {
+	const text = String(code || '');
+	if (form === 'module') return /^import\s+math[ \t]*(?:#[^\n]*)?$/m.test(text);
+	return [...text.matchAll(/^from\s+math\s+import\s+(\([^)]*\)|[^\n]+)/gm)].some((match) => {
+		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['math']);
+		return parsed?.names.some(({ name, bound }) => name === 'isnan' && bound === 'isnan');
+	});
+}
+
+wrapPrototype('isnan', function (type, identifier, values, mutations, args) {
+	const code = String(utils.python2Blocks?.code || '');
+	const known = identifier === 'math' ? mathImports(code, 'module') && !isMathNameRebound(code, 'math')
+		: identifier === null && mathImports(code, 'from') && !isMathNameRebound(code, 'isnan');
+	if (!known || args?.length !== 1 || args[0].type === 'keyword_argument' || args[0].type === 'list_splat'
+		|| args[0].type === 'dictionary_splat') return null;
+	return makeBlock('math_steami_isNaN', {}, { NUM: args[0] });
+});
+
 // Python constructs that the generic translation gets wrong in STeaMi programs.
 
 // The argument filtering of the generic call translation cannot represent
