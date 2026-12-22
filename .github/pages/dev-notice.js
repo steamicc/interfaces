@@ -13,7 +13,7 @@
         fr: {
             title: 'Version de développement',
             intro: 'Cet éditeur est la version de développement de l’éditeur Vittascience pour la carte STeaMi.',
-            warning: 'Il est expérimental : des fonctions peuvent manquer, changer ou mal fonctionner, et les comptes et l’enregistrement des projets ne sont pas disponibles.',
+            warning: 'Il est expérimental : des fonctions peuvent manquer, changer ou mal fonctionner, et il n’y a ni comptes ni projets en ligne. Un projet s’enregistre sur l’ordinateur.',
             official: 'L’éditeur officiel : ',
             multi: 'Deux cartes simulées qui se parlent par Radio : ',
             multiLink: 'deux éditeurs côte à côte',
@@ -22,7 +22,7 @@
         en: {
             title: 'Development version',
             intro: 'This editor is the development version of the Vittascience editor for the STeaMi board.',
-            warning: 'It is experimental: features may be missing, change or misbehave, and accounts and project saving are not available.',
+            warning: 'It is experimental: features may be missing, change or misbehave, and there are no accounts or online projects. A project is saved on the computer.',
             official: 'The official editor: ',
             multi: 'Two simulated boards talking by Radio: ',
             multiLink: 'two editors side by side',
