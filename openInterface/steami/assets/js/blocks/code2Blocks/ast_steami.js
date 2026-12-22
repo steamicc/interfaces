@@ -1296,24 +1296,49 @@ function warnMissingOverride(method) {
 	}
 }
 
-// The method of an object that has the name of a function of the program: `led.off()` with a `def off():` somewhere.
-// The shared conversion cuts `led.off()` into the object and the method, then reads the method as a call of the
-// function of the program: the code became `led.` followed by a second `off()`, and the load failed. The method is
-// converted without the functions of the program: the generic call block, as for any other method.
+// The method of an object, cut from its object by the shared conversion. `led.off()` is cut into `led.` and a second
+// call `off()`, which is read as a call of a bare name: a function of the program (`def off():`), but also a block
+// that takes the name of a method (`foo.sleep(1)` gave `foo.` then the pause block with its argument lost, and the load
+// failed: the rest of the program disappeared; `sleep_ms`, `t.sleep` after `import time as t` did the same). A method
+// is never a bare call: it is converted without the functions of the program, the blocks of its name and the rules of
+// the call interceptors, which read the name of a bare call: the generic call block, as for any other method
+// (steamicc/interfaces#343).
+// The blocks that stand for a bare name (`print`, `list`) or for a statement of the language, and whose translation does
+// not look at the object of the call: `foo.print(1)` was written `print(1)`, and `foo.list(1)` lost its argument. A
+// method of this name is never their block. A test goes over every block name (steamicc/interfaces#343).
+const BARE_ONLY_BLOCKS = new Set(['print', 'print_with_separator', 'list', 'raise_statement', 'define_pin', 'steami_class_init',
+	'round', 'str', 'int', 'float', 'bool', 'long', 'type', 'len', 'map', 'sqrt', 'atan2', 'M_SQRT1_2', 'Exception', 'exception_type',
+	'color_picker', 'HIGH_STATE_BOOL', 'LOW_STATE_BOOL', 'lists_getIndex', 'text_charAt', 'text_reverse', 'text_join_simple',
+	'random_letter', 'math_mean', 'math_median', 'math_modes', 'math_isPrime', 'math_RSA_generate_keys', 'math_RSA_cipher_message',
+	'math_RSA_decipher_message']);
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineCallExpressionBlockType;
 	if (typeof generic === 'function' && !generic.steamiMethodNames) {
 		const methodCall = function (node, ...rest) {
-			const method = node?.children?.some((child) => child.type === 'nestedFieldExpression')
-				? node.children.find((child) => child.type === 'identifier')?.text : null;
-			if (!method || !this._functions || !Object.keys(this._functions).includes(method)) return generic.call(this, node, ...rest);
+			const cut = node?.children?.some((child) => child.type === 'nestedFieldExpression');
+			const callee = node?.children?.[0];
+			const method = cut ? node.children.find((child) => child.type === 'identifier')?.text
+				: callee?.type === 'attribute' && callee.children?.[0]?.type !== 'attribute'
+					? callee.children?.[callee.children.length - 1]?.text : null;
+			if (!method || (!cut && !BARE_ONLY_BLOCKS.has(method))) return generic.call(this, node, ...rest);
 			const functions = this._functions;
-			this._functions = {};
+			const interceptors = utils.callInterceptors;
+			const hadBlock = Object.hasOwn(utils.prototypeBlocks, method);
+			const block = utils.prototypeBlocks[method];
+			if (cut) {
+				if (functions) this._functions = {};
+				utils.callInterceptors = [];
+			}
+			if (hadBlock) delete utils.prototypeBlocks[method];
 			try {
 				return generic.call(this, node, ...rest);
 			} finally {
-				this._functions = functions;
+				if (hadBlock) utils.prototypeBlocks[method] = block;
+				if (cut) {
+					utils.callInterceptors = interceptors;
+					if (functions) this._functions = functions;
+				}
 			}
 		};
 		methodCall.steamiMethodNames = true;
@@ -3190,6 +3215,15 @@ for (const [fn, unit] of [
 	});
 }
 
+// The type block writes `str(type(n))`, a text: `type(n) == int` was always false, and `t = type(n)` held a text. The call
+// stays code, except as the value of a print, where the text prints the same (steamicc/interfaces#343).
+wrapPrototype('type', function (type, identifier, values, mutations, args, statement, parent) {
+	if (identifier !== null && identifier !== undefined) return null;
+	// the statement is the print of this call alone: the parent given is the statement around the print
+	const printed = !!currentCallNode && utils.rmSpaces(parent?.text || '') === `print(${utils.rmSpaces(currentCallNode.text)})`;
+	return printed || !currentCallNode ? null : utils.python2Blocks.untranslatableExpression(currentCallNode);
+});
+
 // The existing chronometer only represents elapsed time from t0.
 for (const module of ['utime', 'time']) {
 	const name = `${module}.ticks_diff`;
@@ -3272,6 +3306,33 @@ wrapPrototype('isnan', function (type, identifier, values, mutations, args) {
 	if (!known || args?.length !== 1 || args[0].type === 'keyword_argument' || args[0].type === 'list_splat'
 		|| args[0].type === 'dictionary_splat') return null;
 	return makeBlock('math_steami_isNaN', {}, { NUM: args[0] });
+});
+
+// The blocks that stand for a function of Python or of the math module called by its bare name. A call of such a name
+// is that block only when the program does not bind the name itself: a variable, a lambda, a parameter, a loop variable
+// or an import from another module (`sqrt = lambda a: a * 2`, `def g(sqrt)`, `from mymath import sqrt`, `print = 5`).
+// The call then stays code. `from math import sqrt` (the only binding of the name) keeps the block. A function that the
+// program defines is handled by the call of that function (steamicc/interfaces#343).
+const BARE_FUNCTION_BLOCKS = new Set(['print', 'str', 'int', 'float', 'bool', 'long', 'type', 'len', 'sum', 'max', 'min', 'list',
+	'ord', 'round', 'map', 'Exception', 'sqrt', 'atan2']);
+const BARE_MATH_FUNCTIONS = new Set(['sqrt', 'atan2']);
+
+function fromMathBinds(code, name) {
+	return [...String(code || '').matchAll(/^from\s+math\s+import\s+(\([^)]*\)|[^\n]+)/gm)].some((match) => {
+		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['math']);
+		return parsed?.names.some((item) => item.name === name && item.bound === name);
+	});
+}
+
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node?.children?.[0];
+	const name = callee?.type === 'identifier' ? callee.text : null;
+	if (!name || !BARE_FUNCTION_BLOCKS.has(name) || (p2b._functions && Object.hasOwn(p2b._functions, name))) return null;
+	const analysis = getSteamiClassAnalysis(p2b);
+	if (!analysis) return null;
+	const bindings = analysis.moduleBindingCount(name);
+	const own = bindings === 1 && BARE_MATH_FUNCTIONS.has(name) && fromMathBinds(p2b.code, name);
+	return analysis.isShadowed(name, node) || (bindings > 0 && !own) ? p2b.untranslatableExpression(node) : null;
 });
 
 // Python constructs that the generic translation gets wrong in STeaMi programs.
@@ -4528,6 +4589,13 @@ utils.callInterceptors.unshift((node, parent, p2b) => {
 	if (typeof generic !== 'function') warnMissingOverride('resolveBlockType');
 	if (typeof generic === 'function' && !generic.steamiTimeRebound) {
 		const withoutLearned = function (node, parent = null, grandParent = null) {
+			// the learned block of a call (`print(x)`) is written from the text of the call: not for a name that the program binds
+			const analysis = typeof node?.text === 'string' && node.type !== 'block' ? getSteamiClassAnalysis(this) : null;
+			if (analysis && [...node.text.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)].some(([, name]) => BARE_FUNCTION_BLOCKS.has(name)
+				&& !(this._functions && Object.hasOwn(this._functions, name))
+				&& (analysis.moduleBindingCount(name) > 0 || analysis.isShadowed(name, node)))) {
+				return this.getNodeBlockType(node, parent, grandParent);
+			}
 			const others = renamedNamesOf(this)?.others;
 			if (others && (others.has('utime') || (others.has('time') && /\btime\./.test(node?.text || ''))) && typeof node?.text === 'string' && node.type !== 'block') {
 				const imported = [...(getSteamiClassAnalysis(this)?.timeNames.keys() || [])];
@@ -4699,6 +4767,85 @@ function nestedFunctionsNeedOuterScope(node, p2b) {
 		restoresImports.steamiTopLevelImports = true;
 		p2b.restoreDroppedStatements = restoresImports;
 	}
+}
+
+// A comment inside the brackets of an expression is a child of the expression in the syntax tree: the blocks lose it, and
+// an operand that follows it (`x = (1 +` newline `# inside` newline `2)` gave `x = 1 + # inside`: the program is lost).
+// The statement that holds such an expression stays code, comment included (steamicc/interfaces#343).
+const STATEMENTS_WITH_EXPRESSIONS = new Set(['expression_statement', 'return_statement', 'assert_statement', 'raise_statement', 'delete_statement']);
+// The header of a compound statement (its condition, its parameters, the range of a loop), not its bodies: the whole
+// statement stays code when a comment is inside the brackets of a header.
+const COMPOUND_STATEMENTS = new Set(['if_statement', 'while_statement', 'for_statement', 'with_statement', 'function_definition',
+	'class_definition', 'try_statement']);
+const HEADER_CLAUSES = new Set(['elif_clause', 'else_clause', 'except_clause', 'except_group_clause', 'finally_clause']);
+function headerHoldsComment(node) {
+	return (node?.children || []).some((child) => {
+		if (child.type === 'block' || child.type === 'comment') return false;
+		return HEADER_CLAUSES.has(child.type) ? headerHoldsComment(child) : holdsComment(child);
+	});
+}
+function holdsComment(node) {
+	return (node?.children || []).some((child) => child.type === 'comment' || (child.type !== 'block' && holdsComment(child)));
+}
+{
+	const p2b = window.Python2Blocks;
+	const blockType = p2b?.getBlockType;
+	if (typeof blockType === 'function' && !blockType.steamiCommentInBrackets) {
+		const keepsComment = function (node, ...rest) {
+			if (definitionsKeptInPlace.has(node)) return this.untranslatableBlock(node);
+			if ((STATEMENTS_WITH_EXPRESSIONS.has(node?.type) && holdsComment(node))
+				|| (COMPOUND_STATEMENTS.has(node?.type) && headerHoldsComment(node))) return this.untranslatableBlock(node);
+			return blockType.call(this, node, ...rest);
+		};
+		keepsComment.steamiCommentInBrackets = true;
+		p2b.getBlockType = keepsComment;
+	}
+}
+
+// A function is defined where the blocks write the functions: before the code of the module. Its decorators and the
+// default values of its parameters are evaluated when it is defined, so a function that reads a name that the code of the
+// module binds (`level = 3` then `def f(x=level)` or `@deco(level)`) stays code at its place, in the start block
+// (steamicc/interfaces#343). The import, the functions and the classes of the program are not such names.
+const definitionsKeptInPlace = new WeakSet();
+function namesReadAtDefinition(node) {
+	const names = new Set();
+	const read = (n) => {
+		if (n.type === 'identifier') names.add(n.text);
+		for (const child of n.children || []) read(child);
+	};
+	const fn = node.type === 'decorated_definition' ? node.children?.find((c) => c.type === 'function_definition') : node;
+	for (const child of node.children || []) if (child.type === 'decorator') read(child);
+	for (const child of fn?.children?.find((c) => c.type === 'parameters')?.children || []) {
+		if (child.type === 'default_parameter' || child.type === 'typed_default_parameter') read(child.children[child.children.length - 1]);
+	}
+	return names;
+}
+{
+	const p2b = window.Python2Blocks;
+	p2b.keepsDefinitionInPlace = function (node) {
+		if (node.type !== 'function_definition' && node.type !== 'decorated_definition') return false;
+		const read = namesReadAtDefinition(node);
+		if (!read.size) return false;
+		const bound = new Set();
+		for (const statement of this._moduleChildren || []) {
+			if (['function_definition', 'decorated_definition', 'import_statement', 'import_from_statement'].includes(statement.type)) continue;
+			const names = [];
+			const collect = (n) => {
+				if (n.type === 'assignment' || n.type === 'augmented_assignment' || n.type === 'named_expression') getTargetIdentifiers(n.children?.[0], names);
+				else if (n.type === 'for_statement' || n.type === 'for_in_clause') {
+					const forIdx = n.children?.findIndex((c) => c.type === 'for');
+					if (forIdx >= 0) getTargetIdentifiers(n.children[forIdx + 1], names);
+				} else if (n.type === 'class_definition') names.push(n.children?.find((c) => c.type === 'identifier')?.text);
+				if (n.type === 'function_definition' || n.type === 'lambda' || n.type === 'class_definition') return;
+				for (const child of n.children || []) collect(child);
+			};
+			collect(statement);
+			for (const name of names) if (name) bound.add(name);
+		}
+		const keeps = [...read].some((name) => bound.has(name));
+		if (keeps) definitionsKeptInPlace.add(node);
+		return keeps;
+	};
 }
 
 // The names of `names` that `node` binds by its own header (a target, a parameter, `as`, `global`): not its body.

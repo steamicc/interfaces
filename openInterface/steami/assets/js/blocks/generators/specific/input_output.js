@@ -144,6 +144,33 @@ Blockly.Python.finish = function (userLoop) {
     return sharedFinishWithPin.call(this, userLoop);
 };
 
+// The imports are written at the head of the program, before the statements of the "on start" block: the docstring of
+// the program, which comes before its imports, went after them, and `from __future__` after the other imports (it must
+// be the first statement after the docstring). The docstring and the `from __future__` lines are put back first
+// (steamicc/interfaces#343).
+const sharedFinishWithHead = Blockly.Python.finish;
+Blockly.Python.finish = function (userLoop) {
+    let docstring = null;
+    try {
+        // the first statements of the "on start" block, up to the docstring: only imports before it
+        let block = Blockly.getMainWorkspace()?.getBlocksByType("on_start", false)[0]?.getInputTargetBlock("DO");
+        while (block && block.type === "untranslatable_block" && /^(import|from)\s/.test(block.getFieldValue("CODE") || "")) {
+            block = block.getNextBlock();
+        }
+        if (block?.type === "comment_docstrings") docstring = `"""${block.getFieldValue("COMMENT")}"""\n`;
+    } catch {
+        docstring = null;
+    }
+    const code = sharedFinishWithHead.call(this, userLoop);
+    const futures = code.match(/^from __future__ import [^\n(]+$/gm) || [];
+    let rest = code;
+    for (const line of futures) rest = rest.replace(line + "\n", "");
+    if (docstring && rest.includes(docstring)) rest = rest.replace(docstring, "");
+    if (!futures.length && !(docstring && rest !== code)) return code;
+    const head = (docstring && code.includes(docstring) ? docstring : "") + futures.map((line) => line + "\n").join("");
+    return head + rest.replace(/^\n+/, head ? "\n" : "");
+};
+
 Blockly.Python.io_steami_pinOnOff = function (block) {
     return `${steamiPinName(block)}.${block.getFieldValue("STATE")}()` + NEWLINE;
 };

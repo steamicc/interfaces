@@ -6275,6 +6275,407 @@ valeurs = [lire_entrée(i) for i in range(2)]
 print(str(valeurs))
 `,
   },
+  // steamicc/interfaces#343: a method named like a block that takes its name by its last part (`sleep`) was cut after
+  // the dot and read as the bare call: the pause block, its argument lost, a load error and the rest of the program lost
+  {
+    name: 'method-named-sleep-keeps-its-argument-and-the-rest',
+    code: `import foo
+foo.sleep(1)
+print(2)
+print(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenExact: `import foo
+
+foo.sleep(1)
+print(str(2))
+print(str(3))
+`,
+  },
+  {
+    name: 'method-named-sleep_ms-of-a-variable-stays-code',
+    code: `moteur = 1
+moteur.sleep_ms(1)
+print(2)
+`,
+    expectTypes: ['variables_set'],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenOrder: ['moteur = 1\n', 'moteur.sleep_ms(1)\n', 'print(str(2))\n'],
+  },
+  {
+    name: 'alias-of-the-time-module-stays-code',
+    code: `import time as t
+t.sleep(1)
+print(2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenOrder: ['import time as t\n', 't.sleep(1)\n', 'print(str(2))\n'],
+  },
+  {
+    name: 'method-named-sleep-with-sleep-imported-from-time',
+    code: `from time import sleep
+sleep(1)
+foo.sleep(2)
+print(3)
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenOrder: ['sleep(1)\n', 'foo.sleep(2)\n', 'print(str(3))\n'],
+  },
+  {
+    name: 'method-named-print-is-not-the-print-function',
+    code: `foo.print(1)
+foo.list(2)
+print(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `foo.print(1)
+foo.list(2)
+print(str(3))
+`,
+  },
+  // steamicc/interfaces#343: a function that can end without a value gives None, not a text
+  {
+    name: 'function-with-a-return-only-in-an-if-ends-with-none',
+    code: `def f(a):
+    if a:
+        return 1
+x = f(0)
+print(x)
+`,
+    expectTypes: ['procedures_defreturn', 'procedures_callreturn', 'logic_null'],
+    allowGeneric: true,
+    forbiddenTypes: ['text'],
+    regenExact: `def f(a):
+    if a:
+        return 1
+    return None
+
+x = f(0)
+print(str(x))
+`,
+  },
+  {
+    name: 'function-with-a-return-in-a-loop-ends-with-none',
+    code: `def f(a):
+    while True:
+        if a:
+            return 1
+print(f(1))
+`,
+    expectTypes: ['procedures_defreturn'],
+    allowGeneric: true,
+    regenMustExclude: ["return ''"],
+    regenMustInclude: ['    return None\n'],
+  },
+  // steamicc/interfaces#343: the type block writes `str(type(n))`, a text: only where a text does the same (a print)
+  {
+    name: 'type-compared-to-a-class-stays-code',
+    code: `n = 3
+if type(n) == int:
+    print(1)
+t = type(n)
+print(t == int)
+`,
+    expectTypes: ['controls_if'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_type_of'],
+    regenMustInclude: ['if type(n) == int:\n', 't = type(n)\n'],
+    regenMustExclude: ['str(type('],
+  },
+  {
+    name: 'type-printed-keeps-its-block',
+    code: `n = 3
+print(type(n))
+`,
+    expectTypes: ['variables_type_of'],
+    regenMustInclude: ['print(str(type(n)))\n'],
+  },
+  // steamicc/interfaces#343: a name that the program binds (a variable, a parameter, another import) is not the block
+  // of the same name: `sqrt` was replaced by `math.sqrt`, `print` by the builtin
+  {
+    name: 'variable-named-like-a-math-block-stays-a-call-of-the-variable',
+    code: `sqrt = lambda a: a * 2
+print(sqrt(4))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_single'],
+    regenMustInclude: ['sqrt = lambda a: a * 2\n', 'print(str(sqrt(4)))\n'],
+    regenMustExclude: ['math.sqrt', 'import math'],
+  },
+  {
+    name: 'parameter-named-like-a-math-block-stays-a-call-of-the-parameter',
+    code: `def g(sqrt):
+    return sqrt(4)
+print(g(abs))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_single'],
+    regenMustInclude: ['def g(sqrt):\n    return sqrt(4)\n'],
+    regenMustExclude: ['math.sqrt', 'import math'],
+  },
+  {
+    name: 'name-imported-from-another-module-is-not-the-math-block',
+    code: `from mymath import sqrt
+print(sqrt(4))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['math_single'],
+    regenMustInclude: ['from mymath import sqrt\n', 'print(str(sqrt(4)))\n'],
+    regenMustExclude: ['math.sqrt', 'import math'],
+  },
+  {
+    name: 'name-imported-from-math-stays-the-math-block',
+    code: `from math import sqrt
+print(sqrt(4))
+`,
+    expectTypes: ['math_single'],
+    allowGeneric: true,
+    regenMustInclude: ['math.sqrt(4)'],
+  },
+  {
+    name: 'print-rebound-by-the-program-is-not-the-builtin',
+    code: `print = 5
+x = 2
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['communication_serialWrite'],
+    regenOrder: ['print = 5\n', 'x = 2\n', 'print(x)\n'],
+    regenMustExclude: ['print2'],
+  },
+  // steamicc/interfaces#343: the functions keep the order of the program: a decorated function (kept as code) was written
+  // before the function that it uses as a decorator
+  {
+    name: 'decorated-function-stays-after-its-decorator',
+    code: `def deco(f):
+    return f
+
+@deco
+def g():
+    print(1)
+
+g()
+`,
+    expectTypes: ['procedures_defreturn'],
+    allowGeneric: true,
+    regenOrder: ['def deco(f):\n', '@deco\ndef g():\n', 'g()\n'],
+  },
+  {
+    name: 'functions-around-a-decorated-function-keep-their-order',
+    code: `def a():
+    print(1)
+
+@deco
+def b():
+    print(2)
+
+def deco(f):
+    return f
+
+def c():
+    print(3)
+`,
+    expectTypes: ['procedures_defnoreturn'],
+    allowGeneric: true,
+    regenOrder: ['def a():\n', '@deco\ndef b():\n', 'def deco(f):\n', 'def c():\n'],
+  },
+  // steamicc/interfaces#343: the docstring and `from __future__` are the first statements of a program: the imports
+  // that the blocks write at the head went before them
+  {
+    name: 'docstring-and-future-import-stay-first',
+    code: `"""Program."""
+from __future__ import print_function
+import os
+x = 1
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ['"""Program."""\n', 'from __future__ import print_function\n', 'import os\n', 'x = 1\n'],
+  },
+  {
+    name: 'docstring-before-the-imports-stays-first',
+    code: `"""Program."""
+import os
+from machine import Pin
+print(1)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ['"""Program."""\n', 'import os\n', 'from machine import Pin\n', 'print(str(1))\n'],
+  },
+  // steamicc/interfaces#343: a comment inside the brackets of an expression: the operand after it was lost
+  // (`x = 1 + # inside`), or the comment itself
+  {
+    name: 'comment-inside-an-arithmetic-in-parentheses-is-kept',
+    code: `x = (1 +
+     # inside
+     2)
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = (1 +
+     # inside
+     2)
+print(str(x))
+`,
+  },
+  {
+    name: 'comment-after-an-operator-in-a-sum-of-three-is-kept',
+    code: `x = (
+    1 +  # a
+    2 +
+    3
+)
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = (
+    1 +  # a
+    2 +
+    3
+)
+print(str(x))
+`,
+  },
+  {
+    name: 'comment-between-the-items-of-a-list-is-kept',
+    code: `x = [1,  # one
+     2]
+print(x)
+print(1,  # one
+      2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['# one'],
+    regenOrder: ['x = [1,', 'print(1,'],
+  },
+  // steamicc/interfaces#343: a comment inside the brackets of the header of a compound statement
+  {
+    name: 'comment-in-an-elif-condition-keeps-the-statement',
+    code: `x = 5
+if x > 9:
+    print(1)
+elif (x > 1 and  # c
+      x < 9):
+    print(2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = 5
+if x > 9:
+    print(1)
+elif (x > 1 and  # c
+      x < 9):
+    print(2)
+`,
+  },
+  {
+    name: 'comment-in-a-while-condition-keeps-the-statement',
+    code: `x = 5
+while (x > 1 and  # c
+       x < 9):
+    x = x + 1
+print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = 5
+while (x > 1 and  # c
+       x < 9):
+    x = x + 1
+print(str(x))
+`,
+  },
+  {
+    name: 'comment-in-the-range-of-a-for-keeps-the-statement',
+    code: `for i in range(3,  # c
+               5):
+    print(i)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `for i in range(3,  # c
+               5):
+    print(i)
+`,
+  },
+  {
+    name: 'comment-in-the-parameters-of-a-def-keeps-the-statement',
+    code: `def f(a,  # c
+      b):
+    return a + b
+
+print(f(1, 2))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(a,  # c
+      b):
+    return a + b
+
+print(str(f(1, 2)))
+`,
+  },
+  // steamicc/interfaces#343: the decorators and the default values of a function are evaluated when it is defined: a
+  // function that reads a name of the module code stays at its place, after that code
+  {
+    name: 'default-value-reading-a-module-variable-keeps-the-function-in-place',
+    code: `level = 3
+
+def f(x=level):
+    return x
+
+print(f())
+`,
+    expectTypes: ['variables_set'],
+    allowGeneric: true,
+    regenOrder: ['level = 3\n', 'def f(x=level):\n', 'print(str(f()))\n'],
+  },
+  {
+    name: 'decorator-reading-a-module-variable-keeps-the-function-in-place',
+    code: `def deco(n):
+    return lambda f: f
+
+level = 3
+
+@deco(level)
+def g():
+    print(1)
+
+g()
+`,
+    expectTypes: ['variables_set'],
+    allowGeneric: true,
+    regenOrder: ['def deco(n):\n', 'level = 3\n', '@deco(level)\ndef g():\n', 'g()\n'],
+  },
+  {
+    name: 'default-value-reading-an-import-keeps-the-function-with-the-functions',
+    code: `import math
+
+def h(x=math.pi):
+    return x
+
+print(h())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ['import math\n', 'def h(x=math.pi):\n', 'print(str(h()))\n'],
+  },
 ];
 
 const tab = await openTab();
@@ -6362,6 +6763,113 @@ try {
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
+    }
+  }
+
+  // steamicc/interfaces#343: a method of any object that has the name of a block (the names that the blocks take by
+  // their last part: every name of the prototype blocks) is a call that nothing translates: nothing lost, the same text
+  {
+    const names = await tab.evaluate(`(async () => {
+      const u = (await import('/openInterface/interfaces/assets/js/code2blocks/python/utils/utils.js')).default;
+      return Object.keys(u.prototypeBlocks).filter(name => /^[A-Za-z_]\\w*$/.test(name));
+    })()`);
+    const convert = (code) => tab.evaluate(`(async () => {
+      const p2b = window.Python2Blocks; const ws = Blockly.getMainWorkspace();
+      const errors = []; const consoleError = console.error; console.error = (...args) => { errors.push(args.map(String).join(' ')); };
+      ws.clear(); p2b.code = ${JSON.stringify(code)};
+      try { p2b.injectBlocks(); } catch (e) { errors.push(String(e)); } finally { console.error = consoleError; }
+      const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
+      return {errors, regen};
+    })()`);
+    // the shapes of a method call: statement, value, argument of print, condition, no argument, chain, in a function
+    const shapes = [
+      (n) => `import foo\nfoo.${n}(1)\nprint(2)\n`,
+      (n) => `import foo\nr = foo.${n}(3)\nprint(r)\n`,
+      (n) => `import foo\nprint(foo.${n}(1))\nprint(2)\n`,
+      (n) => `import foo\nif foo.${n}(1.5):\n    print(2)\n`,
+      (n) => `import foo\nfoo.${n}()\nprint(2)\n`,
+      (n) => `import foo\nr = foo.${n}()\nprint(r)\n`,
+      (n) => `import foo\na = foo\na.b.${n}(1)\nprint(2)\n`,
+      (n) => `import foo\ndef f(x):\n    return foo.${n}(x)\nprint(f(2))\n`,
+    ];
+    const broken = [];
+    for (const shape of shapes) {
+      const reference = (await convert(shape('zzz_unknown'))).regen;
+      // `title` is a method of text with its own block, which takes no argument: `foo.title(1)` is not a program
+      for (const name of names.filter((n) => n !== 'title')) {
+        const res = await convert(shape(name));
+        if (res.errors.length || res.regen !== reference.replaceAll('zzz_unknown', name)) {
+          broken.push(`${name} in ${JSON.stringify(shape('N'))}: ${JSON.stringify(res.regen)} ${res.errors.join(' ')}`);
+        }
+      }
+    }
+    // a method called on the module that the program imports under another name stays code too
+    const aliased = (await convert('import cmath\nprint(cmath.sqrt(-4))\nr = cmath.round(1.5)\n')).regen;
+    if (aliased !== 'import cmath\n\nprint(str(cmath.sqrt(-4)))\nr = cmath.round(1.5)\n') broken.push('cmath: ' + JSON.stringify(aliased));
+    const familyOk = names.length > 100 && broken.length === 0;
+    console.log(`${familyOk ? 'PASS' : 'FAIL'} method-named-like-a-block-is-kept-as-code (${names.length} names)`);
+    if (!familyOk) {
+      failed += 1;
+      console.log('  names:', names.length, '\n  broken:\n   ' + broken.join('\n   '));
+    }
+  }
+
+  // steamicc/interfaces#343: when the blocks cannot be created (an error of Blockly that no rule foresaw), the whole
+  // program stays as code: the blocks that were created before the error must not stand for the program
+  {
+    const program = 'import foo\nx = 1\nprint(x)\nprint(2)\n';
+    const res = await tab.evaluate(`(async () => {
+      const p2b = window.Python2Blocks; const ws = Blockly.getMainWorkspace();
+      const errors = []; const consoleError = console.error; console.error = (...args) => { errors.push(args.map(String).join(' ')); };
+      const original = Blockly.Xml.domToWorkspace;
+      // the error comes after the first blocks were created, as the load error of a block that does not connect
+      Blockly.Xml.domToWorkspace = function (xml, workspace) { original.call(this, xml, workspace); throw new Error('simulated'); };
+      ws.clear(); p2b.code = ${JSON.stringify(program)};
+      try { p2b.injectBlocks(); } catch (e) { errors.push(String(e)); } finally { console.error = consoleError; Blockly.Xml.domToWorkspace = original; }
+      return {errors, blocks: ws.getAllBlocks(false).map(b => b.type), regen: Blockly.Python.workspaceToCode(ws)};
+    })()`);
+    const ok = res.regen === program && res.blocks.join() === 'untranslatable_block' && res.errors.length === 1;
+    console.log(`${ok ? 'PASS' : 'FAIL'} a failed injection keeps the whole program as code`);
+    if (!ok) {
+      failed += 1;
+      console.log('  blocks:', res.blocks, '\n  errors:', res.errors, '\n  regen:\n' + res.regen);
+    }
+  }
+
+  // steamicc/interfaces#343: the block that holds the whole program must survive a save and a reload with another
+  // block above it: the interface disables every top block but the first one that it does not know as the program
+  {
+    const programs = [
+      'import foo\nx = 1\nprint(x)\nprint(2)\n',
+      'def g(a):\n    return a + 1\n\nprint(g(1))\n',
+      '"""Doc."""\nimport os\nfrom machine import Pin\n\nclass A:\n    def f(self):\n        return 1\n\ndef g(a):\n    return a + 1\n\nwhile True:\n    print(g(2))\n',
+    ];
+    const bad = [];
+    for (const program of programs) {
+      const res = await tab.evaluate(`(async () => {
+        const p2b = window.Python2Blocks; const ws = Blockly.getMainWorkspace();
+        const original = Blockly.Xml.domToWorkspace;
+        const consoleError = console.error; console.error = () => {};
+        Blockly.Xml.domToWorkspace = function (xml, workspace) { original.call(this, xml, workspace); throw new Error('simulated'); };
+        ws.clear(); p2b.code = ${JSON.stringify(program)};
+        try { p2b.injectBlocks(); } catch (e) {} finally { console.error = consoleError; Blockly.Xml.domToWorkspace = original; }
+        const saved = Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(ws));
+        ws.clear();
+        // another block above the saved one
+        const above = '<block type="on_start" x="0" y="0"></block>';
+        const xml = Blockly.utils.xml.textToDom(saved.replace(/<xml[^>]*>/, (open) => open + above));
+        original.call(Blockly.Xml, xml, ws);
+        // the interface disables the blocks when it hears the creation of the blocks
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const kept = ws.getAllBlocks(false).filter(b => b.type === 'untranslatable_block');
+        return {enabled: kept.map(b => b.isEnabled()), regen: Blockly.Python.workspaceToCode(ws), warning: kept.length > 0 && kept[0].getIcon && Boolean(kept[0].getIcon('warning'))};
+      })()`);
+      if (res.enabled.length !== 1 || !res.enabled[0] || res.regen !== program) bad.push(JSON.stringify({program, ...res}));
+    }
+    console.log(`${bad.length === 0 ? 'PASS' : 'FAIL'} the block of a program kept whole as code is not disabled after a reload`);
+    if (bad.length) {
+      failed += 1;
+      console.log('  ' + bad.join('\n  '));
     }
   }
 
