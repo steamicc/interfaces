@@ -6459,6 +6459,28 @@ try {
     }
   }
 
+  // steamicc/interfaces#343: when the blocks cannot be created (an error of Blockly that no rule foresaw), the whole
+  // program stays as code: the blocks that were created before the error must not stand for the program
+  {
+    const program = 'import foo\nx = 1\nprint(x)\nprint(2)\n';
+    const res = await tab.evaluate(`(async () => {
+      const p2b = window.Python2Blocks; const ws = Blockly.getMainWorkspace();
+      const errors = []; const consoleError = console.error; console.error = (...args) => { errors.push(args.map(String).join(' ')); };
+      const original = Blockly.Xml.domToWorkspace;
+      // the error comes after the first blocks were created, as the load error of a block that does not connect
+      Blockly.Xml.domToWorkspace = function (xml, workspace) { original.call(this, xml, workspace); throw new Error('simulated'); };
+      ws.clear(); p2b.code = ${JSON.stringify(program)};
+      try { p2b.injectBlocks(); } catch (e) { errors.push(String(e)); } finally { console.error = consoleError; Blockly.Xml.domToWorkspace = original; }
+      return {errors, blocks: ws.getAllBlocks(false).map(b => b.type), regen: Blockly.Python.workspaceToCode(ws)};
+    })()`);
+    const ok = res.regen === program && res.blocks.join() === 'untranslatable_block' && res.errors.length === 1;
+    console.log(`${ok ? 'PASS' : 'FAIL'} a failed injection keeps the whole program as code`);
+    if (!ok) {
+      failed += 1;
+      console.log('  blocks:', res.blocks, '\n  errors:', res.errors, '\n  regen:\n' + res.regen);
+    }
+  }
+
   // steamicc/interfaces#333: a template with an escape gives exactly the same text once the blocks write it back: the
   // program and the regenerated program print the same bytes under CPython.
   const FORMAT_ESCAPE_PROGRAMS = [

@@ -2999,6 +2999,18 @@ export default class Python2Blocks {
 	 * @param {Blockly.Workspace} workspace
 	 */
 	restoreDroppedStatements(workspace) {
+		// The injection failed: the workspace holds the blocks created before the error, the rest of the program is
+		// lost without a sign. The whole program stays as code, in one block, rather than a part of it.
+		if (this.injectionError && Blockly.Blocks['untranslatable_block']) {
+			workspace.clear();
+			const block = workspace.newBlock('untranslatable_block');
+			block.setFieldValue(this.code, 'CODE');
+			if (workspace.rendered) {
+				block.initSvg();
+				workspace.render();
+			}
+			return;
+		}
 		const onStart = Blockly.Blocks['on_start'] && workspace.getBlocksByType('on_start')[0];
 		if (!this.droppedStatements.length || !onStart) return;
 		const generated = new Set(Blockly.Python.workspaceToCode(workspace).split('\n').map((line) => utils.rmSpaces(line)));
@@ -3171,6 +3183,7 @@ export default class Python2Blocks {
 		this.vittaFunctionsCode.clear();
 		this._functions = {};
 		this._functionsOrder.clear();
+		this.injectionError = null;
 
 		const time = new Date().getTime();
 
@@ -3208,7 +3221,9 @@ export default class Python2Blocks {
 		try {
 			Blockly.Xml.domToWorkspace(xml, workspace);
 		} catch (error) {
-			// Blockly error here if the xml is not correct
+			// Blockly error here if the xml is not correct: the workspace holds the blocks created before the error
+			// (restoreDroppedStatements below can keep the whole program as code)
+			this.injectionError = error;
 			console.error('Error injecting blocks:', error);
 		} finally {
 			checker.doTypeChecks = doTypeChecks;
