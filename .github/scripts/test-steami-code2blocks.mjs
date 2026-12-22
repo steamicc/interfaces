@@ -4607,7 +4607,19 @@ f = '{'.format(a)
     expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     forbiddenTypes: ['text_join_simple'],
-    regenMustInclude: ["'{0} {0}'.format(a)", "'{nom}'.format(nom=a)", "'{} {}'.format(a)", "'{}'.format(*a)"],
+    regenMustInclude: ["'{0} {0}'.format(a)", "'{nom}'.format(nom=a)", "'{} {}'.format(a)", "'{}'.format(*a)", "'{'.format(a)"],
+  },
+  {
+    // A call inside an argument of a plain .format() is an operand of the join: no text is lost.
+    name: 'format-with-call-argument',
+    code: `a = 1
+t = '{} et {}'.format(1, len("ab"))
+`,
+    expectTypes: ['text_join_simple'],
+    allowGeneric: true,
+    forbiddenTypes: ['untranslatable_expression'],
+    regenMustInclude: ["str(1) + ' et ' + str(len('ab'))"],
+    regenMustExclude: ['.format('],
   },
   {
     // A specification the blocks cannot write is kept as code, not approximated.
@@ -4682,6 +4694,116 @@ print(math.isnan(1))
     forbiddenTypes: ['math_steami_isNaN'],
     allowGeneric: true,
     regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-walrus-stays-code',
+    code: `import math
+if (math := Capteur()):
+    print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-annotated-stays-code',
+    code: `import math
+math: object = Capteur()
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-lambda-parameter-stays-code',
+    code: `import math
+f = lambda math: math.isnan(1)
+print(f(Capteur()))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-del-stays-code',
+    code: `import math
+del math
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-parenthesized-tuple-stays-code',
+    code: `import math
+(a, math) = (1, Capteur())
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-from-walrus-stays-code',
+    code: `from math import isnan
+if (isnan := Capteur()):
+    print(isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-from-annotated-stays-code',
+    code: `from math import isnan
+isnan: object = Capteur()
+print(isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-from-lambda-parameter-stays-code',
+    code: `from math import isnan
+f = lambda isnan: isnan(1)
+print(f(Capteur()))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-from-del-stays-code',
+    code: `from math import isnan
+del isnan
+print(isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['isnan(1)'],
+  },
+  {
+    name: 'isnan-rebound-by-from-parenthesized-tuple-stays-code',
+    code: `from math import isnan
+(a, isnan) = (1, Capteur())
+print(isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['isnan(1)'],
   },
   {
     // no import of math at all, or an isnan with another meaning
