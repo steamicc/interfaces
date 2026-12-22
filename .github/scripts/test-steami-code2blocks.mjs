@@ -908,6 +908,39 @@ print(time.ticks_diff(time.ticks_ms(), start))
     forbiddenTypes: ['io_getChronometer'],
   },
   {
+    // steamicc/interfaces#322: names imported from time are the time blocks.
+    name: 'time-names-imported',
+    code: `from time import sleep_ms, ticks_diff, ticks_ms
+debut = ticks_ms()
+while ticks_diff(ticks_ms(), debut) < 15000:
+    sleep_ms(20)
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff', 'io_pause'],
+    allowGeneric: false,
+    regenMustInclude: ['utime.ticks_diff(utime.ticks_ms(), debut)', 'sleep_ms(20)'],
+  },
+  {
+    name: 'time-names-imported-with-alias',
+    code: `from time import ticks_ms as maintenant, ticks_diff as ecart
+debut = maintenant()
+print(ecart(maintenant(), debut))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: false,
+  },
+  {
+    // A name the program binds again is not the time function.
+    name: 'time-name-rebound-stays-raw',
+    code: `from time import ticks_ms
+ticks_ms = 3
+print(ticks_ms())
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_initChronometer_simple'],
+    allowGeneric: true,
+    regenMustInclude: ['ticks_ms = 3', 'ticks_ms()'],
+  },
+  {
     name: 'try-finally-preserves-led-cleanup',
     code: `from steami import Led
 led = Led()
@@ -1939,7 +1972,7 @@ if steami.Steami.has(steami.Function.SCREEN) and steami.Steami.is_v1c():
     // steamicc/interfaces#256: a decorator runs before the "on start" block.
     name: 'imports-before-the-functions-kept-as-code',
     code: String.raw`import micropython
-from time import ticks_ms, ticks_diff
+from os import getcwd, listdir
 
 @micropython.native
 def somme(n):
@@ -1949,12 +1982,12 @@ def relire():
     import gc
     gc.collect()
 
-print(somme(1), ticks_diff(ticks_ms(), 0))
+print(somme(1), listdir(getcwd()))
 relire()
 `,
     expectTypes: [],
     allowGeneric: true,
-    regenMustMatch: ['^\\s*import micropython\\n[^@]*@micropython\\.native\\ndef somme', 'ticks_ms, ticks_diff\\n[^@]*@', 'def relire\\(\\):\\n    import gc\\n'],
+    regenMustMatch: ['^\\s*import micropython\\n[^@]*@micropython\\.native\\ndef somme', 'getcwd, listdir\\n[^@]*@', 'def relire\\(\\):\\n    import gc\\n'],
   },
   {
     name: 'steami-screen-module-screen',

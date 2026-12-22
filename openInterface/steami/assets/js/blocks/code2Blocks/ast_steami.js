@@ -578,6 +578,8 @@ function analyzeSteamiClasses(p2b) {
 	const importedClasses = new Set();
 	const shadowedNames = new Set();
 	const moduleBindingCounts = new Map();
+	// Names the program imports from time or utime: bound name -> name in the module.
+	const timeNames = new Map();
 	const funcScopes = [];
 	const validVars = new Map();
 	const validInitAssigns = new Set();
@@ -615,6 +617,8 @@ function analyzeSteamiClasses(p2b) {
 		isShadowed,
 		// True when the module binds the name itself (a function, a variable, an import, a loop variable...).
 		isModuleBound: (name) => moduleBindingCounts.has(name),
+		moduleBindingCount: (name) => moduleBindingCounts.get(name) || 0,
+		timeNames,
 		isValidVar: (varName, node) => validVars.has(varName) && !isShadowed(varName, node),
 	};
 	if (!Array.isArray(topLevel)) return result;
@@ -663,6 +667,7 @@ function analyzeSteamiClasses(p2b) {
 			const importedNodes = hasRelative ? dotted : dotted.slice(1);
 			const isSteamiMod = isTopLevel && moduleName === 'steami';
 			const isSteamiScreenMod = isTopLevel && moduleName === 'steami_screen';
+			const isTimeMod = isTopLevel && (moduleName === 'time' || moduleName === 'utime');
 			for (const child of node.children || []) {
 				if (child.type === 'wildcard_import') {
 					if (isSteamiMod) {
@@ -674,11 +679,14 @@ function analyzeSteamiClasses(p2b) {
 					const alias = child.children?.[child.children.length - 1]?.text;
 					countModuleBinding(alias);
 					maybeShadow(alias);
+					const original = child.children?.find((c) => c.type === 'dotted_name')?.text;
+					if (isTimeMod && alias && original) timeNames.set(alias, original);
 				}
 			}
 			for (const imp of importedNodes) {
 				const name = imp.text;
 				countModuleBinding(name);
+				if (isTimeMod) timeNames.set(name, name);
 				if (isSteamiMod && STEAMI_IMPORTABLE_NAMES.has(name)) {
 					importedClasses.add(name);
 				} else if (isSteamiScreenMod && name === 'Screen') {
@@ -1024,7 +1032,7 @@ const STEAMI_EXPORT_NAMES = new Set([
 	'GRAY', 'LIGHT', 'DARK', 'GRID_DARK', '*',
 ]);
 
-const TIME_EXPORT_NAMES = new Set(['sleep', 'sleep_ms', 'sleep_us']);
+const TIME_EXPORT_NAMES = new Set(['sleep', 'sleep_ms', 'sleep_us', 'ticks_ms', 'ticks_diff']);
 
 // Classes whose blocks create the instance `steami_<class>` (steamiInstance in
 // constants/generators/functions.js) with no argument.
@@ -3041,6 +3049,25 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
 	return block;
 };
 
+/**
+ * The name in the time module that a bare call `name(...)` calls, or null: the program imported it from time or utime
+ * (`from time import ticks_ms`, also `as`) and binds it once, not again by an assignment, a def, a loop or a parameter
+ * (steamicc/interfaces#322).
+ */
+function importedTimeFunction(name) {
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	const original = analysis?.timeNames.get(name);
+	if (!original || analysis.moduleBindingCount(name) !== 1 || analysis.isShadowed(name, currentCallNode)) return null;
+	return original;
+}
+
+// A bare time function that the program does not import is the function of time, unless it defines the name.
+function bareTimeNameFree(name) {
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (!analysis || analysis.isShadowed(name, currentCallNode)) return false;
+	return analysis.timeNames.has(name) ? importedTimeFunction(name) !== null : !analysis.isModuleBound(name);
+}
+
 // Sleep: accept utime.sleep*, time.sleep*, and bare sleep / sleep_ms / sleep_us
 for (const [fn, unit] of [
 	['sleep', 'SECOND'],
@@ -3048,7 +3075,7 @@ for (const [fn, unit] of [
 	['sleep_us', 'MICRO'],
 ]) {
 	wrapPrototype(fn, function (type, identifier, values, mutations, statementsNode) {
-		if (identifier === null || identifier === 'utime' || identifier === 'time') {
+		if ((identifier === null && bareTimeNameFree(fn)) || identifier === 'utime' || identifier === 'time') {
 			const { positional } = splitArgs(statementsNode);
 			if (positional.length === 1 && statementsNode.length === 1) {
 				markTimeUsed();
@@ -3078,6 +3105,21 @@ utils.prototypeBlocks.ticks_ms = function (type, identifier, values, mutations, 
 	markTimeUsed();
 	return makeBlock('io_initChronometer_simple');
 };
+
+// A name imported from time (`from time import sleep_ms, ticks_diff, ticks_ms`, also with `as`) is the block of
+// the same function written `time.<name>` (steamicc/interfaces#322).
+utils.callInterceptors.push((node) => {
+	const callee = node.children?.[0];
+	if (callee?.type !== 'identifier') return null;
+	const original = importedTimeFunction(callee.text);
+	if (!original) return null;
+	const argList = node.children.find((child) => child.type === 'argument_list');
+	const args = utils.getArgumentList(argList?.children || [], true);
+	if (original === 'ticks_ms') return utils.prototypeBlocks.ticks_ms('ticks_ms', 'time', null, null, args);
+	if (original === 'ticks_diff') return utils.prototypeBlocks['time.ticks_diff']('ticks_diff', 'time', null, null, args);
+	if (TIME_EXPORT_NAMES.has(original)) return utils.prototypeBlocks[original](original, null, null, null, args);
+	return null;
+});
 
 // Python constructs that the generic translation gets wrong in STeaMi programs.
 
