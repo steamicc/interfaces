@@ -1321,6 +1321,31 @@ function warnMissingOverride(method) {
 	}
 }
 
+// A call of a function that the program defines is the call of that function, whatever its name: `def sqrt(a)` with
+// `sqrt(4)` was read as the square root block (`math.sqrt(4)`). The block of a function of the same name is set aside
+// for this call; the functions that the blocks write themselves (`vittaFunctions`) keep their block.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineCallExpressionBlockType;
+	if (typeof generic === 'function' && !generic.steamiProgramFunctions) {
+		const programFunction = function (node, ...rest) {
+			const callee = node?.children?.[0];
+			const name = callee?.type === 'identifier' ? callee.text : null;
+			if (!name || !Object.hasOwn(utils.prototypeBlocks, name) || !this._functions || !Object.hasOwn(this._functions, name)
+				|| this.vittaFunctions?.has(name)) return generic.call(this, node, ...rest);
+			const block = utils.prototypeBlocks[name];
+			delete utils.prototypeBlocks[name];
+			try {
+				return generic.call(this, node, ...rest);
+			} finally {
+				utils.prototypeBlocks[name] = block;
+			}
+		};
+		programFunction.steamiProgramFunctions = true;
+		p2b.determineCallExpressionBlockType = programFunction;
+	}
+}
+
 function wrapPrototype(name, handler) {
 	const previous = utils.prototypeBlocks[name];
 	utils.prototypeBlocks[name] = function (...args) {
@@ -4267,6 +4292,13 @@ utils.assignmentInterceptors.push(function pinAssignment(node, p2b) {
 	};
 });
 
+// True when the text of a pin argument (`'P0'`, `"P3"`) is a name of the list of the digital pins of the board.
+function listedPinText(text) {
+	const digital = typeof BOARD_DEFAULT !== 'undefined' ? Blockly?.Constants?.Pins?.digital?.[BOARD_DEFAULT] : null;
+	const quoted = String(text).replace(/^"(.*)"$/, "'$1'");
+	return Array.isArray(digital) && digital.some(([, value]) => value === quoted);
+}
+
 function pinBlock(type, name, statementsNode, fields = {}) {
 	markPinImportConsumed();
 	const p2b = utils.python2Blocks;
@@ -4284,7 +4316,12 @@ function pinCall(method, identifier, statementsNode, parent, build) {
 		|| callee.children[0].text !== identifier || callee.children[2]?.text !== method) return null;
 	const analysis = getPinAnalysis(utils.python2Blocks);
 	const isPin = analysis?.variables.has(identifier);
-	if (!isPin && utils.python2Blocks._classes?.[identifier]?.className !== 'Pin') return null;
+	const info = utils.python2Blocks._classes?.[identifier];
+	// `x = machine.Pin('P99', ...)`: the generic digital write would turn `x.on()` into a call on the first pin of the
+	// list. A pin that is not in the list (a name, a number) keeps its calls as code (steamicc/interfaces#333).
+	if (!isPin && (info?.className === 'machine.Pin' || info?.className === 'pyb.Pin') && info.pin !== undefined
+		&& info.pin !== null && String(info.pin) !== '2' && !listedPinText(info.pin)) return rawCall(`${identifier}.${method}`, statementsNode);
+	if (!isPin && info?.className !== 'Pin') return null;
 	// a pin of the previous conversion, which writes it right for on() and off()
 	if (!isPin && (method === 'on' || method === 'off') && analysis?.previous.has(identifier)) return null;
 	const block = isPin && !lostArguments(statementsNode) ? build(splitArgs(statementsNode)) : null;
@@ -4330,3 +4367,478 @@ wrapPrototype('value', function (type, identifier, values, mutations, statements
 		p2b.getBlockType = keepsAssignments;
 	}
 }
+
+// BEGIN names that the Python generator rewrites (steamicc/interfaces#333)
+// The generator writes a variable under another name when the program's name is a reserved word (`input` -> `input2`,
+// `print` -> `print2`) or has an accent (`entrée` -> `entr_C3_A9e`). The blocks stay consistent with themselves, but a
+// piece of code kept as it is would still name the variable as the program does: two names for one variable.
+// - a name that the program never binds (`handler = print`) is the builtin: it stays code, never a variable;
+// - a rewritten name that the code kept as it is also names: every binding and every read of it is code.
+// `bound`: every name that the program binds; `variables`: those that are variables (not an import, a function, a class).
+function programBoundNames(top) {
+	const bound = new Set();
+	const variables = new Set();
+	// `others`: every binding but `import time` / `import utime` (also `import time as utime`)
+	const others = new Set();
+	// the functions of the program (a procedure block each)
+	const functions = new Set();
+	const addVariable = (name) => {
+		bound.add(name);
+		variables.add(name);
+		others.add(name);
+	};
+	const addOther = (name) => {
+		bound.add(name);
+		others.add(name);
+	};
+	const add = (target) => {
+		const names = [];
+		getTargetIdentifiers(target, names);
+		for (const name of names) addVariable(name);
+	};
+	const walk = (node) => {
+		if (!node || typeof node !== 'object') return;
+		switch (node.type) {
+			case 'assignment':
+			case 'augmented_assignment':
+			case 'named_expression':
+				add(node.children?.[0]);
+				break;
+			case 'function_definition':
+			case 'class_definition': {
+				const name = node.children?.find((c) => c.type === 'identifier')?.text;
+				if (name) addOther(name);
+				if (name && node.type === 'function_definition') functions.add(name);
+				const names = [];
+				getParamIdentifiers(node.children?.find((c) => c.type === 'parameters'), names);
+				for (const param of names) addVariable(param);
+				break;
+			}
+			case 'lambda': {
+				// a parameter of a lambda, a target of a comprehension: bound in their own scope, not variables of the program
+				const names = [];
+				getParamIdentifiers(node.children?.find((c) => c.type === 'lambda_parameters'), names);
+				for (const param of names) bound.add(param);
+				break;
+			}
+			case 'for_in_clause': {
+				const forIdx = node.children?.findIndex((c) => c.type === 'for');
+				const names = [];
+				if (forIdx >= 0) getTargetIdentifiers(node.children[forIdx + 1], names);
+				for (const name of names) bound.add(name);
+				break;
+			}
+			case 'for_statement': {
+				const forIdx = node.children?.findIndex((c) => c.type === 'for');
+				if (forIdx >= 0) add(node.children[forIdx + 1]);
+				break;
+			}
+			case 'as_pattern':
+				add(node.children?.find((c) => c.type === 'as_pattern_target'));
+				break;
+			case 'except_clause': {
+				const asIdx = node.children?.findIndex((c) => c.type === 'as');
+				if (asIdx >= 0) add(node.children[asIdx + 1]);
+				break;
+			}
+			case 'import_statement':
+				for (const child of node.children || []) {
+					const timeModule = (text) => text === 'time' || text === 'utime';
+					if (child.type === 'dotted_name' && timeModule(child.text)) bound.add(child.text);
+					else if (child.type === 'dotted_name') addOther(child.text.split('.')[0]);
+					else if (child.type === 'aliased_import') {
+						const alias = child.children?.[child.children.length - 1]?.text;
+						if (timeModule(child.children?.find((c) => c.type === 'dotted_name')?.text) && timeModule(alias)) bound.add(alias);
+						else addOther(alias);
+					}
+				}
+				break;
+			case 'import_from_statement':
+				for (const child of node.children || []) {
+					if (child.type === 'dotted_name' && child !== node.children.find((c) => c.type === 'dotted_name')) addOther(child.text);
+					else if (child.type === 'aliased_import') addOther(child.children?.[child.children.length - 1]?.text);
+				}
+				break;
+			case 'global_statement':
+			case 'nonlocal_statement':
+				for (const child of node.children || []) if (child.type === 'identifier') addVariable(child.text);
+				break;
+		}
+		for (const child of node.children || []) walk(child);
+	};
+	walk({ children: top });
+	return { bound, variables, others, functions };
+}
+
+// True when the Python generator writes a variable of this name under another name. The instances that the blocks
+// create (`steami_screen`) are reserved but written as they are.
+function generatorRewrites(name) {
+	return !generatorKeepsName(name) && !(typeof STEAMI_INSTANCE_NAMES !== 'undefined' && STEAMI_INSTANCE_NAMES.has(name));
+}
+
+// The names that the program binds and the generator rewrites, for the program being converted.
+function renamedNamesOf(p2b) {
+	const top = p2b?._moduleChildren;
+	if (!Array.isArray(top)) return null;
+	if (p2b._steamiRenamed?.top !== top) {
+		const { bound, variables, others, functions } = programBoundNames(top);
+		// Blockly compares the names of the variables without the case: `n` and `N` would be one variable, and the
+		// workspace refuses them (the whole conversion fails). Such variables stay code.
+		// The same for the functions (`Foo` and `foo` would be one procedure).
+		const collide = (group) => {
+			const byLowerCase = new Map();
+			for (const name of group) {
+				const key = name.toLowerCase();
+				byLowerCase.set(key, [...(byLowerCase.get(key) || []), name]);
+			}
+			return [...byLowerCase.values()].filter((names) => names.length > 1).flat();
+		};
+		const collisions = new Set([...collide(variables), ...collide(functions)]);
+		// a function that the generator renames (`def input(p)`) is a name of the same kind as a variable
+		const rewritten = new Set([...variables, ...functions].filter(generatorRewrites));
+		p2b._steamiRenamed = { top, bound, others, functions, collisions, rewritten };
+	}
+	return p2b._steamiRenamed;
+}
+
+// `utime` or `time` that the program binds as something else than the module (a variable, a parameter, a function,
+// another import): the blocks write the time calls `utime.<name>(...)`, which would call something else than the
+// program does (`from time import sleep_ms` then `utime = 5`). Every time call stays code (steamicc/interfaces#333).
+utils.callInterceptors.unshift((node, parent, p2b) => {
+	const others = renamedNamesOf(p2b)?.others;
+	if (!others || !(others.has('utime') || others.has('time'))) return null;
+	const callee = node?.children?.[0];
+	if (callee?.type === 'attribute') {
+		const object = callee.children?.[0];
+		// the blocks write `utime.<name>`: `time` matters only for the calls that name `time` itself
+		return object?.type === 'identifier' && (object.text === 'utime' || object.text === 'time')
+			&& (others.has('utime') || others.has(object.text)) ? p2b.untranslatableExpression(node) : null;
+	}
+	if (callee?.type !== 'identifier' || !others.has('utime')) return null;
+	const timeFunction = importedTimeFunction(callee.text) !== null
+		|| (['sleep', 'sleep_ms', 'sleep_us'].includes(callee.text) && bareTimeNameFree(callee.text));
+	return timeFunction ? p2b.untranslatableExpression(node) : null;
+});
+
+// The templates learned from the generators would turn such a call back into a time block: the code that names the
+// time module or a function imported from it is converted by the hand written translation only.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.resolveBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('resolveBlockType');
+	if (typeof generic === 'function' && !generic.steamiTimeRebound) {
+		const withoutLearned = function (node, parent = null, grandParent = null) {
+			const others = renamedNamesOf(this)?.others;
+			if (others && (others.has('utime') || (others.has('time') && /\btime\./.test(node?.text || ''))) && typeof node?.text === 'string' && node.type !== 'block') {
+				const imported = [...(getSteamiClassAnalysis(this)?.timeNames.keys() || [])];
+				const names = ['utime', 'time', 'sleep', 'sleep_ms', 'sleep_us', ...imported].map(escapeRegExp).join('|');
+				if (new RegExp(`\\b(?:${names})\\b`).test(node.text)) return this.getNodeBlockType(node, parent, grandParent);
+			}
+			return generic.call(this, node, parent, grandParent);
+		};
+		withoutLearned.steamiTimeRebound = true;
+		p2b.resolveBlockType = withoutLearned;
+	}
+}
+
+// An expression kept as code that spans lines outside any bracket (`('a {} '` newline `'b'.format(a))`: the
+// parentheses of the program were its brackets) does not parse alone where the blocks write it: it is written between
+// parentheses (steamicc/interfaces#333).
+function breaksOutsideBrackets(code) {
+	let depth = 0;
+	let quote = null;
+	for (let i = 0; i < code.length; i++) {
+		const c = code[i];
+		if (quote) {
+			if (c === '\\') i += 1;
+			else if (code.startsWith(quote, i)) {
+				i += quote.length - 1;
+				quote = null;
+			}
+			continue;
+		}
+		if (c === '#') {
+			while (i < code.length && code[i] !== '\n') i += 1;
+			i -= 1;
+		} else if (c === '"' || c === "'") {
+			quote = code.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+			i += quote.length - 1;
+		} else if ('([{'.includes(c)) depth += 1;
+		else if (')]}'.includes(c)) depth -= 1;
+		else if (c === '\n' && depth <= 0 && code[i - 1] !== '\\') return true;
+	}
+	return false;
+}
+
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.untranslatableExpression;
+	if (typeof generic !== 'function') warnMissingOverride('untranslatableExpression');
+	if (typeof generic === 'function' && !generic.steamiParentheses) {
+		const parenthesized = function (node, ...rest) {
+			const block = generic.call(this, node, ...rest);
+			const code = block?.fields?.CODE;
+			if (typeof code === 'string' && code.includes('\n') && breaksOutsideBrackets(code)) block.fields.CODE = `(${code})`;
+			return block;
+		};
+		parenthesized.steamiParentheses = true;
+		p2b.untranslatableExpression = parenthesized;
+	}
+}
+
+// The names whose every binding and read is code: the rewritten names that the kept code names, and the names that
+// differ only by case.
+function keptAsCodeNames(p2b) {
+	const info = renamedNamesOf(p2b);
+	const named = p2b?._steamiKeepsAsCode?.names;
+	if (!info) return named || new Set();
+	if (!named?.size) return info.collisions;
+	return new Set([...named, ...info.collisions]);
+}
+
+// A function defined inside another one is written at module level by the blocks: it loses the names of the function
+// around it, and two nested functions of the same name become one. The outer function stays code, whole and at its
+// place, when a nested function uses a name that the outer one binds (a parameter, a variable, an import), declares
+// `nonlocal`, or has the name of another function of the program (steamicc/interfaces#333). A self-contained nested
+// function keeps its conversion.
+function nestedFunctionsNeedOuterScope(node, p2b) {
+	const nested = [];
+	const find = (n) => {
+		for (const child of n.children || []) {
+			if (child.type === 'function_definition') nested.push(child);
+			else if (child.type !== 'lambda' && child.type !== 'class_definition') find(child);
+		}
+	};
+	const body = node.children?.find((c) => c.type === 'block');
+	if (!body) return false;
+	find(body);
+	if (!nested.length) return false;
+	const outer = new Set(collectFunctionScopeBindings(node).locals);
+	// the names that the outer function imports (the time functions are not in its locals)
+	const addImports = (n) => {
+		if (n.type === 'function_definition' && n !== node) return;
+		if (n.type === 'import_statement') {
+			for (const c of n.children || []) {
+				if (c.type === 'dotted_name') outer.add(c.text.split('.')[0]);
+				else if (c.type === 'aliased_import') outer.add(c.children?.[c.children.length - 1]?.text);
+			}
+		} else if (n.type === 'import_from_statement') {
+			const dotted = (n.children || []).filter((c) => c.type === 'dotted_name');
+			for (const c of dotted.slice(1)) outer.add(c.text);
+			for (const c of n.children || []) if (c.type === 'aliased_import') outer.add(c.children?.[c.children.length - 1]?.text);
+		}
+		for (const c of n.children || []) addImports(c);
+	};
+	addImports(node);
+	const counts = new Map();
+	const countDefs = (n) => {
+		if (n.type === 'function_definition') {
+			const name = n.children?.find((c) => c.type === 'identifier')?.text;
+			counts.set(name, (counts.get(name) || 0) + 1);
+		}
+		for (const child of n.children || []) countDefs(child);
+	};
+	countDefs({ children: p2b._moduleChildren || [] });
+	const usesOuter = (n) => {
+		if (n.type === 'nonlocal_statement') return true;
+		if (n.type === 'identifier' && outer.has(n.text)) return true;
+		return (n.children || []).some(usesOuter);
+	};
+	return nested.some((fn) => {
+		const name = fn.children?.find((c) => c.type === 'identifier')?.text;
+		// the name of the nested function itself is bound by the outer one: look at its parameters and body only
+		const inner = fn.children?.filter((c) => c.type !== 'identifier' || c !== fn.children.find((d) => d.type === 'identifier')) || [];
+		return counts.get(name) > 1 || inner.some(usesOuter);
+	});
+}
+
+{
+	const p2b = window.Python2Blocks;
+	const blockType = p2b?.getBlockType;
+	if (typeof blockType === 'function' && !blockType.steamiNestedFunctions) {
+		const keepsOuter = function (node, ...rest) {
+			const block = blockType.call(this, node, ...rest);
+			// only a function that becomes a procedure block: the functions that the blocks write themselves keep theirs
+			if (node?.type === 'function_definition' && /^procedures_def/.test(block?.type) && nestedFunctionsNeedOuterScope(node, this)) {
+				return this.untranslatableBlock(node);
+			}
+			return block;
+		};
+		keepsOuter.steamiNestedFunctions = true;
+		p2b.getBlockType = keepsOuter;
+	}
+}
+
+// An import of the program that the blocks do not write is written again at the start of the program when no generated
+// line is the same. The shared test reads every line, the indented ones too: the same import inside a function made it
+// pass for generated, and the module-level import was lost (steamicc/interfaces#333). An import is looked for among the
+// lines at the start of a line only.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.restoreDroppedStatements;
+	if (typeof generic !== 'function') warnMissingOverride('restoreDroppedStatements');
+	if (typeof generic === 'function' && !generic.steamiTopLevelImports) {
+		const restoresImports = function (workspace, ...rest) {
+			generic.call(this, workspace, ...rest);
+			const onStart = Blockly.Blocks['on_start'] && workspace.getBlocksByType('on_start')[0];
+			// (an import on several lines is restored by the shared function: its text never equals one line)
+			const imports = (this.droppedStatements || []).filter((node) => /^import_(from_)?statement$/.test(node.type) && !node.text.includes('\n'));
+			if (!imports.length || !onStart) return;
+			const topLines = new Set(Blockly.Python.workspaceToCode(workspace).split('\n').filter((line) => !/^\s/.test(line)).map((line) => utils.rmSpaces(line)));
+			const lost = new Set(imports.filter((node) => !topLines.has(utils.rmSpaces(node.text))).map((node) => node.text));
+			let connection = onStart.getInput('DO').connection;
+			for (const code of lost) {
+				const block = workspace.newBlock('untranslatable_block');
+				block.setFieldValue(code, 'CODE');
+				if (workspace.rendered) block.initSvg();
+				connection.connect(block.previousConnection);
+				connection = block.nextConnection;
+			}
+			if (lost.size && workspace.rendered) workspace.render();
+		};
+		restoresImports.steamiTopLevelImports = true;
+		p2b.restoreDroppedStatements = restoresImports;
+	}
+}
+
+// The names of `names` that `node` binds by its own header (a target, a parameter, `as`, `global`): not its body.
+function nodeBindsAny(node, names) {
+	const hit = (target) => {
+		const found = [];
+		getTargetIdentifiers(target, found);
+		return found.some((name) => names.has(name));
+	};
+	switch (node?.type) {
+		case 'expression_statement': {
+			let assign = node.children?.[0];
+			while (['assignment', 'augmented_assignment'].includes(assign?.type)) {
+				if (hit(assign.children?.[0])) return true;
+				assign = assign.type === 'assignment' ? assign.children?.[assign.children.length - 1] : null;
+			}
+			return false;
+		}
+		case 'decorated_definition':
+			return nodeBindsAny(node.children?.find((c) => c.type === 'function_definition'), names);
+		case 'function_definition': {
+			const found = [];
+			getParamIdentifiers(node.children?.find((c) => c.type === 'parameters'), found);
+			// the name of the function itself too: the procedure block would write it under another name
+			return names.has(node.children?.find((c) => c.type === 'identifier')?.text) || found.some((name) => names.has(name));
+		}
+		case 'for_statement': {
+			const forIdx = node.children?.findIndex((c) => c.type === 'for');
+			return forIdx >= 0 && hit(node.children[forIdx + 1]);
+		}
+		case 'with_statement': {
+			const find = (n) => (n.type === 'as_pattern_target' ? hit(n) : (n.children || []).some((c) => c.type !== 'block' && find(c)));
+			return find(node);
+		}
+		case 'try_statement':
+			return (node.children || []).some((clause) => {
+				if (clause.type !== 'except_clause' && clause.type !== 'except_group_clause') return false;
+				const asIdx = clause.children?.findIndex((c) => c.type === 'as');
+				return asIdx >= 0 && hit(clause.children[asIdx + 1]);
+			});
+		case 'global_statement':
+		case 'nonlocal_statement':
+		case 'delete_statement':
+			return (node.children || []).some((c) => (c.type === 'identifier' && names.has(c.text)) || hit(c));
+	}
+	return false;
+}
+
+// The rewritten names that appear in the code that the conversion keeps as it is (a block of code, a call kept as
+// code, a statement dropped and written again): the first conversion's result is read, and the second one keeps these
+// names as code.
+function namesOfKeptCode(p2b, xmlText) {
+	const info = renamedNamesOf(p2b);
+	const names = new Set();
+	if (!info?.rewritten.size) return names;
+	const texts = (p2b.droppedStatements || []).map((node) => node.text);
+	const dom = Blockly.utils.xml.textToDom(xmlText);
+	for (const block of dom.querySelectorAll('block')) {
+		const type = block.getAttribute('type') || '';
+		const field = type.startsWith('untranslatable_') ? 'CODE' : type.startsWith('call_expression') ? 'NAME' : null;
+		if (!field) continue;
+		for (const child of block.children) if (child.getAttribute('name') === field) texts.push(child.textContent);
+	}
+	for (const text of texts) {
+		// a name that the code binds itself in a comprehension or a lambda (`[0 for _ in range(3)]`) is not the variable
+		// of the program
+		const local = new Set();
+		for (const match of text.matchAll(/\bfor\s+([^\n]*?)\s+in\b/g)) {
+			const lineStart = text.lastIndexOf('\n', match.index) + 1;
+			if (text.slice(lineStart, match.index).trim() !== '') for (const word of match[1].match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []) local.add(word);
+		}
+		for (const match of text.matchAll(/\blambda\b([^:]*):/g)) {
+			for (const word of match[1].replace(/=[^,]*/g, '').match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []) local.add(word);
+		}
+		for (const word of text.match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []) if (info.rewritten.has(word) && !local.has(word)) names.add(word);
+	}
+	return names;
+}
+
+// A call of a function or a variable that stays code is code: the procedure block would write the name of the
+// function under another one (`def input(p)` -> `input2`), and `Foo` and `foo` would call the same function.
+utils.callInterceptors.unshift((node, parent, p2b) => {
+	const callee = node?.children?.[0];
+	if (callee?.type !== 'identifier') return null;
+	const info = renamedNamesOf(p2b);
+	return info?.functions?.has(callee.text) && keptAsCodeNames(p2b).has(callee.text) ? p2b.untranslatableExpression(node) : null;
+});
+
+{
+	const p2b = window.Python2Blocks;
+	const identifier = p2b?.determineIdentifierBlockType;
+	if (typeof identifier !== 'function') warnMissingOverride('determineIdentifierBlockType');
+	if (typeof identifier === 'function' && !identifier.steamiRenamedNames) {
+		const readsName = function (node, ...rest) {
+			const name = node?.text;
+			const info = renamedNamesOf(this);
+			if (info && typeof name === 'string' && (keptAsCodeNames(this).has(name)
+				|| (generatorRewrites(name) && !info.bound.has(name)))) return this.untranslatableExpression(node);
+			return identifier.call(this, node, ...rest);
+		};
+		readsName.steamiRenamedNames = true;
+		p2b.determineIdentifierBlockType = readsName;
+	}
+	const blockType = p2b?.getBlockType;
+	if (typeof blockType !== 'function') warnMissingOverride('getBlockType');
+	if (typeof blockType === 'function' && !blockType.steamiRenamedNames) {
+		const bindsName = function (node, ...rest) {
+			const names = keptAsCodeNames(this);
+			if (names.size && nodeBindsAny(node, names)) return this.untranslatableBlock(node);
+			return blockType.call(this, node, ...rest);
+		};
+		bindsName.steamiRenamedNames = true;
+		p2b.getBlockType = bindsName;
+	}
+	const convert = p2b?.convertAstToXml;
+	if (typeof convert !== 'function') warnMissingOverride('convertAstToXml');
+	if (typeof convert === 'function' && !convert.steamiRenamedNames) {
+		// injectBlocks converts twice (functions, then blocks): the names are found on the first conversion
+		const keepsNames = function (firstPass = true, ast = null) {
+			if (firstPass !== true || ast !== null) return convert.call(this, firstPass, ast);
+			let state = this._steamiKeepsAsCode;
+			if (!state || state.calls >= 2 || state.code !== this.code) state = this._steamiKeepsAsCode = { code: this.code, names: null, calls: 0 };
+			state.calls += 1;
+			let xml = convert.call(this);
+			if (state.names === null) {
+				state.names = new Set();
+				// a function kept as code for its name can name other variables: again until no new name appears
+				for (let known = -1; known < state.names.size;) {
+					known = state.names.size;
+					for (const name of namesOfKeptCode(this, xml)) state.names.add(name);
+					if (state.names.size > known) {
+						this.resetBlocks();
+						xml = convert.call(this);
+					}
+				}
+			}
+			return xml;
+		};
+		keepsNames.steamiRenamedNames = true;
+		p2b.convertAstToXml = keepsNames;
+	}
+}
+// END names that the Python generator rewrites
