@@ -334,7 +334,8 @@ const fixture = (revision) => JSON.parse(readFileSync(new URL(`./fixtures/steami
 
 // Blocks of this editor that the toolbox of the beta does not show
 const ownToolboxBlocks = ['display_steami_setOledPixel', 'math_steami_isNaN', 'text_steami_formatDecimals',
-  'io_steami_pin', 'io_steami_pinOnOff', 'io_steami_pinWrite', 'io_steami_pinRead'];
+  'variables_set', 'io_steami_pin', 'io_steami_pinOnOff', 'io_steami_pinWrite', 'io_steami_pinRead'];
+// (variables_set: the pin block in a set variable block, `variables_set-pin` in the toolbox of the pads and pins)
 // Blocks of the beta that this editor hides: the DonutBot library (stm32_donutbot) is not in our firmware
 const hiddenToolboxBlocks = /^robots_donutbot_/;
 // Blocks of this editor without equivalent on the beta, out of the toolbox: old type -> type in the style of the beta

@@ -7228,6 +7228,35 @@ try {
   console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
   if (!readIntoDefault) failed += 1;
 
+  // The pin block is offered in a « set variable » block named like the variable of the other pin blocks, and alone
+  // (steamicc/interfaces#333).
+  const pinInVariable = await tab.evaluate(`(() => {
+    const toolbox = JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.io);
+    const inToolbox = toolbox.includes('"variables_set-pin"') && toolbox.includes('"io_steami_pin"');
+    const ws = new Blockly.Workspace();
+    try {
+      const block = Blockly.Xml.domToBlock(Blockly.utils.xml.textToDom(ToolboxManager.getXmlByBlockType('variables_set-pin')), ws);
+      Blockly.Python.init(ws);
+      return {inToolbox, type: block.type, variable: block.getField('VAR').getText(),
+        inner: block.getInputTargetBlock('VALUE')?.type, code: Blockly.Python.finish(Blockly.Python.blockToCode(block)),
+        pinBlocks: ['pinOnOff', 'pinWrite', 'pinRead'].map(name => ToolboxManager.getXmlByBlockType('io_steami_' + name)),
+        other: Blockly.Xml.domToBlock(Blockly.utils.xml.textToDom(ToolboxManager.getXmlByBlockType('io_steami_pinOnOff')), ws)
+          .getField('VAR').getText()};
+    } catch (e) {
+      return {inToolbox, error: String(e)};
+    } finally {
+      ws.dispose();
+    }
+  })()`);
+  const pinInVariableOk = pinInVariable.inToolbox && pinInVariable.type === 'variables_set' && pinInVariable.variable === 'led'
+    && pinInVariable.other === 'led' && pinInVariable.inner === 'io_steami_pin'
+    && pinInVariable.code.includes("led = Pin('P0', Pin.OUT)") && pinInVariable.code.includes('from machine import Pin');
+  console.log(`${pinInVariableOk ? 'PASS' : 'FAIL'} toolbox: the pin block is offered in a set variable block named led, and alone`);
+  if (!pinInVariableOk) {
+    failed += 1;
+    console.log(JSON.stringify(pinInVariable, null, 1));
+  }
+
   // The built-in block examples: their blocks still generate the Python saved
   // with them (steamicc/interfaces#101: an extra show() after clear() in 07).
   const examplesDir = new URL('../../openInterface/steami/examples/', import.meta.url);

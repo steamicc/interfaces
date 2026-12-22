@@ -53,6 +53,8 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "io_steami_writePad": this.Set.state(),
             "io_steami_setBoardName": this.Set.text("NAME", "STeaMi"),
             "io_steami_exec": this.Set.text("CODE", "print(6 * 7)"),
+            // the pin block in a "set variable" block, named like the variable of the other pin blocks
+            "variables_set-pin": this.Set.field("VAR", "led") + this.Set.valueInput("VALUE", '<block type="io_steami_pin"></block>'),
             "sensors_steami_isShaken": this.Set.number("THRESHOLD", 2),
             "sensors_steami_createSampleBuffer": this.Set.number("SIZE", 1600),
             "sensors_steami_readSamplesInto": this.Set.valueInput("BUFFER", '<shadow type="sensors_steami_createSampleBuffer">' + this.Set.number("SIZE", 1600) + '</shadow>'),
