@@ -522,7 +522,6 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'text_comment',
                 'text',
                 'text_join',
-                'text_steami_formatDecimals',
                 'text_newline',
                 'text_append',
                 'text_split',
@@ -538,7 +537,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'text_count',
                 'text_replace',
                 'text_reverse',
-                'text_random_string'
+                'text_random_string',
+                'text_steami_formatDecimals'
             ]
         },
         {
