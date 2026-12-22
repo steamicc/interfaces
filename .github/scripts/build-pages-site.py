@@ -12,9 +12,10 @@ exist in the output before the site is considered buildable.
 
 The shared loader and the entry points also request private production-only
 scripts (VittaStorage, ProjectManager, loadingPrivate, ...) under
-${CDN_PATH}/interfaces/assets/..., which are not part of the open source.
-They are stubbed below so the open interface runs standalone; account and
-project-management features remain unavailable.
+${CDN_PATH}/interfaces/assets/.... The public repository has them under
+interfaces/, but they need the servers of Vittascience (accounts, online
+projects). They are stubbed below so the open interface runs standalone.
+project-file.js opens the project files of the computer without them.
 """
 
 import argparse
@@ -62,12 +63,12 @@ MULTI_PATH = "multi/index.html"
 
 ENTRY_POINTS = ("steami/index.html", "openInterface/steami/prodBody.html", MULTI_PATH)
 
-# The entry points and the shared loader also request files that only exist on
-# Vittascience's production CDN (closed source). Without them the page logs
+# The entry points and the shared loader also request the files of the accounts
+# and of the online projects, which need the servers of Vittascience. Without them the page logs
 # 404s, `loadingPrivate` stays undefined (which aborts the end of loadInterface)
 # and `backModals` stays undefined (so pseudoModal is never created and modal-
 # dependent blocks fail to index). Publish the open tree under the production
-# /interfaces/ alias, then stub the genuinely closed files with minimal no-ops
+# /interfaces/ alias, then stub these files with minimal no-ops
 # so the open interface runs standalone. A real file always wins over a stub.
 INTERFACES_ALIAS = "interfaces"
 # In production loadingPrivate creates `projectManager`. Code.renderContent (the
@@ -90,7 +91,7 @@ async function loadingPrivate() {
     };
 }
 """
-CLOSED_SOURCE_STUBS = {
+SERVER_FEATURE_STUBS = {
     "interfaces/assets/js/main/ExerciseStatement.js": "",
     "interfaces/assets/js/main/ProjectManager.js": "",
     "interfaces/assets/js/main/ProjectManagerVisitor.js": "",
@@ -102,7 +103,7 @@ CLOSED_SOURCE_STUBS = {
     "interfaces/assets/js/constants/modals/privateModals.js": "var backModals = {};\n",
     "interfaces/assets/js/events/loadingPrivate.js": LOADING_PRIVATE_STUB,
 }
-STUB_HEADER = "// Development stub: this file is closed-source in production.\n"
+STUB_HEADER = "// Development stub: this file needs the servers of Vittascience.\n"
 
 # Dev-site helper: opens the program sent by the STeaMi wiki in #code=... (see
 # the file). Loaded first in <head>, before the interface rewrites the URL.
@@ -115,7 +116,12 @@ WIKI_CODE_ENTRY_POINTS = ("steami/index.html",)
 # the end of <body>; it waits for the modal API and the end of the loading.
 DEV_NOTICE_SOURCE = ".github/pages/dev-notice.js"
 DEV_NOTICE_PATH = "/openInterface/steami/assets/js/pages-dev/dev-notice.js"
-DEV_NOTICE_ENTRY_POINTS = ("steami/index.html",)
+BODY_SCRIPT_ENTRY_POINTS = ("steami/index.html",)
+
+# Dev-site helper: a button that opens a project file of the computer (see the
+# file). Loaded at the end of <body>; it waits for the end of the loading.
+PROJECT_FILE_SOURCE = ".github/pages/project-file.js"
+PROJECT_FILE_PATH = "/openInterface/steami/assets/js/pages-dev/project-file.js"
 
 # The page carries an empty Content-Security-Policy meta tag. It enforces
 # nothing, but Chrome's preload scanner stops fetching ahead once it meets a
@@ -182,16 +188,16 @@ def add_wiki_code(output):
         page.write_text(html.replace("<head>", tag), encoding="utf-8")
 
 
-def add_dev_notice(output):
-    target = output / DEV_NOTICE_PATH.lstrip("/")
+def add_body_script(output, source, path):
+    target = output / path.lstrip("/")
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / DEV_NOTICE_SOURCE, target)
-    tag = f'<script src="{DEV_NOTICE_PATH}"></script>\n</body>'
-    for rel in DEV_NOTICE_ENTRY_POINTS:
+    shutil.copy2(ROOT / source, target)
+    tag = f'<script src="{path}"></script>\n</body>'
+    for rel in BODY_SCRIPT_ENTRY_POINTS:
         page = output / rel
         html = page.read_text(encoding="utf-8")
         if html.count("</body>") != 1:
-            raise SystemExit(f"{rel}: expected exactly one </body> for the dev-notice script")
+            raise SystemExit(f"{rel}: expected exactly one </body> for {source}")
         page.write_text(html.replace("</body>", tag), encoding="utf-8")
 
 
@@ -236,14 +242,15 @@ def main():
     shutil.copy2(ROOT / MULTI_SOURCE, output / MULTI_PATH)
     # Production CDN layout: the shared tree is also served under /interfaces/.
     shutil.copytree(output / "openInterface" / "interfaces", output / INTERFACES_ALIAS)
-    for rel, body in CLOSED_SOURCE_STUBS.items():
+    for rel, body in SERVER_FEATURE_STUBS.items():
         stub = output / rel
         if not stub.exists():
             stub.parent.mkdir(parents=True, exist_ok=True)
             stub.write_text(STUB_HEADER + body, encoding="utf-8")
     (output / "CNAME").write_text(args.cname + "\n", encoding="utf-8")
     add_wiki_code(output)
-    add_dev_notice(output)
+    add_body_script(output, DEV_NOTICE_SOURCE, DEV_NOTICE_PATH)
+    add_body_script(output, PROJECT_FILE_SOURCE, PROJECT_FILE_PATH)
     drop_empty_csp(output)
 
     verify_entry_points(output)
