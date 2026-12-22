@@ -6275,6 +6275,71 @@ valeurs = [lire_entrée(i) for i in range(2)]
 print(str(valeurs))
 `,
   },
+  // steamicc/interfaces#343: a method named like a block that takes its name by its last part (`sleep`) was cut after
+  // the dot and read as the bare call: the pause block, its argument lost, a load error and the rest of the program lost
+  {
+    name: 'method-named-sleep-keeps-its-argument-and-the-rest',
+    code: `import foo
+foo.sleep(1)
+print(2)
+print(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenExact: `import foo
+
+foo.sleep(1)
+print(str(2))
+print(str(3))
+`,
+  },
+  {
+    name: 'method-named-sleep_ms-of-a-variable-stays-code',
+    code: `moteur = 1
+moteur.sleep_ms(1)
+print(2)
+`,
+    expectTypes: ['variables_set'],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenOrder: ['moteur = 1\n', 'moteur.sleep_ms(1)\n', 'print(str(2))\n'],
+  },
+  {
+    name: 'alias-of-the-time-module-stays-code',
+    code: `import time as t
+t.sleep(1)
+print(2)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['io_pause'],
+    regenOrder: ['import time as t\n', 't.sleep(1)\n', 'print(str(2))\n'],
+  },
+  {
+    name: 'method-named-sleep-with-sleep-imported-from-time',
+    code: `from time import sleep
+sleep(1)
+foo.sleep(2)
+print(3)
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenOrder: ['sleep(1)\n', 'foo.sleep(2)\n', 'print(str(3))\n'],
+  },
+  {
+    name: 'method-named-print-is-not-the-print-function',
+    code: `foo.print(1)
+foo.list(2)
+print(3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `foo.print(1)
+foo.list(2)
+print(str(3))
+`,
+  },
 ];
 
 const tab = await openTab();
@@ -6362,6 +6427,35 @@ try {
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
+    }
+  }
+
+  // steamicc/interfaces#343: a method of any object that has the name of a block (the names that the blocks take by
+  // their last part: every name of the prototype blocks) is a call that nothing translates: nothing lost, the same text
+  {
+    const names = await tab.evaluate(`(async () => {
+      const u = (await import('/openInterface/interfaces/assets/js/code2blocks/python/utils/utils.js')).default;
+      return Object.keys(u.prototypeBlocks).filter(name => /^[A-Za-z_]\\w*$/.test(name));
+    })()`);
+    const convert = (code) => tab.evaluate(`(async () => {
+      const p2b = window.Python2Blocks; const ws = Blockly.getMainWorkspace();
+      const errors = []; const consoleError = console.error; console.error = (...args) => { errors.push(args.map(String).join(' ')); };
+      ws.clear(); p2b.code = ${JSON.stringify(code)};
+      try { p2b.injectBlocks(); } catch (e) { errors.push(String(e)); } finally { console.error = consoleError; }
+      const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
+      return {errors, regen};
+    })()`);
+    const reference = (await convert('import foo\nfoo.zzz_unknown(1)\nprint(2)\n')).regen;
+    const broken = [];
+    for (const name of names) {
+      const res = await convert(`import foo\nfoo.${name}(1)\nprint(2)\n`);
+      if (res.errors.length || res.regen !== reference.replace('zzz_unknown', name)) broken.push(`${name}: ${JSON.stringify(res.regen)} ${res.errors.join(' ')}`);
+    }
+    const familyOk = names.length > 100 && broken.length === 0;
+    console.log(`${familyOk ? 'PASS' : 'FAIL'} method-named-like-a-block-is-kept-as-code (${names.length} names)`);
+    if (!familyOk) {
+      failed += 1;
+      console.log('  names:', names.length, '\n  broken:\n   ' + broken.join('\n   '));
     }
   }
 

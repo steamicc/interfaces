@@ -1296,24 +1296,45 @@ function warnMissingOverride(method) {
 	}
 }
 
-// The method of an object that has the name of a function of the program: `led.off()` with a `def off():` somewhere.
-// The shared conversion cuts `led.off()` into the object and the method, then reads the method as a call of the
-// function of the program: the code became `led.` followed by a second `off()`, and the load failed. The method is
-// converted without the functions of the program: the generic call block, as for any other method.
+// The method of an object, cut from its object by the shared conversion. `led.off()` is cut into `led.` and a second
+// call `off()`, which is read as a call of a bare name: a function of the program (`def off():`), but also a block
+// that takes the name of a method (`foo.sleep(1)` gave `foo.` then the pause block with its argument lost, and the load
+// failed: the rest of the program disappeared; `sleep_ms`, `t.sleep` after `import time as t` did the same). A method
+// is never a bare call: it is converted without the functions of the program, the blocks of its name and the rules of
+// the call interceptors, which read the name of a bare call: the generic call block, as for any other method
+// (steamicc/interfaces#343).
+// The blocks that stand for a bare name (`print`, `list`) or for a statement of the language, and whose translation does
+// not look at the object of the call: `foo.print(1)` was written `print(1)`, and `foo.list(1)` lost its argument. A
+// method of this name is never their block. A test goes over every block name (steamicc/interfaces#343).
+const BARE_ONLY_BLOCKS = new Set(['print', 'print_with_separator', 'list', 'raise_statement', 'define_pin', 'steami_class_init']);
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineCallExpressionBlockType;
 	if (typeof generic === 'function' && !generic.steamiMethodNames) {
 		const methodCall = function (node, ...rest) {
-			const method = node?.children?.some((child) => child.type === 'nestedFieldExpression')
-				? node.children.find((child) => child.type === 'identifier')?.text : null;
-			if (!method || !this._functions || !Object.keys(this._functions).includes(method)) return generic.call(this, node, ...rest);
+			const cut = node?.children?.some((child) => child.type === 'nestedFieldExpression');
+			const callee = node?.children?.[0];
+			const method = cut ? node.children.find((child) => child.type === 'identifier')?.text
+				: callee?.type === 'attribute' && callee.children?.[0]?.type !== 'attribute'
+					? callee.children?.[callee.children.length - 1]?.text : null;
+			if (!method || (!cut && !BARE_ONLY_BLOCKS.has(method))) return generic.call(this, node, ...rest);
 			const functions = this._functions;
-			this._functions = {};
+			const interceptors = utils.callInterceptors;
+			const hadBlock = Object.hasOwn(utils.prototypeBlocks, method);
+			const block = utils.prototypeBlocks[method];
+			if (cut) {
+				if (functions) this._functions = {};
+				utils.callInterceptors = [];
+			}
+			if (hadBlock) delete utils.prototypeBlocks[method];
 			try {
 				return generic.call(this, node, ...rest);
 			} finally {
-				this._functions = functions;
+				if (hadBlock) utils.prototypeBlocks[method] = block;
+				if (cut) {
+					utils.callInterceptors = interceptors;
+					if (functions) this._functions = functions;
+				}
 			}
 		};
 		methodCall.steamiMethodNames = true;
