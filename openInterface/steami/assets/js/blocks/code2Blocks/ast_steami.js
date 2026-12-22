@@ -1253,6 +1253,31 @@ function warnMissingOverride(method) {
 	}
 }
 
+// The method of an object that has the name of a function of the program: `led.off()` with a `def off():` somewhere.
+// The shared conversion cuts `led.off()` into the object and the method, then reads the method as a call of the
+// function of the program: the code became `led.` followed by a second `off()`, and the load failed. The method is
+// converted without the functions of the program: the generic call block, as for any other method.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineCallExpressionBlockType;
+	if (typeof generic === 'function' && !generic.steamiMethodNames) {
+		const methodCall = function (node, ...rest) {
+			const method = node?.children?.some((child) => child.type === 'nestedFieldExpression')
+				? node.children.find((child) => child.type === 'identifier')?.text : null;
+			if (!method || !this._functions || !Object.keys(this._functions).includes(method)) return generic.call(this, node, ...rest);
+			const functions = this._functions;
+			this._functions = {};
+			try {
+				return generic.call(this, node, ...rest);
+			} finally {
+				this._functions = functions;
+			}
+		};
+		methodCall.steamiMethodNames = true;
+		p2b.determineCallExpressionBlockType = methodCall;
+	}
+}
+
 function wrapPrototype(name, handler) {
 	const previous = utils.prototypeBlocks[name];
 	utils.prototypeBlocks[name] = function (...args) {
@@ -4103,8 +4128,18 @@ function getPinAnalysis(p2b) {
 
 // `led = Pin('P0', Pin.OUT)`: the variable is set to a pin block.
 utils.assignmentInterceptors.push(function pinAssignment(node, p2b) {
-	const info = getPinAnalysis(p2b)?.assignments.get(node);
-	if (!info) return null;
+	const analysis = getPinAnalysis(p2b);
+	const info = analysis?.assignments.get(node);
+	if (!info) {
+		// A `Pin(...)` that the pin blocks refuse stays where it is, as code. The core would delete it inside a function,
+		// and write it again at the start of the program at top level (steamicc/interfaces#331). Only a pin of the
+		// previous conversion (bound once, a plain output) is left to it: its blocks write the pin again where it is used.
+		const name = node.children?.[0]?.text;
+		const right = node.children?.[2];
+		if (analysis && node.children?.length === 3 && right?.type === 'call' && right.children?.[0]?.type === 'identifier'
+			&& right.children[0].text === 'Pin' && !analysis.previous.has(name)) return p2b.untranslatableBlock(node);
+		return null;
+	}
 	const name = node.children[0].text;
 	return {
 		type: 'variables_set',
@@ -4157,3 +4192,25 @@ wrapPrototype('value', function (type, identifier, values, mutations, statements
 	});
 });
 // END pin blocks
+
+// An assignment that the conversion leaves without a block (a pin of another module, an object of a driver whose
+// initialization the blocks write again where they use it) is deleted inside a function, a loop, a test: only the
+// statements at the start of a line are written again at the start of the program. A line of the student's program
+// must not disappear: below the top level, such an assignment stays code at its place (steamicc/interfaces#331).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.getBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('getBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsAssignments) {
+		const keepsAssignments = function (node, ...rest) {
+			const blockType = generic.call(this, node, ...rest);
+			const dropped = !blockType || (typeof blockType === 'string' && blockType !== 'multiNode')
+				|| (typeof blockType === 'object' && !blockType.type);
+			if (dropped && node?.type === 'expression_statement' && node.children?.[0]?.type === 'assignment'
+				&& node.start?.column > 0) return this.untranslatableBlock(node);
+			return blockType;
+		};
+		keepsAssignments.steamiKeepsAssignments = true;
+		p2b.getBlockType = keepsAssignments;
+	}
+}
