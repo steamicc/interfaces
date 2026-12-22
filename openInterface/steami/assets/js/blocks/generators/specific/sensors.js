@@ -229,6 +229,12 @@ Blockly.Python.text_steami_getCharacterCode = function (block) {
     return [`ord(${steamiValue(block, "TEXT", "'a'")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+Blockly.Python.text_steami_formatDecimals = function (block) {
+    // The field is clamped to the 0..6 the block offers, whatever a saved project holds
+    const decimals = Math.min(6, Math.max(0, Math.round(Number(block.getFieldValue("DECIMALS"))) || 0));
+    return [`'{:.${decimals}f}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 // Math
 
 Blockly.Python.math_steami_quotient = function (block) {

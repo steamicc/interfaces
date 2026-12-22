@@ -1136,9 +1136,9 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'math_number_property',
                     'math_modulo',
                     'math_steami_quotient',
-                    'math_steami_isNaN',
                     'math_atan2',
-                    'math_min_max'
+                    'math_min_max',
+                    'math_steami_isNaN'
                 ]
             }]
         },
@@ -1172,7 +1172,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'text',
                     'text_join',
                     'text_newline',
-                    'text_append'
+                    'text_append',
+                    'text_steami_formatDecimals'
                 ]
             }]
         },

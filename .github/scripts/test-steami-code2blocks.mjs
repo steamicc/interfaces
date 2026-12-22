@@ -2051,7 +2051,8 @@ print(foo("a"))
     expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     // print(x) removes the quotes of its argument's text (shared ast_communication.js)
-    regenMustInclude: ['"{:.1f}".format(valeur)', '"{:.1f}".format(3.14159)', '"{:>4} et {}".format(1, len("ab"))', "foo('a')"],
+    // the decimals block writes its text in single quotes
+    regenMustInclude: ["'{:.1f}'.format(valeur)", "'{:.1f}'.format(3.14159)", '"{:>4} et {}".format(1, len("ab"))', "foo('a')"],
     regenMustExclude: ['str(valeur)', '{:.1f}.format(3', 'foo(a)'],
   },
   {
@@ -2250,7 +2251,7 @@ finally:
 `,
     expectTypes: ['display_steami_showTitle', 'display_steami_showValue', 'sensors_steami_getHumidityData', 'io_steami_getButtonState'],
     allowGeneric: true,
-    regenMustInclude: ['"{:.1f}".format(valeur)', 'temperature = steami_temperature',
+    regenMustInclude: ["'{:.1f}'.format(valeur)", 'temperature = steami_temperature',
       'gestes = steami_gesture', 'steami_screen.gauge(h, 0, 100, color=COULEUR_JAUGE)',
       // the colours have their blocks (steamicc/interfaces#151), which write the RGB tuple of the constant; the graph has
       // its colour input in the beta, so no raw call is left on the screen
@@ -4587,6 +4588,57 @@ print(math.isnan(1))
     allowGeneric: true,
     regenMustInclude: ['isnan(1)'],
   },
+  // Decimals block (text_steami_formatDecimals): '{:.Nf}'.format(x), N from 0 to 6.
+  {
+    name: 'decimals-alone',
+    code: `db = 21.5
+print('{:.1f}'.format(db))
+`,
+    expectTypes: ['text_steami_formatDecimals'],
+    allowGeneric: false,
+    forbiddenTypes: ['untranslatable_expression'],
+    regenMustInclude: ["'{:.1f}'.format(db)"],
+    regenMustExclude: ['str(\'{'],
+  },
+  {
+    // The two fields are two decimals blocks, operands of one join: the program writes the same text.
+    name: 'decimals-in-text',
+    code: `db = 21.5
+m = 30
+print('{:.1f} dB SPL (max {:.1f})'.format(db, m))
+`,
+    expectTypes: ['text_steami_formatDecimals', 'text_join_simple'],
+    countTypes: {text_steami_formatDecimals: 2, text_join_simple: 1},
+    allowGeneric: false,
+    forbiddenTypes: ['untranslatable_expression', 'text_join'],
+    regenMustInclude: ["'{:.1f}'.format(db) + ' dB SPL (max ' + '{:.1f}'.format(m) + ')'"],
+    regenMustExclude: ['str(\'{', '.format(db, m)'],
+  },
+  {
+    name: 'decimals-zero',
+    code: `x = 2.5
+y = '{:.0f}'.format(x)
+z = '{:.1f}'.format(x * 2)
+`,
+    expectTypes: ['text_steami_formatDecimals'],
+    allowGeneric: false,
+    regenMustInclude: ["'{:.0f}'.format(x)", "'{:.1f}'.format(x * 2)"],
+  },
+  {
+    // A width is a specification the block cannot write: the call stays as code, nothing approximated.
+    name: 'width-and-decimals-stays-raw',
+    code: `x = 2.5
+a = '{:6.1f}'.format(x)
+b = 'T = {:6.1f} C'.format(x)
+c = '{:.7f}'.format(x)
+d = '{:+.1f}'.format(x)
+e = '{:.1f} {:e}'.format(x, x)
+`,
+    expectTypes: ['untranslatable_expression'],
+    allowGeneric: true,
+    forbiddenTypes: ['text_steami_formatDecimals', 'text_join_simple'],
+    regenMustInclude: ["'{:6.1f}'.format(x)", "'T = {:6.1f} C'.format(x)", "'{:.7f}'.format(x)", "'{:+.1f}'.format(x)", "'{:.1f} {:e}'.format(x, x)"],
+  },
 ];
 
 const tab = await openTab();
@@ -5677,6 +5729,51 @@ try {
     const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_getCharacterCode'))`);
     const okToolboxes = inToolboxes.every(Boolean);
     console.log(`${okToolboxes ? 'PASS' : 'FAIL'} Ord block: it is in the Vittascience and Scratch toolboxes`);
+    if (!okToolboxes) failed += 1;
+  }
+
+  // The decimals block: the program prints the number with the decimals asked, an empty input gives 0, a field out of
+  // 0..6 is brought back into it, and every toolbox and message holds the block.
+  {
+    const num = value => `<block type="math_number"><field name="NUM">${value}</field></block>`;
+    const decimals = (count, value) => `<block type="text_steami_formatDecimals"><field name="DECIMALS">${count}</field>${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
+    const write = value => stmt('communication_serialWrite', `<value name="TEXT">${value}</value>`);
+    const DECIMALS_PROGRAMS = [
+      {name: 'one decimal', xml: write(decimals(1, num('21.456')))(null), printed: '21.5\n'},
+      {name: 'no decimal', xml: write(decimals(0, num('21.456')))(null), printed: '21\n'},
+      {name: 'six decimals keep the zeros', xml: write(decimals(6, num('2.5')))(null), printed: '2.500000\n'},
+      {name: 'an empty input gives 0', xml: write(decimals(2, null))(null), printed: '0.00\n'},
+      {name: 'a field above 6 is brought back to 6', xml: write(decimals(9, num('1')))(null), printed: '1.000000\n'},
+      {name: 'a negative field is brought back to 0', xml: write(decimals(-3, num('1.6')))(null), printed: '2\n'},
+    ];
+    for (const op of DECIMALS_PROGRAMS) {
+      const code = await tab.evaluate(`(() => {
+        const ws = Blockly.getMainWorkspace();
+        ws.clear();
+        try {
+          Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
+            '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(op.xml)} + '</statement></block></xml>'), ws);
+          return Blockly.Python.workspaceToCode(ws);
+        } catch (e) {
+          return 'ERR: ' + e.message;
+        }
+      })()`);
+      const run = code.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', code], {encoding: 'utf8', timeout: 20000});
+      const ok = run !== null && run.status === 0 && run.stdout === op.printed;
+      console.log(`${ok ? 'PASS' : 'FAIL'} Decimals block: ${op.name}`);
+      if (!ok) {
+        failed += 1;
+        console.log(run ? `${run.stdout}${run.stderr}` : code);
+        console.log(code);
+      }
+    }
+    const messages = await tab.evaluate(`['TEXT_STEAMI_FORMATDECIMALS_TITLE', 'TEXT_STEAMI_FORMATDECIMALS_TOOLTIP'].map(k => !!Blockly.Msg[k])`);
+    const okMessages = messages.every(Boolean);
+    console.log(`${okMessages ? 'PASS' : 'FAIL'} Decimals block: its messages are defined`);
+    if (!okMessages) failed += 1;
+    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_formatDecimals'))`);
+    const okToolboxes = inToolboxes.every(Boolean);
+    console.log(`${okToolboxes ? 'PASS' : 'FAIL'} Decimals block: it is in the Vittascience and Scratch toolboxes`);
     if (!okToolboxes) failed += 1;
   }
 

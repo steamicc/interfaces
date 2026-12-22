@@ -584,6 +584,17 @@
    "python": "import math\n\nresult = math.isnan(0)\n"
   },
   {
+   "key": "text_steami_formatDecimals|{}|toolbox|0",
+   "type": "text_steami_formatDecimals",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = '{:.1f}'.format(21.456)\n"
+  },
+  {
    "key": "sensors_steami_hts221_readData|{\"DATA_TYPE\":\"temperature\"}|bare|0",
    "type": "sensors_steami_hts221_readData",
    "source": "bare",
