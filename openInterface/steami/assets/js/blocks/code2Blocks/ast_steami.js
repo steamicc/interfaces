@@ -465,6 +465,7 @@ function collectFunctionScopeBindings(fnNode) {
 	const locals = new Set();
 	const globalNames = new Set();
 	const bodyBound = new Set();
+	const timeImported = new Set();
 	if (fnNode.type === 'function_definition') {
 		const params = fnNode.children?.find((c) => c.type === 'parameters');
 		const paramNames = [];
@@ -513,7 +514,13 @@ function collectFunctionScopeBindings(fnNode) {
 					if (alias) bodyBound.add(alias);
 				}
 			}
-			for (const imp of importedNodes) bodyBound.add(imp.text);
+			// `from time import sleep_ms` in the function: the name stays the function of time, which the calls of the
+			// function use (steamicc/interfaces#331); another binding of the name in the function hides it
+			const isTimeImport = !hasRelative && ['time', 'utime'].includes(dotted[0]?.text);
+			for (const imp of importedNodes) {
+				if (isTimeImport && TIME_EXPORT_NAMES.has(imp.text)) timeImported.add(imp.text);
+				else bodyBound.add(imp.text);
+			}
 			return;
 		}
 		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
@@ -552,6 +559,10 @@ function collectFunctionScopeBindings(fnNode) {
 	const body = fnNode.children?.find((c) => c.type === 'block');
 	if (body) walkBody(body);
 
+	// a name imported from time and bound a second way (or declared global) is an ordinary binding
+	for (const name of timeImported) {
+		if (globalNames.has(name) || locals.has(name)) bodyBound.add(name);
+	}
 	const globalBoundNames = new Set();
 	for (const name of bodyBound) {
 		if (globalNames.has(name)) {
@@ -580,6 +591,11 @@ function analyzeSteamiClasses(p2b) {
 	const moduleBindingCounts = new Map();
 	// Names the program imports from time or utime: bound name -> name in the module.
 	const timeNames = new Map();
+	// How many imports from time or utime bind each name, and the names they import: the name is the function of time
+	// when no other binding exists, `try: from utime import sleep_ms / except ImportError: from time import sleep_ms`
+	// included (steamicc/interfaces#331).
+	const timeImportCounts = new Map();
+	const timeImportOriginals = new Map();
 	const funcScopes = [];
 	const validVars = new Map();
 	const validInitAssigns = new Set();
@@ -589,6 +605,12 @@ function analyzeSteamiClasses(p2b) {
 	const countModuleBinding = (name) => {
 		if (!name) return;
 		moduleBindingCounts.set(name, (moduleBindingCounts.get(name) || 0) + 1);
+	};
+	const noteTimeImport = (name, original) => {
+		timeNames.set(name, original);
+		timeImportCounts.set(name, (timeImportCounts.get(name) || 0) + 1);
+		if (!timeImportOriginals.has(name)) timeImportOriginals.set(name, new Set());
+		timeImportOriginals.get(name).add(original);
 	};
 	const maybeShadow = (name) => {
 		if (name === 'steami' || name === 'steami_screen' || STEAMI_IMPORTABLE_NAMES.has(name)) {
@@ -619,6 +641,9 @@ function analyzeSteamiClasses(p2b) {
 		isModuleBound: (name) => moduleBindingCounts.has(name),
 		moduleBindingCount: (name) => moduleBindingCounts.get(name) || 0,
 		timeNames,
+		// the name is imported from time or utime only, as the same function every time
+		isOnlyTimeImport: (name) => timeImportCounts.has(name) && timeImportCounts.get(name) === (moduleBindingCounts.get(name) || 0)
+			&& timeImportOriginals.get(name).size === 1,
 		isValidVar: (varName, node) => validVars.has(varName) && !isShadowed(varName, node),
 	};
 	if (!Array.isArray(topLevel)) return result;
@@ -680,13 +705,13 @@ function analyzeSteamiClasses(p2b) {
 					countModuleBinding(alias);
 					maybeShadow(alias);
 					const original = child.children?.find((c) => c.type === 'dotted_name')?.text;
-					if (isTimeMod && alias && original) timeNames.set(alias, original);
+					if (isTimeMod && alias && original) noteTimeImport(alias, original);
 				}
 			}
 			for (const imp of importedNodes) {
 				const name = imp.text;
 				countModuleBinding(name);
-				if (isTimeMod) timeNames.set(name, name);
+				if (isTimeMod) noteTimeImport(name, name);
 				if (isSteamiMod && STEAMI_IMPORTABLE_NAMES.has(name)) {
 					importedClasses.add(name);
 				} else if (isSteamiScreenMod && name === 'Screen') {
@@ -3090,7 +3115,7 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
 function importedTimeFunction(name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
 	const original = analysis?.timeNames.get(name);
-	if (!original || analysis.moduleBindingCount(name) !== 1 || analysis.isShadowed(name, currentCallNode)) return null;
+	if (!original || !analysis.isOnlyTimeImport(name) || analysis.isShadowed(name, currentCallNode)) return null;
 	return original;
 }
 

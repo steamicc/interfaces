@@ -953,6 +953,89 @@ sleep_ms(1, *a)
     regenMustInclude: ['sleep_ms(1, *a)'],
   },
   {
+    // steamicc/interfaces#331: the import in a function binds the name in that function only; the call is still the
+    // block (it was before #327), and the program keeps a binding of the name wherever it is used.
+    name: 'time-name-imported-in-function',
+    code: `def f():
+    from time import sleep_ms
+    sleep_ms(10)
+f()
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenExact: `import utime
+
+def f():
+    utime.sleep_ms(10)
+
+f()
+`,
+  },
+  {
+    name: 'time-names-imported-in-function-keep-the-import-of-raw-names',
+    code: `def f():
+    from time import ticks_ms, ticks_diff, sleep_ms
+    t = ticks_ms()
+    sleep_ms(10)
+    return ticks_diff(ticks_ms(), t)
+print(f())
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenExact: `import utime
+
+def f():
+    from time import ticks_ms, ticks_diff
+    t = ticks_ms()
+    utime.sleep_ms(10)
+    return ticks_diff(ticks_ms(), t)
+
+print(str(f()))
+`,
+  },
+  {
+    name: 'time-names-imported-in-try-and-except',
+    code: `try:
+    from utime import sleep_ms, ticks_ms, ticks_diff
+except ImportError:
+    from time import sleep_ms, ticks_ms, ticks_diff
+t0 = ticks_ms()
+sleep_ms(10)
+print(ticks_diff(ticks_ms(), t0))
+`,
+    expectTypes: ['io_pause', 'io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: true,
+    // every call is a block: the imports of the names that the blocks write themselves are not needed any more
+    regenExact: `import utime
+
+try:
+    pass
+except ImportError:
+    pass
+t0 = utime.ticks_ms()
+utime.sleep_ms(10)
+print(str(utime.ticks_diff(utime.ticks_ms(), t0)))
+`,
+  },
+  {
+    // The name that the function binds again (a parameter, an assignment) is not the time function.
+    name: 'time-name-imported-in-function-and-rebound-stays-raw',
+    code: `def f(sleep_ms):
+    from time import sleep_ms
+    sleep_ms(10)
+def g():
+    from time import sleep_ms
+    sleep_ms = autre
+    sleep_ms(10)
+f(1)
+g()
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['def f(sleep_ms):\n    from time import sleep_ms\n    sleep_ms(10)\n', 'sleep_ms = autre\n    sleep_ms(10)'],
+  },
+  {
     // A name that raw code still uses keeps its place in the import.
     name: 'time-import-partial-keeps-used-name',
     code: `from time import ticks_ms, ticks_diff
