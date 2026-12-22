@@ -6705,6 +6705,43 @@ try {
     }
   }
 
+  // steamicc/interfaces#343: the block that holds the whole program must survive a save and a reload with another
+  // block above it: the interface disables every top block but the first one that it does not know as the program
+  {
+    const programs = [
+      'import foo\nx = 1\nprint(x)\nprint(2)\n',
+      'def g(a):\n    return a + 1\n\nprint(g(1))\n',
+      '"""Doc."""\nimport os\nfrom machine import Pin\n\nclass A:\n    def f(self):\n        return 1\n\ndef g(a):\n    return a + 1\n\nwhile True:\n    print(g(2))\n',
+    ];
+    const bad = [];
+    for (const program of programs) {
+      const res = await tab.evaluate(`(async () => {
+        const p2b = window.Python2Blocks; const ws = Blockly.getMainWorkspace();
+        const original = Blockly.Xml.domToWorkspace;
+        const consoleError = console.error; console.error = () => {};
+        Blockly.Xml.domToWorkspace = function (xml, workspace) { original.call(this, xml, workspace); throw new Error('simulated'); };
+        ws.clear(); p2b.code = ${JSON.stringify(program)};
+        try { p2b.injectBlocks(); } catch (e) {} finally { console.error = consoleError; Blockly.Xml.domToWorkspace = original; }
+        const saved = Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(ws));
+        ws.clear();
+        // another block above the saved one
+        const above = '<block type="on_start" x="0" y="0"></block>';
+        const xml = Blockly.utils.xml.textToDom(saved.replace(/<xml[^>]*>/, (open) => open + above));
+        original.call(Blockly.Xml, xml, ws);
+        // the interface disables the blocks when it hears the creation of the blocks
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const kept = ws.getAllBlocks(false).filter(b => b.type === 'untranslatable_block');
+        return {enabled: kept.map(b => b.isEnabled()), regen: Blockly.Python.workspaceToCode(ws), warning: kept.length > 0 && kept[0].getIcon && Boolean(kept[0].getIcon('warning'))};
+      })()`);
+      if (res.enabled.length !== 1 || !res.enabled[0] || res.regen !== program) bad.push(JSON.stringify({program, ...res}));
+    }
+    console.log(`${bad.length === 0 ? 'PASS' : 'FAIL'} the block of a program kept whole as code is not disabled after a reload`);
+    if (bad.length) {
+      failed += 1;
+      console.log('  ' + bad.join('\n  '));
+    }
+  }
+
   // steamicc/interfaces#333: a template with an escape gives exactly the same text once the blocks write it back: the
   // program and the regenerated program print the same bytes under CPython.
   const FORMAT_ESCAPE_PROGRAMS = [

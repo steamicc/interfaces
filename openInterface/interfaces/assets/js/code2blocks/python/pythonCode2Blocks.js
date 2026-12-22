@@ -3006,8 +3006,14 @@ export default class Python2Blocks {
 			workspace.clear();
 			const block = workspace.newBlock('untranslatable_block');
 			block.setFieldValue(this.code, 'CODE');
+			// the mark is saved with the project: the interface never disables this block (Code.isParentTopBlock)
+			block.data = 'whole-program-as-code';
+			const french = String((window.i18next && i18next.language) || navigator.language || 'fr').toLowerCase().startsWith('fr');
 			if (workspace.rendered) {
 				block.initSvg();
+				block.setWarningText(french
+					? 'Le programme n’a pas pu être ouvert en blocs : il reste du code.'
+					: 'The program could not be opened in blocks: it stays as code.');
 				workspace.render();
 			}
 			return;
