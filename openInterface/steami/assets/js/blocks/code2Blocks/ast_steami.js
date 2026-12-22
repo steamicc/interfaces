@@ -3340,9 +3340,11 @@ function isTextJoinFormat(node) {
 
 // A `.format()` whose fields are all `{}` (`'Nombre : {}'.format(n)`) is a text
 // join: the texts between the fields and the arguments, in order. `{{` and `}}`
-// are the text `{` and `}`. Any other field (`{0}`, `{nom}`, `{:.1f}`), a stray
+// are the text `{` and `}`. A `{:.Nf}` field (N from 0 to 6) is the decimals block
+// around its argument. Any other field (`{0}`, `{nom}`, `{:6.1f}`), a stray
 // brace, a text with an escape sequence or an argument that is not a plain
 // positional value gives null: the call stays as code, with no text lost.
+// A template that is a single decimals field gives that block alone.
 function plainFormatItems(node) {
 	const callee = node.children[0];
 	const template = plainStringValue(callee.children[0]);
@@ -3350,16 +3352,19 @@ function plainFormatItems(node) {
 	if (template === null || args.length === 0
 		|| args.some((arg) => ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(arg.type))) return null;
 	const texts = [''];
+	const decimals = [];
 	let fields = 0;
 	for (let i = 0; i < template.length; i++) {
 		const pair = template.slice(i, i + 2);
+		const field = /^\{(?::\.([0-6])f)?\}/.exec(template.slice(i));
 		if (pair === '{{' || pair === '}}') {
 			texts[fields] += template[i];
 			i++;
-		} else if (pair === '{}') {
+		} else if (field) {
 			fields++;
+			decimals.push(field[1] ?? null);
 			texts.push('');
-			i++;
+			i += field[0].length - 1;
 		} else if (template[i] === '{' || template[i] === '}') {
 			return null;
 		} else {
@@ -3370,16 +3375,23 @@ function plainFormatItems(node) {
 	const items = [];
 	args.forEach((arg, i) => {
 		if (texts[i] !== '') items.push(strNode(texts[i]));
-		items.push(arg);
+		items.push(decimals[i] === null ? arg : decimalsNode(arg, decimals[i]));
 	});
 	if (texts[fields] !== '') items.push(strNode(texts[fields]));
 	return items;
+}
+
+// The decimals block `'{:.Nf}'.format(x)`, as a node that stands for a block already built.
+function decimalsNode(value, count) {
+	return { type: 'learned_block', text: '', children: [],
+		block: makeBlock('text_steami_formatDecimals', { DECIMALS: String(count) }, { VALUE: value }) };
 }
 
 utils.callInterceptors.push((node, parent, p2b) => {
 	const callee = node.children[0];
 	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format' || isTextJoinFormat(node)) return null;
 	const items = plainFormatItems(node);
+	if (items?.length === 1 && items[0].type === 'learned_block') return items[0].block;
 	if (items) return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, items, null);
 	return p2b.untranslatableExpression(node);
 });

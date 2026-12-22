@@ -60,11 +60,12 @@ Blockly.Python.text_join = function (block) {
 // only for new python to blocks
 Blockly.Python.text_join_simple = function (block) {
   if (INTERFACE_NAME === 'steami' && block.itemCount_ > 0) {
-    // A text literal is joined as is, in either quote: 'a' + str(x) + 'b'.
+    // A text literal and a number written with decimals are joined as is, in either quote: 'a' + str(x) + 'b'.
     const items = [];
     for (let i = 0; i < block.itemCount_; i++) {
       const input = Blockly.Python.valueToCode(block, "ADD" + i, Blockly.Python.ORDER_NONE) || "''";
-      items.push(block.getInputTargetBlock("ADD" + i)?.type === "text" ? input : `str(${input})`);
+      const type = block.getInputTargetBlock("ADD" + i)?.type;
+      items.push(type === "text" || type === "text_steami_formatDecimals" ? input : `str(${input})`);
     }
     return [items.join(" + "), items.length > 1 ? Blockly.Python.ORDER_ADDITIVE : Blockly.Python.ORDER_FUNCTION_CALL];
   }

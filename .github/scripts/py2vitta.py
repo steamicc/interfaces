@@ -186,7 +186,8 @@ def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | Non
     Returns None for a spec blocks cannot express: the caller then keeps the
     original expression. Helpers the result calls are added to `helpers`;
     their result is wrapped in str() like any other concatenation operand
-    (code2Blocks only builds a text join from literals and str(...)).
+    (code2Blocks only builds a text join from literals and str(...)), except
+    `.Nf` without a width, which stays `'{:.Nf}'.format(x)`: the decimals block.
     """
     parsed = _parse_format_spec(spec)
     if parsed is None:
@@ -198,9 +199,16 @@ def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | Non
     if kind == "d":
         value: ast.expr = _call("int", expr)
     elif kind == "f":
-        # Approximation kept from the original rewrite: round() drops the
-        # trailing zeros that `.Nf` would print.
         digits = 6 if prec is None else prec
+        if not width:
+            # The decimals block writes exactly this: no str(), no round().
+            return ast.Call(
+                func=ast.Attribute(value=ast.Constant(value="{:.%df}" % digits), attr="format", ctx=ast.Load()),
+                args=[expr],
+                keywords=[],
+            )
+        # Approximation kept from the original rewrite, for a width the blocks
+        # cannot write: round() drops the trailing zeros that `.Nf` would print.
         if digits == 0:
             value = _call("round", expr)
         else:
@@ -345,8 +353,21 @@ def _is_str_call(node: ast.AST) -> bool:
     )
 
 
+def _is_decimals_call(node: ast.AST) -> bool:
+    """`'{:.Nf}'.format(x)` (N from 0 to 6): the decimals block, a text with no str() around it."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+        and _is_str_const(node.func.value)
+        and re.fullmatch(r"\{:\.[0-6]f\}", node.func.value.value) is not None
+        and len(node.args) == 1
+        and not node.keywords
+    )
+
+
 def _is_str_expr(node: ast.AST) -> bool:
-    if _is_str_const(node) or _is_str_call(node):
+    if _is_str_const(node) or _is_str_call(node) or _is_decimals_call(node):
         return True
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return _is_str_expr(node.left) or _is_str_expr(node.right)
@@ -354,7 +375,7 @@ def _is_str_expr(node: ast.AST) -> bool:
 
 
 def _ensure_str_operand(node: ast.expr) -> ast.expr:
-    if _is_str_const(node) or _is_str_call(node):
+    if _is_str_const(node) or _is_str_call(node) or _is_decimals_call(node):
         return node
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and _is_str_expr(node):
         return node
@@ -3726,7 +3747,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             for idx, arg in enumerate(node.args):
                 if idx > 0:
                     parts.append(ast.Constant(value=" "))
-                if _is_str_const(arg):
+                if _is_str_const(arg) or _is_decimals_call(arg):
                     parts.append(arg)
                 else:
                     parts.append(
