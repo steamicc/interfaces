@@ -953,6 +953,114 @@ sleep_ms(1, *a)
     regenMustInclude: ['sleep_ms(1, *a)'],
   },
   {
+    // steamicc/interfaces#331: the import in a function binds the name in that function only; the call is still the
+    // block (it was before #327), and the program keeps a binding of the name wherever it is used.
+    name: 'time-name-imported-in-function',
+    code: `def f():
+    from time import sleep_ms
+    sleep_ms(10)
+f()
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenExact: `import utime
+
+def f():
+    utime.sleep_ms(10)
+
+f()
+`,
+  },
+  {
+    name: 'time-names-imported-in-function-keep-the-import-of-raw-names',
+    code: `def f():
+    from time import ticks_ms, ticks_diff, sleep_ms
+    t = ticks_ms()
+    sleep_ms(10)
+    return ticks_diff(ticks_ms(), t)
+print(f())
+`,
+    expectTypes: ['io_pause'],
+    allowGeneric: true,
+    regenExact: `import utime
+
+def f():
+    from time import ticks_ms, ticks_diff
+    t = ticks_ms()
+    utime.sleep_ms(10)
+    return ticks_diff(ticks_ms(), t)
+
+print(str(f()))
+`,
+  },
+  {
+    name: 'time-names-imported-in-try-and-except',
+    code: `try:
+    from utime import sleep_ms, ticks_ms, ticks_diff
+except ImportError:
+    from time import sleep_ms, ticks_ms, ticks_diff
+t0 = ticks_ms()
+sleep_ms(10)
+print(ticks_diff(ticks_ms(), t0))
+`,
+    expectTypes: ['io_pause', 'io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: true,
+    // every call is a block: the imports of the names that the blocks write themselves are not needed any more
+    regenExact: `import utime
+
+try:
+    pass
+except ImportError:
+    pass
+t0 = utime.ticks_ms()
+utime.sleep_ms(10)
+print(str(utime.ticks_diff(utime.ticks_ms(), t0)))
+`,
+  },
+  {
+    // The name that the function binds again (a parameter, an assignment) is not the time function.
+    name: 'time-name-imported-in-function-and-rebound-stays-raw',
+    code: `def f(sleep_ms):
+    from time import sleep_ms
+    sleep_ms(10)
+def g():
+    from time import sleep_ms
+    sleep_ms = autre
+    sleep_ms(10)
+f(1)
+g()
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['def f(sleep_ms):\n    from time import sleep_ms\n    sleep_ms(10)\n', 'sleep_ms = autre\n    sleep_ms(10)'],
+  },
+  {
+    // steamicc/interfaces#331: the comments between the arguments of a multi-line format() call were lost.
+    name: 'format-with-comments-between-arguments-stays-raw',
+    code: `a = 1
+b = 2
+print('{} et {}'.format(
+    a,  # premier
+    b,  # second
+))
+texte = '{} / {}'.format(
+    a,  # un
+    b,
+)
+joint = ('{}' * 3).format(
+    texte,
+    texte,  # deux
+    texte,
+)
+valeur = '{:.2f}'.format(  # decimales
+    a)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['# premier', '# second', '# un', '# deux', '# decimales'],
+  },
+  {
     // A name that raw code still uses keeps its place in the import.
     name: 'time-import-partial-keeps-used-name',
     code: `from time import ticks_ms, ticks_diff
@@ -4959,6 +5067,295 @@ led.on()
     forbiddenTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
     regenMustInclude: ["led = Pin('P0', Pin.OUT)\n", "p0 = machine.Pin('P0', machine.Pin.OUT)", 'p0.on()\n'],
   },
+  // A `Pin(...)` that the pin blocks refuse stays at its place, as code (steamicc/interfaces#331): inside a function it
+  // was deleted, at the top of the program it was moved before the statements that come first.
+  {
+    name: 'pin-refused-assignment-in-function-stays',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+relais = None
+def activer():
+    global relais
+    relais = Pin('P2', Pin.OUT)
+activer()
+led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from machine import Pin
+
+def activer():
+    global relais
+    relais = Pin('P2', Pin.OUT)
+
+led = Pin('P0', Pin.OUT)
+relais = None
+activer()
+led.on()
+`,
+  },
+  {
+    name: 'pin-refused-assignment-with-parameter-name-stays',
+    code: `from machine import Pin
+def lire(nom):
+    entree = Pin(nom, Pin.IN, Pin.PULL_UP)
+    return entree.value()
+print(lire('P1'))
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from machine import Pin
+
+def lire(nom):
+    entree = Pin(nom, Pin.IN, Pin.PULL_UP)
+    return entree.value()
+
+print(str(lire('P1')))
+`,
+  },
+  {
+    name: 'pin-reassigned-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.on()
+led = Pin('P1', Pin.OUT)
+led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)\n", 'led.on()\n', "led = Pin('P1', Pin.OUT)\n", 'led.on()\n'],
+  },
+  {
+    name: 'pin-reassigned-on-one-line-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT); led.on(); led = Pin('P1', Pin.OUT); led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)", 'led.on()', "led = Pin('P1', Pin.OUT)", 'led.on()'],
+  },
+  {
+    name: 'pin-from-variable-name-keeps-order',
+    code: `from machine import Pin
+nom = 'P0'
+led = Pin(nom, Pin.OUT)
+led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["nom = 'P0'\n", 'led = Pin(nom, Pin.OUT)\n', 'led.on()\n'],
+  },
+  {
+    name: 'pin-changed-mode-keeps-order',
+    code: `from machine import Pin
+fil = Pin('P0', Pin.OUT)
+fil.off()
+fil = Pin('P0', Pin.IN)
+print(fil.value())
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["fil = Pin('P0', Pin.OUT)\n", 'fil.off()\n', "fil = Pin('P0', Pin.IN)\n", 'fil.value()'],
+  },
+  {
+    name: 'pin-reassigned-in-if-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.off()
+if True:
+    led = Pin('P1', Pin.OUT)
+    led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)\n", 'led.off()\n', "led = Pin('P1', Pin.OUT)\n", 'led.on()\n'],
+  },
+  {
+    name: 'pin-reassigned-in-for-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.off()
+for i in range(2):
+    led = Pin('P1', Pin.OUT)
+    led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)\n", 'led.off()\n', "led = Pin('P1', Pin.OUT)\n", 'led.on()\n'],
+  },
+  {
+    name: 'pin-reassigned-in-while-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.off()
+while True:
+    led = Pin('P1', Pin.OUT)
+    led.on()
+    break
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)\n", 'led.off()\n', "led = Pin('P1', Pin.OUT)\n", 'led.on()\n'],
+  },
+  {
+    name: 'pin-reassigned-in-try-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.off()
+try:
+    led = Pin('P1', Pin.OUT)
+    led.on()
+except OSError:
+    pass
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)\n", 'led.off()\n', "led = Pin('P1', Pin.OUT)\n", 'led.on()\n'],
+  },
+  {
+    name: 'pin-reassigned-in-class-keeps-order',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.off()
+class R:
+    def m(self):
+        led = Pin('P1', Pin.OUT)
+        led.on()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenOrder: ["led = Pin('P0', Pin.OUT)\n", 'led.off()\n', "led = Pin('P1', Pin.OUT)\n", 'led.on()\n'],
+  },
+  // A method that has the name of a function of the program stays the method call: `led.off()` was written `led.` then
+  // `off()` (a second call of the function) by the shared conversion.
+  {
+    name: 'method-named-like-a-function-of-the-program-stays-a-method',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led = Pin('P1', Pin.OUT)
+def off():
+    led.off()
+off()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from machine import Pin
+
+def off():
+    led.off()
+
+led = Pin('P0', Pin.OUT)
+led = Pin('P1', Pin.OUT)
+off()
+`,
+  },
+  {
+    name: 'method-of-a-parameter-named-like-a-function-stays-a-method',
+    code: `def off():
+    print('x')
+def f(led):
+    led.off()
+f(1)
+off()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def off():
+    print('x')
+
+def f(led):
+    led.off()
+
+f(1)
+off()
+`,
+  },
+  // Another class of assignment that the conversion leaves without a block was deleted below the top level too.
+  {
+    name: 'dropped-assignment-in-function-stays-machine-pin',
+    code: `import machine
+x = None
+def activer():
+    global x
+    x = machine.Pin('P2', machine.Pin.OUT)
+activer()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `import machine
+
+def activer():
+    global x
+    x = machine.Pin('P2', machine.Pin.OUT)
+
+x = None
+activer()
+`,
+  },
+  {
+    name: 'dropped-assignment-in-function-stays-driver-object',
+    code: `from ssd1306 import SSD1306_I2C
+x = None
+def activer():
+    global x
+    x = SSD1306_I2C(128, 64, None)
+activer()
+x.fill(0)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from ssd1306 import SSD1306_I2C
+
+def activer():
+    global x
+    x = SSD1306_I2C(128, 64, None)
+
+x = None
+activer()
+x.fill(0)
+`,
+  },
+  {
+    // steamicc/interfaces#331: Blockly writes `entrée` as `entr_C3_A9e` in the blocks, not in a call that stays code.
+    name: 'pin-name-that-blockly-rewrites-is-not-a-pin-block',
+    code: `from machine import Pin
+entrée = Pin('P0', Pin.IN, Pin.PULL_UP)
+def rappel(p):
+    print('x')
+entrée.irq(trigger=Pin.IRQ_FALLING, handler=rappel)
+print(entrée.value())
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenMustExclude: ['entr_C3_A9e'],
+    regenOrder: ["entrée = Pin('P0', Pin.IN, Pin.PULL_UP)\n", 'entrée.irq(trigger=Pin.IRQ_FALLING, handler=rappel)\n', 'entrée.value()'],
+  },
+  {
+    name: 'pin-name-reserved-by-the-generator-is-not-a-pin-block',
+    code: `from machine import Pin
+input = Pin('P1', Pin.IN)
+input.irq(handler=None)
+print(input.value())
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenMustExclude: ['input2'],
+    regenOrder: ["input = Pin('P1', Pin.IN)\n", 'input.irq(handler=None)\n', 'input.value()'],
+  },
+  {
+    // a name that the generator keeps is a pin block, with a call that stays code
+    name: 'pin-name-kept-by-the-generator-with-raw-call-is-a-pin-block',
+    code: `from machine import Pin
+entree = Pin('P0', Pin.IN, Pin.PULL_UP)
+entree.irq(handler=None)
+print(entree.value())
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenOrder: ["entree = Pin('P0', Pin.IN, Pin.PULL_UP)\n", 'entree.irq(handler=None)\n', 'entree.value()'],
+  },
   // END pin blocks
 ];
 
@@ -5008,6 +5405,17 @@ try {
     const regenMissing = (tc.regenMustInclude || []).filter(s => !res.regen.includes(s));
     const regenUnmatched = (tc.regenMustMatch || []).filter(r => !new RegExp(r).test(res.regen));
     const regenUnexpected = (tc.regenMustExclude || []).filter(s => res.regen.includes(s));
+    // regenExact: the whole text; regenOrder: the lines in this order, each after the previous one (a moved line fails)
+    const regenDifferent = tc.regenExact !== undefined && res.regen !== tc.regenExact;
+    const regenMisordered = (() => {
+      let from = 0;
+      for (const s of tc.regenOrder || []) {
+        const at = res.regen.indexOf(s, from);
+        if (at < 0) return s;
+        from = at + s.length;
+      }
+      return null;
+    })();
     const miscounted = Object.entries(tc.countTypes || {})
       .filter(([t, n]) => res.blocks.filter(b => b === t).length !== n)
       .map(([t, n]) => `${t}: ${res.blocks.filter(b => b === t).length} instead of ${n}`);
@@ -5016,7 +5424,7 @@ try {
     const fieldsUnexpected = (tc.fieldsMustExclude || []).filter(f => res.fields.includes(f));
     const ok = fieldsMissing.length === 0 && fieldsUnexpected.length === 0 && (tc.allowGeneric || res.generic.length === 0) && missing.length === 0
       && forbidden.length === 0 && regenMissing.length === 0 && regenUnmatched.length === 0
-      && regenUnexpected.length === 0 && res.errors.length === 0 && miscounted.length === 0
+      && regenUnexpected.length === 0 && !regenDifferent && regenMisordered === null && res.errors.length === 0 && miscounted.length === 0
       && genericMissing.length === 0;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${tc.name} (${res.blocks.length} blocks, generic=${res.generic.length}, missing=${missing.length})`);
     if (!ok) {
@@ -5027,6 +5435,8 @@ try {
       if (regenMissing.length) console.log('  regen missing:', regenMissing);
       if (regenUnmatched.length) console.log('  regen unmatched:', regenUnmatched);
       if (regenUnexpected.length) console.log('  regen unexpected:', regenUnexpected);
+      if (regenDifferent) console.log('  regen differs from:\n' + tc.regenExact);
+      if (regenMisordered !== null) console.log('  regen out of order or missing after the previous line:', JSON.stringify(regenMisordered));
       if (miscounted.length) console.log('  miscounted:', miscounted);
       if (genericMissing.length) console.log('  generic missing:', genericMissing);
       if (fieldsMissing.length) console.log('  fields missing:', fieldsMissing);

@@ -465,6 +465,7 @@ function collectFunctionScopeBindings(fnNode) {
 	const locals = new Set();
 	const globalNames = new Set();
 	const bodyBound = new Set();
+	const timeImported = new Set();
 	if (fnNode.type === 'function_definition') {
 		const params = fnNode.children?.find((c) => c.type === 'parameters');
 		const paramNames = [];
@@ -513,7 +514,13 @@ function collectFunctionScopeBindings(fnNode) {
 					if (alias) bodyBound.add(alias);
 				}
 			}
-			for (const imp of importedNodes) bodyBound.add(imp.text);
+			// `from time import sleep_ms` in the function: the name stays the function of time, which the calls of the
+			// function use (steamicc/interfaces#331); another binding of the name in the function hides it
+			const isTimeImport = !hasRelative && ['time', 'utime'].includes(dotted[0]?.text);
+			for (const imp of importedNodes) {
+				if (isTimeImport && TIME_EXPORT_NAMES.has(imp.text)) timeImported.add(imp.text);
+				else bodyBound.add(imp.text);
+			}
 			return;
 		}
 		if (node.type === 'assignment' || node.type === 'augmented_assignment' || node.type === 'named_expression') {
@@ -552,6 +559,10 @@ function collectFunctionScopeBindings(fnNode) {
 	const body = fnNode.children?.find((c) => c.type === 'block');
 	if (body) walkBody(body);
 
+	// a name imported from time and bound a second way (or declared global) is an ordinary binding
+	for (const name of timeImported) {
+		if (globalNames.has(name) || locals.has(name)) bodyBound.add(name);
+	}
 	const globalBoundNames = new Set();
 	for (const name of bodyBound) {
 		if (globalNames.has(name)) {
@@ -580,6 +591,11 @@ function analyzeSteamiClasses(p2b) {
 	const moduleBindingCounts = new Map();
 	// Names the program imports from time or utime: bound name -> name in the module.
 	const timeNames = new Map();
+	// How many imports from time or utime bind each name, and the names they import: the name is the function of time
+	// when no other binding exists, `try: from utime import sleep_ms / except ImportError: from time import sleep_ms`
+	// included (steamicc/interfaces#331).
+	const timeImportCounts = new Map();
+	const timeImportOriginals = new Map();
 	const funcScopes = [];
 	const validVars = new Map();
 	const validInitAssigns = new Set();
@@ -589,6 +605,12 @@ function analyzeSteamiClasses(p2b) {
 	const countModuleBinding = (name) => {
 		if (!name) return;
 		moduleBindingCounts.set(name, (moduleBindingCounts.get(name) || 0) + 1);
+	};
+	const noteTimeImport = (name, original) => {
+		timeNames.set(name, original);
+		timeImportCounts.set(name, (timeImportCounts.get(name) || 0) + 1);
+		if (!timeImportOriginals.has(name)) timeImportOriginals.set(name, new Set());
+		timeImportOriginals.get(name).add(original);
 	};
 	const maybeShadow = (name) => {
 		if (name === 'steami' || name === 'steami_screen' || STEAMI_IMPORTABLE_NAMES.has(name)) {
@@ -619,6 +641,9 @@ function analyzeSteamiClasses(p2b) {
 		isModuleBound: (name) => moduleBindingCounts.has(name),
 		moduleBindingCount: (name) => moduleBindingCounts.get(name) || 0,
 		timeNames,
+		// the name is imported from time or utime only, as the same function every time
+		isOnlyTimeImport: (name) => timeImportCounts.has(name) && timeImportCounts.get(name) === (moduleBindingCounts.get(name) || 0)
+			&& timeImportOriginals.get(name).size === 1,
 		isValidVar: (varName, node) => validVars.has(varName) && !isShadowed(varName, node),
 	};
 	if (!Array.isArray(topLevel)) return result;
@@ -680,13 +705,13 @@ function analyzeSteamiClasses(p2b) {
 					countModuleBinding(alias);
 					maybeShadow(alias);
 					const original = child.children?.find((c) => c.type === 'dotted_name')?.text;
-					if (isTimeMod && alias && original) timeNames.set(alias, original);
+					if (isTimeMod && alias && original) noteTimeImport(alias, original);
 				}
 			}
 			for (const imp of importedNodes) {
 				const name = imp.text;
 				countModuleBinding(name);
-				if (isTimeMod) timeNames.set(name, name);
+				if (isTimeMod) noteTimeImport(name, name);
 				if (isSteamiMod && STEAMI_IMPORTABLE_NAMES.has(name)) {
 					importedClasses.add(name);
 				} else if (isSteamiScreenMod && name === 'Screen') {
@@ -1250,6 +1275,31 @@ function warnMissingOverride(method) {
 		};
 		scopedCall.steamiCallScope = true;
 		p2b.determineCallExpressionBlockType = scopedCall;
+	}
+}
+
+// The method of an object that has the name of a function of the program: `led.off()` with a `def off():` somewhere.
+// The shared conversion cuts `led.off()` into the object and the method, then reads the method as a call of the
+// function of the program: the code became `led.` followed by a second `off()`, and the load failed. The method is
+// converted without the functions of the program: the generic call block, as for any other method.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineCallExpressionBlockType;
+	if (typeof generic === 'function' && !generic.steamiMethodNames) {
+		const methodCall = function (node, ...rest) {
+			const method = node?.children?.some((child) => child.type === 'nestedFieldExpression')
+				? node.children.find((child) => child.type === 'identifier')?.text : null;
+			if (!method || !this._functions || !Object.keys(this._functions).includes(method)) return generic.call(this, node, ...rest);
+			const functions = this._functions;
+			this._functions = {};
+			try {
+				return generic.call(this, node, ...rest);
+			} finally {
+				this._functions = functions;
+			}
+		};
+		methodCall.steamiMethodNames = true;
+		p2b.determineCallExpressionBlockType = methodCall;
 	}
 }
 
@@ -3065,7 +3115,7 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
 function importedTimeFunction(name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
 	const original = analysis?.timeNames.get(name);
-	if (!original || analysis.moduleBindingCount(name) !== 1 || analysis.isShadowed(name, currentCallNode)) return null;
+	if (!original || !analysis.isOnlyTimeImport(name) || analysis.isShadowed(name, currentCallNode)) return null;
 	return original;
 }
 
@@ -3397,7 +3447,12 @@ function decimalsNode(value, count) {
 
 utils.callInterceptors.push((node, parent, p2b) => {
 	const callee = node.children[0];
-	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format' || isTextJoinFormat(node)) return null;
+	if (callee?.type !== 'attribute' || callee.children?.[2]?.text !== 'format') return null;
+	// a comment between the arguments would be lost, with the text join as with any block
+	if (node.children.some((child) => child.type === 'argument_list' && child.children?.some((c) => c.type === 'comment'))) {
+		return p2b.untranslatableExpression(node);
+	}
+	if (isTextJoinFormat(node)) return null;
 	const items = plainFormatItems(node);
 	if (items?.length === 1 && items[0].type === 'learned_block') return items[0].block;
 	if (items) return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, items, null);
@@ -3983,6 +4038,18 @@ function isPlainOutputPin(call) {
 		&& keywords.filter((c) => keyword(c) === 'value').length <= 1;
 }
 
+// True when the Python generator writes the variable under the name the program gives it: not an accent, not a
+// reserved word (`print`, `input`, `abs`...). A fresh table of names, so that the answer does not depend on the names
+// of a previous generation; without the table, only the plain ASCII names that no builtin takes.
+function generatorKeepsName(name) {
+	try {
+		const names = new Blockly.Names(Blockly.Python.RESERVED_WORDS_);
+		return names.getName(name, Blockly.Variables?.NAME_TYPE ?? 'VARIABLE') === name;
+	} catch {
+		return false;
+	}
+}
+
 function analyzePins(p2b) {
 	const result = { variables: new Map(), assignments: new Map(), previous: new Set() };
 	const top = p2b?._moduleChildren;
@@ -4086,7 +4153,9 @@ function analyzePins(p2b) {
 	const machineImport = pinBindings[0].type === 'import_from_statement' ? parseFromImport(pinBindings[0].text, ['machine']) : null;
 	if (!machineImport?.names.some(({ name, bound }) => name === 'Pin' && bound === 'Pin')) return result;
 	for (const [name, nodes] of bindings) {
-		if (nodes.length === 1 && candidates.has(nodes[0])) {
+		// the blocks write the variable under the name the generator gives it: a pin block for a name that it rewrites
+		// (`entrée` -> `entr_C3_A9e`, `input` -> `input2`) would leave the calls that stay code on another name
+		if (nodes.length === 1 && candidates.has(nodes[0]) && generatorKeepsName(name)) {
 			result.variables.set(name, candidates.get(nodes[0]));
 			result.assignments.set(nodes[0], candidates.get(nodes[0]));
 		}
@@ -4103,8 +4172,18 @@ function getPinAnalysis(p2b) {
 
 // `led = Pin('P0', Pin.OUT)`: the variable is set to a pin block.
 utils.assignmentInterceptors.push(function pinAssignment(node, p2b) {
-	const info = getPinAnalysis(p2b)?.assignments.get(node);
-	if (!info) return null;
+	const analysis = getPinAnalysis(p2b);
+	const info = analysis?.assignments.get(node);
+	if (!info) {
+		// A `Pin(...)` that the pin blocks refuse stays where it is, as code. The core would delete it inside a function,
+		// and write it again at the start of the program at top level (steamicc/interfaces#331). Only a pin of the
+		// previous conversion (bound once, a plain output) is left to it: its blocks write the pin again where it is used.
+		const name = node.children?.[0]?.text;
+		const right = node.children?.[2];
+		if (analysis && node.children?.length === 3 && right?.type === 'call' && right.children?.[0]?.type === 'identifier'
+			&& right.children[0].text === 'Pin' && !analysis.previous.has(name)) return p2b.untranslatableBlock(node);
+		return null;
+	}
 	const name = node.children[0].text;
 	return {
 		type: 'variables_set',
@@ -4157,3 +4236,25 @@ wrapPrototype('value', function (type, identifier, values, mutations, statements
 	});
 });
 // END pin blocks
+
+// An assignment that the conversion leaves without a block (a pin of another module, an object of a driver whose
+// initialization the blocks write again where they use it) is deleted inside a function, a loop, a test: only the
+// statements at the start of a line are written again at the start of the program. A line of the student's program
+// must not disappear: below the top level, such an assignment stays code at its place (steamicc/interfaces#331).
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.getBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('getBlockType');
+	if (typeof generic === 'function' && !generic.steamiKeepsAssignments) {
+		const keepsAssignments = function (node, ...rest) {
+			const blockType = generic.call(this, node, ...rest);
+			const dropped = !blockType || (typeof blockType === 'string' && blockType !== 'multiNode')
+				|| (typeof blockType === 'object' && !blockType.type);
+			if (dropped && node?.type === 'expression_statement' && node.children?.[0]?.type === 'assignment'
+				&& node.start?.column > 0) return this.untranslatableBlock(node);
+			return blockType;
+		};
+		keepsAssignments.steamiKeepsAssignments = true;
+		p2b.getBlockType = keepsAssignments;
+	}
+}
