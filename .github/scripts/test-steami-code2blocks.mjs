@@ -6669,12 +6669,31 @@ try {
       const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
       return {errors, regen};
     })()`);
-    const reference = (await convert('import foo\nfoo.zzz_unknown(1)\nprint(2)\n')).regen;
+    // the shapes of a method call: statement, value, argument of print, condition, no argument, chain, in a function
+    const shapes = [
+      (n) => `import foo\nfoo.${n}(1)\nprint(2)\n`,
+      (n) => `import foo\nr = foo.${n}(3)\nprint(r)\n`,
+      (n) => `import foo\nprint(foo.${n}(1))\nprint(2)\n`,
+      (n) => `import foo\nif foo.${n}(1.5):\n    print(2)\n`,
+      (n) => `import foo\nfoo.${n}()\nprint(2)\n`,
+      (n) => `import foo\nr = foo.${n}()\nprint(r)\n`,
+      (n) => `import foo\na = foo\na.b.${n}(1)\nprint(2)\n`,
+      (n) => `import foo\ndef f(x):\n    return foo.${n}(x)\nprint(f(2))\n`,
+    ];
     const broken = [];
-    for (const name of names) {
-      const res = await convert(`import foo\nfoo.${name}(1)\nprint(2)\n`);
-      if (res.errors.length || res.regen !== reference.replace('zzz_unknown', name)) broken.push(`${name}: ${JSON.stringify(res.regen)} ${res.errors.join(' ')}`);
+    for (const shape of shapes) {
+      const reference = (await convert(shape('zzz_unknown'))).regen;
+      // `title` is a method of text with its own block, which takes no argument: `foo.title(1)` is not a program
+      for (const name of names.filter((n) => n !== 'title')) {
+        const res = await convert(shape(name));
+        if (res.errors.length || res.regen !== reference.replaceAll('zzz_unknown', name)) {
+          broken.push(`${name} in ${JSON.stringify(shape('N'))}: ${JSON.stringify(res.regen)} ${res.errors.join(' ')}`);
+        }
+      }
     }
+    // a method called on the module that the program imports under another name stays code too
+    const aliased = (await convert('import cmath\nprint(cmath.sqrt(-4))\nr = cmath.round(1.5)\n')).regen;
+    if (aliased !== 'import cmath\n\nprint(str(cmath.sqrt(-4)))\nr = cmath.round(1.5)\n') broken.push('cmath: ' + JSON.stringify(aliased));
     const familyOk = names.length > 100 && broken.length === 0;
     console.log(`${familyOk ? 'PASS' : 'FAIL'} method-named-like-a-block-is-kept-as-code (${names.length} names)`);
     if (!familyOk) {

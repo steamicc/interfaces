@@ -1306,7 +1306,11 @@ function warnMissingOverride(method) {
 // The blocks that stand for a bare name (`print`, `list`) or for a statement of the language, and whose translation does
 // not look at the object of the call: `foo.print(1)` was written `print(1)`, and `foo.list(1)` lost its argument. A
 // method of this name is never their block. A test goes over every block name (steamicc/interfaces#343).
-const BARE_ONLY_BLOCKS = new Set(['print', 'print_with_separator', 'list', 'raise_statement', 'define_pin', 'steami_class_init']);
+const BARE_ONLY_BLOCKS = new Set(['print', 'print_with_separator', 'list', 'raise_statement', 'define_pin', 'steami_class_init',
+	'round', 'str', 'int', 'float', 'bool', 'long', 'type', 'len', 'map', 'sqrt', 'atan2', 'M_SQRT1_2', 'Exception', 'exception_type',
+	'color_picker', 'HIGH_STATE_BOOL', 'LOW_STATE_BOOL', 'lists_getIndex', 'text_charAt', 'text_reverse', 'text_join_simple',
+	'random_letter', 'math_mean', 'math_median', 'math_modes', 'math_isPrime', 'math_RSA_generate_keys', 'math_RSA_cipher_message',
+	'math_RSA_decipher_message']);
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineCallExpressionBlockType;
