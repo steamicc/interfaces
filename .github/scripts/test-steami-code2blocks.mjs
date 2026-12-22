@@ -938,7 +938,31 @@ print(ticks_ms())
     expectTypes: [],
     forbiddenTypes: ['io_initChronometer_simple'],
     allowGeneric: true,
-    regenMustInclude: ['ticks_ms = 3', 'ticks_ms()'],
+    regenMustInclude: ['from time import ticks_ms', 'ticks_ms = 3', 'ticks_ms()'],
+  },
+  {
+    // Unpacking is not a block, with the imported name as with time.<name>.
+    name: 'time-name-imported-with-unpacking-stays-raw',
+    code: `from time import sleep_ms
+a = [1]
+sleep_ms(1, *a)
+`,
+    forbiddenTypes: ['io_pause'],
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['sleep_ms(1, *a)'],
+  },
+  {
+    // A name that raw code still uses keeps its place in the import.
+    name: 'time-import-partial-keeps-used-name',
+    code: `from time import ticks_ms, ticks_diff
+debut = ticks_ms()
+f = ticks_diff
+print(f(ticks_ms(), debut))
+`,
+    expectTypes: ['io_initChronometer_simple'],
+    allowGeneric: true,
+    regenMustInclude: ['from time import ticks_diff', 'f = ticks_diff'],
   },
   {
     name: 'try-finally-preserves-led-cleanup',

@@ -3108,12 +3108,16 @@ utils.prototypeBlocks.ticks_ms = function (type, identifier, values, mutations, 
 
 // A name imported from time (`from time import sleep_ms, ticks_diff, ticks_ms`, also with `as`) is the block of
 // the same function written `time.<name>` (steamicc/interfaces#322).
-utils.callInterceptors.push((node) => {
+utils.callInterceptors.push((node, parent, p2b) => {
 	const callee = node.children?.[0];
 	if (callee?.type !== 'identifier') return null;
 	const original = importedTimeFunction(callee.text);
 	if (!original) return null;
 	const argList = node.children.find((child) => child.type === 'argument_list');
+	// unpacking cannot be a block (same rule as the guard below, which does not know the aliases)
+	if (argList?.children?.some((child) => child.type === 'list_splat' || child.type === 'dictionary_splat')) {
+		return p2b.untranslatableExpression(node);
+	}
 	const args = utils.getArgumentList(argList?.children || [], true);
 	if (original === 'ticks_ms') return utils.prototypeBlocks.ticks_ms('ticks_ms', 'time', null, null, args);
 	if (original === 'ticks_diff') return utils.prototypeBlocks['time.ticks_diff']('ticks_diff', 'time', null, null, args);
