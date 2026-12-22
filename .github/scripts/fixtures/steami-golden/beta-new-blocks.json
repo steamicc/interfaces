@@ -122,6 +122,798 @@
    "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.wait_for_press()\n"
   },
   {
+   "key": "io_steami_pin|{\"PIN\":\"'P0'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P0', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P0'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P0', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P0'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P0', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P0'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P0', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P1'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P1', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P1'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P1', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P1'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P1', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P1'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P1', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P2'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P2', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P2'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P2', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P2'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P2', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P2'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P2', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P3'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P3', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P3'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P3', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P3'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P3', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P3'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P3', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P4'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P4', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P4'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P4', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P4'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P4', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P4'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P4', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P5'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P5', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P5'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P5', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P5'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P5', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P5'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P5', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P6'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P6', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P6'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P6', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P6'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P6', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P6'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P6', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P7'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P7', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P7'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P7', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P7'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P7', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P7'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P7', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P8'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P8', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P8'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P8', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P8'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P8', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P8'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P8', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P9'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P9', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P9'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P9', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P9'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P9', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P9'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P9', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P10'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P10', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P10'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P10', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P10'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P10', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P10'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P10', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P11'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P11', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P11'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P11', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P11'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P11', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P11'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P11', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P12'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P12', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P12'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P12', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P12'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P12', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P12'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P12', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P13'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P13', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P13'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P13', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P13'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P13', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P13'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P13', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P14'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P14', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P14'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P14', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P14'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P14', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P14'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P14', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P15'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P15', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P15'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P15', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P15'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P15', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P15'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P15', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P16'\",\"MODE\":\"OUT\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P16', Pin.OUT)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P16'\",\"MODE\":\"IN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P16', Pin.IN)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P16'\",\"MODE\":\"IN_PULL_UP\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P16', Pin.IN, Pin.PULL_UP)\n"
+  },
+  {
+   "key": "io_steami_pin|{\"PIN\":\"'P16'\",\"MODE\":\"IN_PULL_DOWN\"}|toolbox|0",
+   "type": "io_steami_pin",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import Pin\n\nresult = Pin('P16', Pin.IN, Pin.PULL_DOWN)\n"
+  },
+  {
+   "key": "io_steami_pinOnOff|{\"STATE\":\"on\"}|toolbox|0",
+   "type": "io_steami_pinOnOff",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "pin.on()\n"
+  },
+  {
+   "key": "io_steami_pinOnOff|{\"STATE\":\"off\"}|toolbox|0",
+   "type": "io_steami_pinOnOff",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "pin.off()\n"
+  },
+  {
+   "key": "io_steami_pinWrite|{}|toolbox|0",
+   "type": "io_steami_pinWrite",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "pin.value(0)\n"
+  },
+  {
+   "key": "io_steami_pinRead|{}|toolbox|0",
+   "type": "io_steami_pinRead",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = pin.value()\n"
+  },
+  {
    "key": "communication_steami_bleScan|{}|toolbox|0",
    "type": "communication_steami_bleScan",
    "source": "toolbox",

@@ -1078,6 +1078,7 @@ function cleanupSteamiBoilerplate(p2b) {
 	const beginCallRe = /^([A-Za-z_][A-Za-z0-9_]*)\.begin\s*\(\s*\)$/;
 	const steamiImport = (code) => parseFromImport(code, ['steami', 'steami_screen']);
 	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
+	const machineImport = (code) => parseFromImport(code, ['machine']);
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
 		if (m && STEAMI_EXPORT_NAMES.has(m[2]) && state.consumedInstances.has(m[1])) return true;
@@ -1085,6 +1086,8 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (bm && state.consumedInstances.has(bm[1])) return true;
 		if (code === 'import steami' || code === 'import steami_screen' || steamiImport(code)) return true;
 		if (code === 'import time' || code === 'import utime' || timeImport(code)) return true;
+		// the import of `Pin` the pin blocks write themselves: not a use of the name
+		if (state.consumedPinImport && machineImport(code)?.names.some((n) => n.name === 'Pin')) return true;
 		return false;
 	};
 
@@ -1203,6 +1206,11 @@ function cleanupSteamiBoilerplate(p2b) {
 		const fromTime = timeImport(code);
 		if (fromTime && state.consumedTimeImport) {
 			pruneImport(block, fromTime, timeNameUnused);
+		}
+		// `from machine import Pin`: the pin blocks import it again, other names stay
+		const fromMachine = machineImport(code);
+		if (fromMachine && state.consumedPinImport) {
+			pruneImport(block, fromMachine, ({ name, bound }) => name === 'Pin' && bound === 'Pin' && !otherReferences('Pin'));
 		}
 	}
 
@@ -3902,3 +3910,216 @@ function screenColorTuples(p2b) {
 		p2b.determineTupleBlockType = rgb;
 	}
 }
+
+// BEGIN pin blocks (steamicc/interfaces#326): `led = Pin('P0', Pin.OUT)`, `led.on()`, `led.value(1)`, `led.value()`
+// A variable is a pin of the blocks only when the program binds that name once, to a `Pin(...)` of `from machine import Pin`
+// that the pin block writes back as it is. Any other call stays code: the name of a variable that holds something else
+// (a LED of the board, a sensor, a timer...) has the same methods.
+const STEAMI_PIN_BEGIN_MODES = {
+	'Pin.OUT': 'OUT',
+	'Pin.IN': 'IN',
+	'Pin.IN,Pin.PULL_UP': 'IN_PULL_UP',
+	'Pin.IN,Pin.PULL_DOWN': 'IN_PULL_DOWN',
+};
+const STEAMI_PIN_VALUE = 'steami_pin_value';
+
+utils.prototypeBlocks[STEAMI_PIN_VALUE] = function (text) {
+	const { pin, mode } = JSON.parse(text);
+	markPinImportConsumed();
+	return {
+		type: 'io_steami_pin',
+		fields: { PIN: pin, MODE: mode },
+		values: {},
+		mutations: null,
+		statementsNode: null,
+		statement: null,
+	};
+};
+
+function markPinImportConsumed() {
+	const state = getSteamiState();
+	if (state) state.consumedPinImport = true;
+}
+
+// The pin and the mode of a `Pin(...)` call that the pin block writes back as it is, or null.
+function pinOfCall(call) {
+	if (call?.type !== 'call' || call.children?.length !== 2) return null;
+	const [callee, argList] = call.children;
+	if (callee?.type !== 'identifier' || callee.text !== 'Pin' || argList?.type !== 'argument_list') return null;
+	const args = argList.children || [];
+	// a comment in the arguments would be lost
+	if (args.some((c) => c.type === 'comment')) return null;
+	const items = args.filter((c) => !['(', ')', ','].includes(c.type));
+	if (items.length < 2 || items.length > 3) return null;
+	const digital = typeof BOARD_DEFAULT !== 'undefined' ? Blockly?.Constants?.Pins?.digital?.[BOARD_DEFAULT] : null;
+	const name = plainStringValue(items[0]);
+	if (!name || !Array.isArray(digital) || !digital.some(([, value]) => value === `'${name}'`)) return null;
+	if (items.some((c, i) => i > 0 && c.type !== 'attribute')) return null;
+	const mode = STEAMI_PIN_BEGIN_MODES[items.slice(1).map((c) => c.text.replace(/\s+/g, '')).join(',')];
+	return mode ? { pin: `'${name}'`, mode } : null;
+}
+
+function analyzePins(p2b) {
+	const result = { variables: new Map(), assignments: new Map() };
+	const top = p2b?._moduleChildren;
+	if (!Array.isArray(top)) return result;
+	const bindings = new Map();
+	const candidates = new Map();
+	let unknown = false;
+	const bind = (name, node) => {
+		if (!bindings.has(name)) bindings.set(name, []);
+		bindings.get(name).push(node);
+	};
+	const bindTargets = (target, node) => {
+		const names = [];
+		getTargetIdentifiers(target, names);
+		for (const name of names) bind(name, node);
+	};
+	const walk = (node) => {
+		if (!node || typeof node !== 'object') return;
+		switch (node.type) {
+			case 'match_statement':
+				unknown = true;
+				break;
+			case 'expression_statement': {
+				const assign = node.children?.[0];
+				if (assign?.type === 'assignment' && assign.children?.length === 3 && assign.children[1]?.type === '='
+					&& assign.children[0]?.type === 'identifier') {
+					const info = pinOfCall(assign.children[2]);
+					if (info) candidates.set(assign, info);
+				}
+				break;
+			}
+			case 'import_statement':
+				for (const child of node.children || []) {
+					if (child.type === 'dotted_name') bind(child.text.split('.')[0], node);
+					else if (child.type === 'aliased_import') bind(child.children?.[child.children.length - 1]?.text, node);
+				}
+				break;
+			case 'import_from_statement': {
+				const dotted = (node.children || []).filter((c) => c.type === 'dotted_name');
+				const relative = node.children?.some((c) => c.type === 'relative_import');
+				for (const imp of relative ? dotted : dotted.slice(1)) bind(imp.text, node);
+				for (const child of node.children || []) {
+					if (child.type === 'aliased_import') bind(child.children?.[child.children.length - 1]?.text, node);
+					else if (child.type === 'wildcard_import' && !['steami', 'steami_screen', 'time', 'utime'].includes(dotted[0]?.text)) unknown = true;
+				}
+				break;
+			}
+			case 'function_definition':
+			case 'class_definition': {
+				const name = node.children?.find((c) => c.type === 'identifier')?.text;
+				if (name) bind(name, node);
+				if (node.type === 'function_definition') {
+					const names = [];
+					getParamIdentifiers(node.children?.find((c) => c.type === 'parameters'), names);
+					for (const param of names) bind(param, node);
+				}
+				break;
+			}
+			case 'lambda': {
+				const names = [];
+				getParamIdentifiers(node.children?.find((c) => c.type === 'lambda_parameters'), names);
+				for (const param of names) bind(param, node);
+				break;
+			}
+			case 'assignment':
+			case 'augmented_assignment':
+			case 'named_expression':
+				bindTargets(node.children?.[0], node);
+				break;
+			case 'for_statement':
+			case 'for_in_clause': {
+				const forIdx = node.children?.findIndex((c) => c.type === 'for');
+				if (forIdx >= 0) bindTargets(node.children[forIdx + 1], node);
+				break;
+			}
+			case 'as_pattern':
+				bindTargets(node.children?.find((c) => c.type === 'as_pattern_target'), node);
+				break;
+			case 'except_clause': {
+				const asIdx = node.children?.findIndex((c) => c.type === 'as');
+				if (asIdx >= 0) bindTargets(node.children[asIdx + 1], node);
+				break;
+			}
+			case 'delete_statement':
+				for (const child of (node.children || []).slice(1)) bindTargets(child, node);
+				break;
+		}
+		for (const child of node.children || []) walk(child);
+	};
+	walk({ children: top });
+	if (unknown) return result;
+	// `Pin` is the one of `from machine import Pin`, at the top of the program
+	const pinBindings = bindings.get('Pin') || [];
+	if (pinBindings.length !== 1 || !top.includes(pinBindings[0])) return result;
+	const machineImport = pinBindings[0].type === 'import_from_statement' ? parseFromImport(pinBindings[0].text, ['machine']) : null;
+	if (!machineImport?.names.some(({ name, bound }) => name === 'Pin' && bound === 'Pin')) return result;
+	for (const [name, nodes] of bindings) {
+		if (nodes.length === 1 && candidates.has(nodes[0])) {
+			result.variables.set(name, candidates.get(nodes[0]));
+			result.assignments.set(nodes[0], candidates.get(nodes[0]));
+		}
+	}
+	return result;
+}
+
+function getPinAnalysis(p2b) {
+	const state = getSteamiState();
+	if (!state) return null;
+	if (!state.pinAnalysis) state.pinAnalysis = analyzePins(p2b);
+	return state.pinAnalysis;
+}
+
+// `led = Pin('P0', Pin.OUT)`: the variable is set to a pin block.
+utils.assignmentInterceptors.push(function pinAssignment(node, p2b) {
+	const info = getPinAnalysis(p2b)?.assignments.get(node);
+	if (!info) return null;
+	const name = node.children[0].text;
+	return {
+		type: 'variables_set',
+		fields: { VAR: { name: 'VAR', id: p2b.getVariableID(name) || p2b.declareBlocklyVariable(name, null), value: name } },
+		values: { VALUE: null },
+		mutations: null,
+		statementsNode: { VALUE: { type: 'bypass', block: STEAMI_PIN_VALUE, text: JSON.stringify(info), children: [] } },
+		statement: null,
+	};
+});
+
+function pinBlock(type, name, statementsNode, fields = {}) {
+	markPinImportConsumed();
+	const p2b = utils.python2Blocks;
+	const id = p2b.getVariableID(name) || p2b.declareBlocklyVariable(name, null);
+	return makeBlock(type, { ...fields, VAR: { name: 'VAR', id, value: name } }, statementsNode);
+}
+
+// A call on a variable: the block of the pin it holds, or null when the variable is not a pin of the program. A pin
+// that the blocks cannot write back (`Pin('P99', Pin.OUT)`, `Pin('P0', mode=Pin.OUT)`) keeps its calls as code too:
+// the core would otherwise turn them into the call of another pin.
+function pinCall(method, identifier, statementsNode, parent, build) {
+	const callee = currentCallNode?.children?.[0];
+	if (callee?.type !== 'attribute' || callee.children?.length !== 3 || callee.children[0]?.type !== 'identifier'
+		|| callee.children[0].text !== identifier || callee.children[2]?.text !== method) return null;
+	const isPin = getPinAnalysis(utils.python2Blocks)?.variables.has(identifier);
+	if (!isPin && utils.python2Blocks._classes?.[identifier]?.className !== 'Pin') return null;
+	const block = isPin && !lostArguments(statementsNode) ? build(splitArgs(statementsNode)) : null;
+	return block || rawCall(`${identifier}.${method}`, statementsNode);
+}
+
+for (const [method, state] of [['on', 'on'], ['off', 'off']]) {
+	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
+		return pinCall(method, identifier, statementsNode, parent, ({ positional, kwargs }) => {
+			if (!isStatementContext(parent) || positional.length || Object.keys(kwargs).length) return null;
+			return pinBlock('io_steami_pinOnOff', identifier, null, { STATE: state });
+		});
+	});
+}
+
+wrapPrototype('value', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	return pinCall('value', identifier, statementsNode, parent, ({ positional, kwargs }) => {
+		if (Object.keys(kwargs).length || positional.length > 1) return null;
+		if (positional.length === 0) return pinBlock('io_steami_pinRead', identifier);
+		return isStatementContext(parent) ? pinBlock('io_steami_pinWrite', identifier, { VALUE: positional[0] }) : null;
+	});
+});
+// END pin blocks

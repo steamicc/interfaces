@@ -116,6 +116,29 @@ Blockly.Python.io_steami_setPadMode = function (block) {
     return `${getSteamiPad(block)}.${mode === "set_input()" ? "set_input(True)" : mode}` + NEWLINE;
 };
 
+// BEGIN pin blocks: a pin object of the program (`led = Pin('P0', Pin.OUT)`), `led.on()`, `led.value(1)`, `led.value()`
+const STEAMI_PIN_MODES = { OUT: "Pin.OUT", IN: "Pin.IN", IN_PULL_UP: "Pin.IN, Pin.PULL_UP", IN_PULL_DOWN: "Pin.IN, Pin.PULL_DOWN" };
+const steamiPinName = (block) => Blockly.Python.nameDB_.getName(block.getFieldValue("VAR"), Blockly.VARIABLE_CATEGORY_NAME);
+
+Blockly.Python.io_steami_pin = function (block) {
+    const mode = STEAMI_PIN_MODES[block.getFieldValue("MODE")] || STEAMI_PIN_MODES.IN;
+    Blockly.Python.addImport("machine_Pin", "from machine import Pin");
+    return [`Pin(${block.getFieldValue("PIN")}, ${mode})`, Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python.io_steami_pinOnOff = function (block) {
+    return `${steamiPinName(block)}.${block.getFieldValue("STATE") === "off" ? "off" : "on"}()` + NEWLINE;
+};
+
+Blockly.Python.io_steami_pinWrite = function (block) {
+    return `${steamiPinName(block)}.value(${steamiInput(block, "VALUE", "0")})` + NEWLINE;
+};
+
+Blockly.Python.io_steami_pinRead = function (block) {
+    return [`${steamiPinName(block)}.value()`, Blockly.Python.ORDER_ATOMIC];
+};
+// END pin blocks
+
 Blockly.Python.io_steami_printInfo = function () {
     return `${getSteamiBoard()}.print_info()` + NEWLINE;
 };
