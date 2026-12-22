@@ -3381,7 +3381,32 @@ utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_op
 utils.translateFinallyClause = true;
 
 // The global block holds one name: `global temp, hum` kept only the last one
-// (`global hum`). A statement with several names stays code.
+// (`global hum`). A statement with several names becomes one block per name
+// (`global temp` then `global hum`), in a function, in a nested function or at
+// the module level. Whatever statement list is not split keeps the statement as code.
+{
+	const p2b = window.Python2Blocks;
+	const serialize = p2b?.serializeMultipleNodes;
+	if (typeof serialize !== 'function') warnMissingOverride('serializeMultipleNodes');
+	if (typeof serialize === 'function' && !serialize.steamiSplitsGlobal) {
+		const splitGlobal = (node) => {
+			const names = node?.type === 'global_statement' ? (node.children || []).filter((child) => child.type === 'identifier') : [];
+			if (names.length < 2) return [node];
+			return names.map((name) => {
+				const single = Object.create(node);
+				single.children = [(node.children || []).find((child) => child.text === 'global') || { type: 'global', text: 'global' }, name];
+				single.namedChildren = [name];
+				single.text = `global ${name.text}`;
+				return single;
+			});
+		};
+		const splitsGlobal = function (nodes, ...rest) {
+			return serialize.call(this, Array.isArray(nodes) ? nodes.flatMap(splitGlobal) : nodes, ...rest);
+		};
+		splitsGlobal.steamiSplitsGlobal = true;
+		p2b.serializeMultipleNodes = splitsGlobal;
+	}
+}
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineGlobalBlockType;
