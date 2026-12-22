@@ -278,6 +278,12 @@ Blockly.Python.codeDefinitionName = function (block) {
 	return (block.getFieldValue('CODE') || '').match(/^(?:@[^\n]*\n)*(?:async\s+)?(?:def|class)\s+(\w+)/)?.[1] || null;
 };
 
+// The block that holds the whole program when the blocks could not be created (python2Blocks.restoreDroppedStatements):
+// a part of the program, which the editor must not disable (Code.isParentTopBlock). The mark is saved with the project.
+Blockly.Python.isWholeProgramBlock = function (block) {
+	return block.type === 'untranslatable_block' && block.data === 'whole-program-as-code' && !block.getParent();
+};
+
 Blockly.Python['untranslatable_block'] = function (block) {
 	const code = block.getFieldValue('CODE');
 	// definition out of the "on start" block: with the user functions, before the code using it

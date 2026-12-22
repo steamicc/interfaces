@@ -387,6 +387,10 @@ const Main = (function () {
         if (Blockly.Python?.codeDefinitionName?.(block)) {
             return true;
         }
+        // the whole program, kept as code when the blocks could not be created
+        if (Blockly.Python?.isWholeProgramBlock?.(block)) {
+            return true;
+        }
         if (block.parentBlock_ === null) {
             return false;
         }

@@ -631,7 +631,8 @@ export default class Python2Blocks {
 				fields: { NAME: declarator },
 				values: { RETURN: null },
 				mutations: args,
-				statementsNode: { RETURN: returnFirstNode !== null ? returnFirstNode : { type: 'string', text: '' } },
+				// a function that can end without a value (a `return` only in an `if` or a loop) gives None, not a text
+				statementsNode: { RETURN: returnFirstNode !== null ? returnFirstNode : { type: 'none', text: 'None' } },
 				statement: null,
 			};
 		} else {
@@ -2883,7 +2884,8 @@ export default class Python2Blocks {
 					}
 
 					// to rework in an object for exclusion
-				} else if (child.type !== 'function_definition' && child.type !== 'decorated_definition') {
+				} else if ((child.type !== 'function_definition' && child.type !== 'decorated_definition') || this.keepsDefinitionInPlace?.(child)) {
+					// (a definition that reads the code of the module when it is defined stays at its place: STeaMi)
 					onStart.push(child);
 				} else {
 					other.push(child);
@@ -2999,6 +3001,24 @@ export default class Python2Blocks {
 	 * @param {Blockly.Workspace} workspace
 	 */
 	restoreDroppedStatements(workspace) {
+		// The injection failed: the workspace holds the blocks created before the error, the rest of the program is
+		// lost without a sign. The whole program stays as code, in one block, rather than a part of it.
+		if (this.injectionError && Blockly.Blocks['untranslatable_block']) {
+			workspace.clear();
+			const block = workspace.newBlock('untranslatable_block');
+			block.setFieldValue(this.code, 'CODE');
+			// the mark is saved with the project: the interface never disables this block (Code.isParentTopBlock)
+			block.data = 'whole-program-as-code';
+			const french = String((window.i18next && i18next.language) || navigator.language || 'fr').toLowerCase().startsWith('fr');
+			if (workspace.rendered) {
+				block.initSvg();
+				block.setWarningText(french
+					? 'Le programme n’a pas pu être ouvert en blocs : il reste du code.'
+					: 'The program could not be opened in blocks: it stays as code.');
+				workspace.render();
+			}
+			return;
+		}
 		const onStart = Blockly.Blocks['on_start'] && workspace.getBlocksByType('on_start')[0];
 		if (!this.droppedStatements.length || !onStart) return;
 		const generated = new Set(Blockly.Python.workspaceToCode(workspace).split('\n').map((line) => utils.rmSpaces(line)));
@@ -3030,7 +3050,9 @@ export default class Python2Blocks {
 			const untranslatableBlocks = allBlocks.filter((block) => block.type === 'untranslatable_block');
 			const onStart = allBlocks.find((block) => block.type === 'on_start' || block.type === 'scratch_on_start');
 			const loopBlock = allBlocks.find((block) => block.type === 'forever' || block.type === 'scratch_forever');
-			const functionBlocks = allBlocks.filter((block) => block.type === 'procedures_defnoreturn' || block.type === 'procedures_defreturn');
+			// a function or class kept as code, out of the "on start" block, is written with the functions: in the order of the program
+			const functionBlocks = allBlocks.filter((block) => block.type === 'procedures_defnoreturn' || block.type === 'procedures_defreturn'
+				|| Blockly.Python.codeDefinitionName?.(block));
 			const oneventBlocks = allBlocks.filter((block) => block.type.match(/io_on/g));
 			const callBackBlocks = allBlocks.filter((block) => block.type.match(/callback_decorated/g));
 			const toolboxMode = Blockly.Constants.getToolboxStyle();
@@ -3171,6 +3193,7 @@ export default class Python2Blocks {
 		this.vittaFunctionsCode.clear();
 		this._functions = {};
 		this._functionsOrder.clear();
+		this.injectionError = null;
 
 		const time = new Date().getTime();
 
@@ -3208,7 +3231,9 @@ export default class Python2Blocks {
 		try {
 			Blockly.Xml.domToWorkspace(xml, workspace);
 		} catch (error) {
-			// Blockly error here if the xml is not correct
+			// Blockly error here if the xml is not correct: the workspace holds the blocks created before the error
+			// (restoreDroppedStatements below can keep the whole program as code)
+			this.injectionError = error;
 			console.error('Error injecting blocks:', error);
 		} finally {
 			checker.doTypeChecks = doTypeChecks;
