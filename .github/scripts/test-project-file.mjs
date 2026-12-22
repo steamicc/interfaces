@@ -64,6 +64,8 @@ const state = `JSON.stringify({
   shown: Main.getCodeEditor().container.getValue(),
   blocks: Main.getWorkSpace().getAllBlocks(false).map((block) => block.type),
   alerts: window.__alerts,
+  // [page width, top of the open button, top of the save button]
+  buttons: [innerWidth, ...['open', 'save'].map((name) => document.querySelector('#steami-' + name + '-project').getBoundingClientRect().top)],
 })`;
 
 // Clicks the save button and catches the downloaded file; `name` answers the question (null: cancelled). The import of
@@ -136,6 +138,9 @@ const saved = await openFile('essai.py', project(), {
 check(saved.mode === 'blocks' && saved.blocks.join() === 'on_start,variables_set,math_number', 'project in blocks', saved);
 check(/^n = 42$/m.test(saved.sent) && !saved.alerts.length, 'project in blocks: program to send', saved);
 check(/^n = 43$/m.test(saved.after.sent), 'project in blocks: changed block', saved.after);
+
+// side by side in a page of 800 px (window of headless Chrome, and each editor of /multi/)
+check(saved.buttons[0] <= 800 && saved.buttons[1] === saved.buttons[2] && saved.buttons[1] > 0, 'buttons side by side in a narrow page', saved.buttons);
 
 // CRLF file with a byte order mark, opened from code mode
 const windows = await openFile('essai.py', '﻿' + project({mode: 'mixed'}).replaceAll('\n', '\r\n'), {startMode: 'code'});

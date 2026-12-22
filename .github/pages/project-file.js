@@ -142,6 +142,7 @@ ${codeManager.getCode()}`;
     function addButtons() {
         const group = document.createElement('div');
         group.className = 'ide-btn-group ide-btn-group-save';
+        group.style.flexDirection = 'row'; // the style sheet stacks the groups of a narrow page
         const open = createButton('steami-open-project', 'ide-btn-open ide-btn-left', 'fas fa-folder-open', text('open'));
         const save = createButton('steami-save-project', 'ide-btn-save ide-btn-right', 'fas fa-save', text('save'));
         const input = document.createElement('input');
