@@ -4237,6 +4237,7 @@ def convert_files(
     toolbox: str,
     keep_diagnostics: bool,
     dump_normalized: bool,
+    as_written: bool = False,
 ) -> list[dict]:
     if len(inputs) > 1 and output is not None:
         raise ValueError("Use --out-dir (not -o) when converting multiple files.")
@@ -4247,11 +4248,18 @@ def convert_files(
     failures: list[dict] = []
     for src in inputs:
         try:
-            raw = src.read_text(encoding="utf-8")
+            source = src.read_text(encoding="utf-8")
             normalizer = SteamiNormalizer(keep_diagnostics=keep_diagnostics, toolbox=toolbox)
-            normalized = normalizer.normalize(raw)
+            if as_written:
+                # Raw mode: the code goes to the editor as written. It is only
+                # parsed, so that a syntax error is reported for this file.
+                ast.parse(source)
+                normalized = source
+            else:
+                normalized = normalizer.normalize(source)
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
-            failures.append(_error_result(src, None, f"normalization failed: {type(exc).__name__}: {exc}"))
+            step = "parse" if as_written else "normalization"
+            failures.append(_error_result(src, None, f"{step} failed: {type(exc).__name__}: {exc}"))
             continue
         if dump_normalized:
             print(f"=== Normalized: {src.name} ===\n{normalized}", file=sys.stderr)
@@ -4417,6 +4425,11 @@ def main() -> int:
         help="Print normalized intermediate Python code to stderr",
     )
     parser.add_argument(
+        "--raw",
+        action="store_true",
+        help="Convert the code as written, without normalizing it (equal compares the code read with the regenerated code)",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit non-zero if any generic/untranslatable block remains",
@@ -4443,6 +4456,7 @@ def main() -> int:
         toolbox=args.toolbox,
         keep_diagnostics=args.keep_diagnostics,
         dump_normalized=args.dump_normalized,
+        as_written=args.raw,
     )
 
     if args.report:
