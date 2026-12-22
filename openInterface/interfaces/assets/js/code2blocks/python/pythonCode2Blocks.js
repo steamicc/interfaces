@@ -631,7 +631,8 @@ export default class Python2Blocks {
 				fields: { NAME: declarator },
 				values: { RETURN: null },
 				mutations: args,
-				statementsNode: { RETURN: returnFirstNode !== null ? returnFirstNode : { type: 'string', text: '' } },
+				// a function that can end without a value (a `return` only in an `if` or a loop) gives None, not a text
+				statementsNode: { RETURN: returnFirstNode !== null ? returnFirstNode : { type: 'none', text: 'None' } },
 				statement: null,
 			};
 		} else {

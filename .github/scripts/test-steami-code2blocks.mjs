@@ -6340,6 +6340,40 @@ foo.list(2)
 print(str(3))
 `,
   },
+  // steamicc/interfaces#343: a function that can end without a value gives None, not a text
+  {
+    name: 'function-with-a-return-only-in-an-if-ends-with-none',
+    code: `def f(a):
+    if a:
+        return 1
+x = f(0)
+print(x)
+`,
+    expectTypes: ['procedures_defreturn', 'procedures_callreturn', 'logic_null'],
+    allowGeneric: true,
+    forbiddenTypes: ['text'],
+    regenExact: `def f(a):
+    if a:
+        return 1
+    return None
+
+x = f(0)
+print(str(x))
+`,
+  },
+  {
+    name: 'function-with-a-return-in-a-loop-ends-with-none',
+    code: `def f(a):
+    while True:
+        if a:
+            return 1
+print(f(1))
+`,
+    expectTypes: ['procedures_defreturn'],
+    allowGeneric: true,
+    regenMustExclude: ["return ''"],
+    regenMustInclude: ['    return None\n'],
+  },
 ];
 
 const tab = await openTab();
