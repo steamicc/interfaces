@@ -1,6 +1,8 @@
-// Dev site only: checks that the button of project-file.js opens a project file
-// of the computer: a project exported by Vittascience (blocks in its header) or
-// a plain Python file. Run with with-steami-browser.sh on the pruned site.
+// Dev site only: checks that the buttons of project-file.js open a project file
+// of the computer (a project exported by Vittascience, with the blocks in its
+// header, or a plain Python file) and save one that opens again. Run with with-steami-browser.sh on the pruned site.
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
@@ -64,8 +66,28 @@ const state = `JSON.stringify({
   alerts: window.__alerts,
 })`;
 
+// Clicks the save button and catches the downloaded file; `name` answers the question (null: cancelled). The import of
+// Vittascience (project_panel.js) also reads the file.
+const upstream = readFileSync(new URL('../../interfaces/assets/js/events/project_panel.js', import.meta.url), 'utf8')
+  .match(/^function extractProjectInformations\([\s\S]*?^\}/m)[0];
+const saveProject = (name) => `(async () => {
+  const files = [];
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { files.push({name: this.download, content: fetch(this.href).then((r) => r.text())}); };
+  let proposed;
+  window.prompt = (question, value) => { proposed = value; return ${JSON.stringify(name)}; };
+  document.querySelector('#steami-save-project').click();
+  HTMLAnchorElement.prototype.click = click;
+  if (!files.length) return JSON.stringify({count: 0});
+  const text = await files[0].content;
+  ` + upstream + `
+  const read = extractProjectInformations(text, /"""([\\s\\S]*?)"""/);
+  return JSON.stringify({count: files.length, name: files[0].name, proposed, text,
+    upstream: {name: read.name, mode: read.mode, code: read.codeText, xml: read.code}});
+})()`;
+
 // Opens the page (in block mode, the default), then the file; `accept` answers the confirmation
-async function openFile(name, text, {accept = true, startMode = 'blocks', after = null} = {}) {
+async function openFile(name, text, {accept = true, startMode = 'blocks', after = null, save} = {}) {
   const url = new URL(page);
   url.searchParams.set('mode', startMode);
   const tab = await openTab(url.href);
@@ -85,6 +107,7 @@ async function openFile(name, text, {accept = true, startMode = 'blocks', after 
     })()`);
     await delay(3000);
     const result = JSON.parse(await tab.evaluate(state));
+    if (save !== undefined) result.saved = JSON.parse(await tab.evaluate(saveProject(save)));
     if (after) {
       await tab.evaluate(after);
       await delay(3000);
@@ -140,8 +163,29 @@ check(microbit.mode === 'code' && microbit.sent === 'n = 42\n' && microbit.alert
 const broken = await openFile('essai.py', project({xml: '<xml><block type="unknown_block_type"></block></xml>'}));
 check(broken.mode === 'code' && broken.sent === 'n = 42\n' && broken.alerts.length === 1, 'blocks that do not load', broken);
 
+// saved then opened again: same blocks and same program, with a text that would break the docstring of the header
+const difficult = '<xml xmlns="https://developers.google.com/blockly/xml"><block type="on_start" x="0" y="0"><statement name="DO"><block type="communication_serialWrite"><value name="TEXT">'
+  + '<block type="text"><field name="TEXT">C:\\x \\N &quot;&quot;&quot; é ✓</field></block></value></block></statement></block></xml>';
+const kept = await openFile('essai.py', project({xml: difficult}), {save: 'mon: projet\n/2'});
+check(kept.blocks.includes('text') && !kept.alerts.length, 'difficult text opened', kept);
+check(kept.saved.count === 1 && kept.saved.name === 'mon projet 2.py' && kept.saved.proposed === 'essai', 'name of the saved file', kept.saved);
+execFileSync('python3', ['-I', '-W', 'error', '-c', 'import ast, sys; ast.parse(sys.stdin.read())'], {input: kept.saved.text});
+const reopened = await openFile(kept.saved.name, kept.saved.text);
+check(reopened.sent === kept.sent && kept.sent.includes('✓') && reopened.blocks.join() === kept.blocks.join() && !reopened.alerts.length,
+  'saved project opened again', {kept: kept.sent, reopened});
+const official = kept.saved.upstream;
+check(official.name === 'mon projet 2' && official.mode === 'blocks' && official.code.trim() === kept.sent.trim()
+  && /^<xml[\s\S]*<\/xml>$/.test(official.xml), 'saved project read by Vittascience', official);
+
+// saved in code mode: its text, with its own docstring; and a cancelled question
+const written = await openFile('programme.py', plainText, {save: ''});
+const writtenAgain = await openFile(written.saved.name, written.saved.text);
+check(written.saved.name === 'projet.py' && writtenAgain.mode === 'code' && writtenAgain.sent === plainText, 'program saved in code mode', {written, writtenAgain});
+const cancelled = await openFile('programme.py', plainText, {save: null});
+check(cancelled.saved.count === 0 && !cancelled.alerts.length, 'cancelled saving', cancelled.saved);
+
 if (failures.length) {
   console.error(failures.join('\n'));
   process.exit(1);
 }
-console.log('project-file: projects in blocks, mixed and code mode, plain Python, refused and unreadable files');
+console.log('project-file: projects in blocks, mixed and code mode, plain Python, refused and unreadable files, saved projects');
