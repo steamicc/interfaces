@@ -4133,9 +4133,18 @@ function analyzePins(p2b) {
 	const walk = (node) => {
 		if (!node || typeof node !== 'object') return;
 		switch (node.type) {
-			case 'match_statement':
-				unknown = true;
+			case 'case_pattern': {
+				// a capture, a `*rest`, a `**rest`, an `as` target or the value of a class pattern can bind any name of the
+				// pattern (steamicc/interfaces#333): each name counts as one more binding, as an assignment does
+				const names = [];
+				const collect = (child) => {
+					if (child?.type === 'identifier') names.push(child.text);
+					for (const next of child?.children || []) collect(next);
+				};
+				collect(node);
+				for (const name of names) bind(name, node);
 				break;
+			}
 			case 'expression_statement': {
 				const assign = node.children?.[0];
 				if (assign?.type === 'assignment' && assign.children?.length === 3 && assign.children[1]?.type === '='

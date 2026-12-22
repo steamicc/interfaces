@@ -5691,6 +5691,78 @@ print(entree.value())
     allowGeneric: true,
     regenOrder: ["entree = Pin('P0', Pin.IN, Pin.PULL_UP)\n", 'entree.irq(handler=None)\n', 'entree.value()'],
   },
+  {
+    // steamicc/interfaces#333: a `match` statement that binds no pin name changes nothing for the pin blocks
+    name: 'pin-blocks-in-a-program-with-a-match-statement',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.on()
+x = 3
+match x:
+    case 1:
+        print('un')
+    case _:
+        print('autre')
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', Pin.OUT)", 'led.on()', 'match x:'],
+  },
+  {
+    name: 'plain-output-pin-in-a-program-with-a-match-statement',
+    code: `from machine import Pin
+led = Pin('P0', mode=Pin.OUT)
+led.on()
+x = 3
+match x:
+    case 1:
+        print('un')
+`,
+    expectTypes: ['io_writeDigitalPin'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'p0.on()', 'match x:'],
+  },
+  {
+    // a pattern that can bind the name of the pin: the pin is no longer known, its calls stay code
+    name: 'pin-name-bound-by-a-match-capture-stays-code',
+    code: `from machine import Pin
+led = Pin('P0', mode=Pin.OUT)
+led.on()
+x = 3
+match x:
+    case led:
+        print('un')
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_writeDigitalPin', 'io_steami_pinOnOff', 'io_steami_pin'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'led.on()'],
+    regenMustExclude: ['p0.on()'],
+  },
+  {
+    name: 'pin-name-bound-by-match-patterns-of-every-form-stays-code',
+    code: `from machine import Pin
+led = Pin('P0', mode=Pin.OUT)
+led.on()
+x = [3]
+match x:
+    case [1, *led]:
+        print(led)
+    case [led]:
+        print(led)
+    case [1] | [2] as led:
+        print(led)
+    case {'a': 1, **led}:
+        print(led)
+    case int(real=led):
+        print(led)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_writeDigitalPin', 'io_steami_pinOnOff', 'io_steami_pin'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'led.on()'],
+    regenMustExclude: ['p0.on()'],
+  },
   // END pin blocks
 ];
 
