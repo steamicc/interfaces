@@ -6374,6 +6374,29 @@ print(f(1))
     regenMustExclude: ["return ''"],
     regenMustInclude: ['    return None\n'],
   },
+  // steamicc/interfaces#343: the type block writes `str(type(n))`, a text: only where a text does the same (a print)
+  {
+    name: 'type-compared-to-a-class-stays-code',
+    code: `n = 3
+if type(n) == int:
+    print(1)
+t = type(n)
+print(t == int)
+`,
+    expectTypes: ['controls_if'],
+    allowGeneric: true,
+    forbiddenTypes: ['variables_type_of'],
+    regenMustInclude: ['if type(n) == int:\n', 't = type(n)\n'],
+    regenMustExclude: ['str(type('],
+  },
+  {
+    name: 'type-printed-keeps-its-block',
+    code: `n = 3
+print(type(n))
+`,
+    expectTypes: ['variables_type_of'],
+    regenMustInclude: ['print(str(type(n)))\n'],
+  },
 ];
 
 const tab = await openTab();

@@ -3211,6 +3211,15 @@ for (const [fn, unit] of [
 	});
 }
 
+// The type block writes `str(type(n))`, a text: `type(n) == int` was always false, and `t = type(n)` held a text. The call
+// stays code, except as the value of a print, where the text prints the same (steamicc/interfaces#343).
+wrapPrototype('type', function (type, identifier, values, mutations, args, statement, parent) {
+	if (identifier !== null && identifier !== undefined) return null;
+	// the statement is the print of this call alone: the parent given is the statement around the print
+	const printed = !!currentCallNode && utils.rmSpaces(parent?.text || '') === `print(${utils.rmSpaces(currentCallNode.text)})`;
+	return printed || !currentCallNode ? null : utils.python2Blocks.untranslatableExpression(currentCallNode);
+});
+
 // The existing chronometer only represents elapsed time from t0.
 for (const module of ['utime', 'time']) {
 	const name = `${module}.ticks_diff`;
