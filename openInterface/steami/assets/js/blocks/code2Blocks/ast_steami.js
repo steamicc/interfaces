@@ -3186,6 +3186,11 @@ utils.callInterceptors.push((node, parent, p2b) => {
 // math.isnan(x), also written isnan(x) after `from math import isnan`: the block that writes it. The name must be
 // the one of the math module: not rebound by an assignment, a parameter, a loop variable or another import.
 function isMathNameRebound(code, name) {
+	// The syntax tree sees what the text does not: a walrus, an annotated assignment, a lambda parameter, a `del`,
+	// a tuple in parentheses. The module binds the name once (its import) and no function or lambda around the call
+	// binds it; any other count is a rebinding.
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (analysis && (analysis.moduleBindingCount(name) > 1 || analysis.isShadowed(name, currentCallNode))) return true;
 	const word = escapeRegExp(name);
 	const withoutImports = code.replace(/^(?:import\s+math|from\s+math\s+import\s+[^\n]*)[ \t]*(?:#[^\n]*)?$/gm, '');
 	return [
