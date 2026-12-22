@@ -104,7 +104,7 @@ class PercentFormatTests(unittest.TestCase):
 
     def test_precision_f_and_literal_percent(self):
         out = normalize('t = 21.456\nprint("T=%.1f C, 100%%" % t)\n')
-        self.assertIn("'T=' + str(round(t, 1)) + ' C, 100%'", out)
+        self.assertIn("'T=' + '{:.1f}'.format(t) + ' C, 100%'", out)
 
     def test_unsupported_spec_left_unchanged(self):
         out = normalize('x = 3\nprint("%05d" % x)\n')
@@ -439,7 +439,25 @@ class FormatSpecTests(unittest.TestCase):
         self.assertEqual(run(out), run(src))
 
     def test_plain_f_has_six_decimals(self):
-        self.assertIn("round(x, 6)", normalize("x = 1.5\nprint(f'{x:f}')\n"))
+        self.assertIn("'{:.6f}'.format(x)", normalize("x = 1.5\nprint(f'{x:f}')\n"))
+
+    def test_decimals_without_width_stay_a_format_call(self):
+        # The decimals block writes '{:.Nf}'.format(x): no str(), no round().
+        for src in ("x = 1.25\nprint(f'{x:.1f}')\n", "x = 1.25\nprint('{:.1f}'.format(x))\n"):
+            out = normalize(src)
+            self.assertIn("'{:.1f}'.format(x)", out)
+            self.assertNotIn("round", out)
+            self.assertNotIn("str('{", out)
+            self.assertEqual(run(out), run(src))
+
+    def test_decimals_in_a_text(self):
+        src = "db = 21.5\nm = 30\nprint(f'{db:.1f} dB SPL (max {m:.0f})')\n"
+        out = normalize(src)
+        self.assertIn("'{:.1f}'.format(db) + ' dB SPL (max ' + '{:.0f}'.format(m) + ')'", out)
+        self.assertEqual(run(out), run(src))
+
+    def test_round_written_by_hand_is_kept(self):
+        self.assertIn("round(x, 1)", normalize("x = 1.25\nprint(str(round(x, 1)))\n"))
 
     def test_width_f_is_padded(self):
         self.assertIn("pad_left(round(x, 2), 6)", normalize("x = 1.5\nprint('{:6.2f}'.format(x))\n"))
