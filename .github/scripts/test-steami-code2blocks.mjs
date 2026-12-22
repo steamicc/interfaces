@@ -1036,6 +1036,108 @@ g()
     regenMustInclude: ['def f(sleep_ms):\n    from time import sleep_ms\n    sleep_ms(10)\n', 'sleep_ms = autre\n    sleep_ms(10)'],
   },
   {
+    // steamicc/interfaces#333: `from time import *` binds the time names; no other binding or star import hides them
+    name: 'time-names-from-star-import',
+    code: `from time import *
+debut = ticks_ms()
+while ticks_diff(ticks_ms(), debut) < 15000:
+    sleep_ms(20)
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff', 'io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['from time import *', 'utime.ticks_diff(utime.ticks_ms(), debut)', 'utime.sleep_ms(20)'],
+    regenMustExclude: [' ticks_ms()\n'],
+  },
+  {
+    name: 'time-names-from-star-imports-of-time-and-utime',
+    code: `from utime import *
+from time import *
+debut = ticks_ms()
+print(ticks_diff(ticks_ms(), debut))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: true,
+    regenMustInclude: ['from utime import *', 'from time import *', 'utime.ticks_diff(utime.ticks_ms(), debut)'],
+  },
+  {
+    // the star import of steami exports no time name
+    name: 'time-names-from-star-import-with-the-steami-star-import',
+    code: `from steami import *
+from time import *
+debut = ticks_ms()
+print(ticks_diff(ticks_ms(), debut))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: true,
+  },
+  {
+    // another star import can bind the names: the calls stay code
+    name: 'time-names-from-star-import-with-another-star-import-stay-raw',
+    code: `from time import *
+from outils import *
+debut = ticks_ms()
+print(ticks_diff(ticks_ms(), debut))
+sleep_ms(20)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff', 'io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['from outils import *', 'debut = ticks_ms()', 'ticks_diff(ticks_ms(), debut)', 'sleep_ms(20)'],
+  },
+  {
+    name: 'time-names-from-star-import-rebound-stay-raw',
+    code: `from time import *
+def ticks_ms():
+    return 3
+sleep_ms = print
+print(ticks_ms())
+sleep_ms(1)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_initChronometer_simple', 'io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['def ticks_ms():', 'sleep_ms = print', 'sleep_ms(1)', 'ticks_ms()'],
+  },
+  {
+    // the parameter of a function and of a lambda hides the star import there only
+    name: 'time-names-from-star-import-hidden-in-a-function',
+    code: `from time import *
+def f(ticks_diff):
+    return ticks_diff(1, 2)
+g = lambda ticks_ms: ticks_ms()
+print(f(max))
+print(g(min))
+print(ticks_diff(ticks_ms(), 0))
+`,
+    expectTypes: ['io_steami_getTicksDiff'],
+    allowGeneric: true,
+    regenMustInclude: ['return ticks_diff(1, 2)', 'lambda ticks_ms: ticks_ms()', 'utime.ticks_diff(utime.ticks_ms(), 0)'],
+  },
+  {
+    // a name imported from time and from utime is the same function
+    name: 'time-name-imported-from-time-and-utime',
+    code: `from time import sleep_ms, ticks_ms
+from utime import sleep_ms, ticks_ms
+sleep_ms(10)
+print(ticks_ms())
+`,
+    expectTypes: ['io_pause', 'io_initChronometer_simple'],
+    allowGeneric: true,
+    regenMustInclude: ['utime.sleep_ms(10)'],
+  },
+  {
+    // the same name for two different functions is not one of them
+    name: 'time-name-imported-as-two-functions-stays-raw',
+    code: `from time import sleep_ms as attendre
+from utime import sleep_us as attendre
+attendre(10)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['attendre(10)'],
+  },
+  {
     // steamicc/interfaces#331: the comments between the arguments of a multi-line format() call were lost.
     name: 'format-with-comments-between-arguments-stays-raw',
     code: `a = 1

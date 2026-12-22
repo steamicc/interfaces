@@ -641,6 +641,9 @@ function analyzeSteamiClasses(p2b) {
 		isModuleBound: (name) => moduleBindingCounts.has(name),
 		moduleBindingCount: (name) => moduleBindingCounts.get(name) || 0,
 		timeNames,
+		// `from time import *` (or utime) and no other star import that could bind the name (steamicc/interfaces#333)
+		timeStarImported: false,
+		timeStarName: (name) => result.timeStarImported && TIME_EXPORT_NAMES.has(name) && !moduleBindingCounts.has(name),
 		// the name is imported from time or utime only, as the same function every time
 		isOnlyTimeImport: (name) => timeImportCounts.has(name) && timeImportCounts.get(name) === (moduleBindingCounts.get(name) || 0)
 			&& timeImportOriginals.get(name).size === 1,
@@ -858,6 +861,21 @@ function analyzeSteamiClasses(p2b) {
 
 	for (const stmt of topLevel) walkModule(stmt, true);
 	for (const stmt of topLevel) countClassAndMatchBindings(stmt);
+
+	// The star imports of the program, wherever they are: the ones of steami and steami_screen export no time name.
+	const starModules = [];
+	const collectStarImports = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (node.type === 'import_from_statement' && node.children?.some((c) => c.type === 'wildcard_import')) {
+			const relative = node.children.some((c) => c.type === 'relative_import');
+			starModules.push(relative ? '.' : (node.children.find((c) => c.type === 'dotted_name')?.text ?? '.'));
+		}
+		for (const child of node.children || []) collectStarImports(child);
+	};
+	for (const stmt of topLevel) collectStarImports(stmt);
+	result.timeStarImported = starModules.some((m) => m === 'time' || m === 'utime')
+		&& starModules.every((m) => ['time', 'utime', 'steami', 'steami_screen'].includes(m));
+	result.otherStarImported = starModules.some((m) => !['time', 'utime', 'steami', 'steami_screen'].includes(m));
 
 	for (const name of shadowedNames) importedClasses.delete(name);
 	if (shadowedNames.has('steami')) steamiModuleImported = false;
@@ -3114,6 +3132,7 @@ utils.prototypeBlocks.with_statement = function (node, p2b) {
  */
 function importedTimeFunction(name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (analysis && !analysis.timeNames.has(name) && analysis.timeStarName(name) && !analysis.isShadowed(name, currentCallNode)) return name;
 	const original = analysis?.timeNames.get(name);
 	if (!original || !analysis.isOnlyTimeImport(name) || analysis.isShadowed(name, currentCallNode)) return null;
 	return original;
@@ -3123,6 +3142,8 @@ function importedTimeFunction(name) {
 function bareTimeNameFree(name) {
 	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
 	if (!analysis || analysis.isShadowed(name, currentCallNode)) return false;
+	// a name that the program does not import itself can come from another star import
+	if (!analysis.timeNames.has(name) && analysis.otherStarImported) return false;
 	return analysis.timeNames.has(name) ? importedTimeFunction(name) !== null : !analysis.isModuleBound(name);
 }
 
