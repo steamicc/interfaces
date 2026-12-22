@@ -403,7 +403,6 @@ function analyzeThreeAxisSensors(p2b) {
 
 	// Find candidate top-level unconditional zero-arg initializations.
 	const candidates = new Map();
-	const plainOutputs = new Set();
 	topLevel.forEach((stmt, stmtIndex) => {
 		if (stmt.type !== 'expression_statement' || stmt.children?.length !== 1) return;
 		const assign = stmt.children[0];
