@@ -668,6 +668,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_steami_readPullUpPin',
                         'io_steami_writePad',
                         'io_steami_setPadMode',
+                        'variables_set-pin',
                         'io_steami_pin',
                         'io_steami_pinOnOff',
                         'io_steami_pinWrite',

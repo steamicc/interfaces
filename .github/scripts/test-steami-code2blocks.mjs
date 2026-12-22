@@ -1036,6 +1036,160 @@ g()
     regenMustInclude: ['def f(sleep_ms):\n    from time import sleep_ms\n    sleep_ms(10)\n', 'sleep_ms = autre\n    sleep_ms(10)'],
   },
   {
+    // steamicc/interfaces#333: `from time import *` binds the time names; no other binding or star import hides them
+    name: 'time-names-from-star-import',
+    code: `from time import *
+debut = ticks_ms()
+while ticks_diff(ticks_ms(), debut) < 15000:
+    sleep_ms(20)
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff', 'io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['from time import *', 'utime.ticks_diff(utime.ticks_ms(), debut)', 'utime.sleep_ms(20)'],
+    regenMustExclude: [' ticks_ms()\n'],
+  },
+  {
+    name: 'time-names-from-star-imports-of-time-and-utime',
+    code: `from utime import *
+from time import *
+debut = ticks_ms()
+print(ticks_diff(ticks_ms(), debut))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: true,
+    regenMustInclude: ['from utime import *', 'from time import *', 'utime.ticks_diff(utime.ticks_ms(), debut)'],
+  },
+  {
+    // the star import of steami exports no time name
+    name: 'time-names-from-star-import-with-the-steami-star-import',
+    code: `from steami import *
+from time import *
+debut = ticks_ms()
+print(ticks_diff(ticks_ms(), debut))
+`,
+    expectTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff'],
+    allowGeneric: true,
+  },
+  {
+    // another star import can bind the names: the calls stay code
+    name: 'time-names-from-star-import-with-another-star-import-stay-raw',
+    code: `from time import *
+from outils import *
+debut = ticks_ms()
+print(ticks_diff(ticks_ms(), debut))
+sleep_ms(20)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_initChronometer_simple', 'io_steami_getTicksDiff', 'io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['from outils import *', 'debut = ticks_ms()', 'ticks_diff(ticks_ms(), debut)', 'sleep_ms(20)'],
+  },
+  {
+    name: 'time-names-from-star-import-rebound-stay-raw',
+    code: `from time import *
+def ticks_ms():
+    return 3
+sleep_ms = print
+print(ticks_ms())
+sleep_ms(1)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_initChronometer_simple', 'io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['def ticks_ms():', 'sleep_ms = print', 'sleep_ms(1)', 'ticks_ms()'],
+  },
+  {
+    // the parameter of a function and of a lambda hides the star import there only
+    name: 'time-names-from-star-import-hidden-in-a-function',
+    code: `from time import *
+def f(ticks_diff):
+    return ticks_diff(1, 2)
+g = lambda ticks_ms: ticks_ms()
+print(f(max))
+print(g(min))
+print(ticks_diff(ticks_ms(), 0))
+`,
+    expectTypes: ['io_steami_getTicksDiff'],
+    allowGeneric: true,
+    regenMustInclude: ['return ticks_diff(1, 2)', 'lambda ticks_ms: ticks_ms()', 'utime.ticks_diff(utime.ticks_ms(), 0)'],
+  },
+  {
+    // a name imported from time and from utime is the same function
+    name: 'time-name-imported-from-time-and-utime',
+    code: `from time import sleep_ms, ticks_ms
+from utime import sleep_ms, ticks_ms
+sleep_ms(10)
+print(ticks_ms())
+`,
+    expectTypes: ['io_pause', 'io_initChronometer_simple'],
+    allowGeneric: true,
+    regenMustInclude: ['utime.sleep_ms(10)'],
+  },
+  {
+    // the same name for two different functions is not one of them
+    name: 'time-name-imported-as-two-functions-stays-raw',
+    code: `from time import sleep_ms as attendre
+from utime import sleep_us as attendre
+attendre(10)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_pause'],
+    allowGeneric: true,
+    regenMustInclude: ['attendre(10)'],
+  },
+  {
+    // steamicc/interfaces#333: the escapes of a template are in the text of the join, which writes them back
+    name: 'format-template-with-an-escape-is-a-text-join',
+    code: `a = 1
+texte = 'x\\n{}'.format(a)
+print(texte)
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    forbiddenTypes: ['untranslatable_expression'],
+    allowGeneric: false,
+    regenMustInclude: ["texte = 'x\\n' + str(a)"],
+  },
+  {
+    name: 'format-template-with-escapes-and-decimals',
+    code: `a = 1
+b = 2.5
+texte = '{}\\t|\\\\|\\'|{:.2f}\\n'.format(a, b)
+`,
+    expectTypes: ['text_join_simple', 'text_steami_formatDecimals'],
+    forbiddenTypes: ['untranslatable_expression'],
+    allowGeneric: false,
+    regenExact: `a = 1
+b = 2.5
+texte = str(a) + "\\t|\\\\|'|" + '{:.2f}'.format(b) + '\\n'
+`,
+  },
+  {
+    // a raw string is its text, backslashes included
+    name: 'format-template-raw-string-is-a-text-join',
+    code: `a = 1
+texte = r'x\\n{}'.format(a)
+`,
+    expectTypes: ['text_join_simple', 'text'],
+    forbiddenTypes: ['untranslatable_expression'],
+    allowGeneric: false,
+    regenMustInclude: ["texte = 'x\\\\n' + str(a)"],
+  },
+  {
+    // an escape that the text block does not write back as it is stays code
+    name: 'format-template-with-another-escape-stays-code',
+    code: `a = 1
+t1 = '\\x41{}'.format(a)
+t2 = '\\u00e9{}'.format(a)
+t3 = '\\r{}'.format(a)
+t4 = '\\0{}'.format(a)
+t6 = b'x{}'.format(a)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['text_join_simple'],
+    allowGeneric: true,
+    regenMustInclude: ["'\\x41{}'.format(a)", "'\\u00e9{}'.format(a)", "'\\r{}'.format(a)", "'\\0{}'.format(a)", "b'x{}'.format(a)"],
+  },
+  {
     // steamicc/interfaces#331: the comments between the arguments of a multi-line format() call were lost.
     name: 'format-with-comments-between-arguments-stays-raw',
     code: `a = 1
@@ -4818,6 +4972,65 @@ print(math.isnan(1))
     allowGeneric: true,
     regenMustInclude: ['isnan(1)'],
   },
+  {
+    // steamicc/interfaces#333: `import os, math` imports math too; the import of os stays in the program
+    name: 'isnan-after-import-of-several-modules',
+    code: `import os, math
+cap = float('nan')
+print(math.isnan(cap))
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
+  },
+  {
+    name: 'isnan-after-import-of-math-among-others-with-a-comment',
+    code: `import math, os  # outils
+cap = float('nan')
+print(math.isnan(cap))
+`,
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import math, os', 'math.isnan(cap)'],
+  },
+  {
+    // `import os as math` binds math to os, whatever else the line imports
+    name: 'isnan-with-math-bound-by-an-import-as-stays-code',
+    code: `import math
+import os as math
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import os as math', 'math.isnan(1)'],
+  },
+  {
+    name: 'isnan-with-math-rebound-in-a-multiple-import-stays-code',
+    code: `import math, os as math
+print(math.isnan(1))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import math, os as math', 'math.isnan(1)'],
+  },
+  {
+    // Windows line ends: the editor keeps them, the conversion reads the program with \n
+    name: 'isnan-in-a-program-with-crlf-line-ends',
+    code: 'import math\r\ncap = float(\'nan\')\r\nprint(math.isnan(cap))\r\n',
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['math.isnan(cap)'],
+    regenMustExclude: ['\r'],
+  },
+  {
+    name: 'isnan-after-import-of-several-modules-in-a-program-with-crlf-line-ends',
+    code: 'import os, math\r\ncap = float(\'nan\')\r\nprint(math.isnan(cap))\r\n',
+    expectTypes: ['math_steami_isNaN'],
+    allowGeneric: true,
+    regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
+  },
   // Decimals block (text_steami_formatDecimals): '{:.Nf}'.format(x), N from 0 to 6.
   {
     name: 'decimals-alone',
@@ -5478,6 +5691,108 @@ print(entree.value())
     allowGeneric: true,
     regenOrder: ["entree = Pin('P0', Pin.IN, Pin.PULL_UP)\n", 'entree.irq(handler=None)\n', 'entree.value()'],
   },
+  {
+    // steamicc/interfaces#333: a `match` statement that binds no pin name changes nothing for the pin blocks
+    name: 'pin-blocks-in-a-program-with-a-match-statement',
+    code: `from machine import Pin
+led = Pin('P0', Pin.OUT)
+led.on()
+x = 3
+match x:
+    case 1:
+        print('un')
+    case _:
+        print('autre')
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinOnOff'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', Pin.OUT)", 'led.on()', 'match x:'],
+  },
+  {
+    name: 'plain-output-pin-in-a-program-with-a-match-statement',
+    code: `from machine import Pin
+led = Pin('P0', mode=Pin.OUT)
+led.on()
+x = 3
+match x:
+    case 1:
+        print('un')
+`,
+    expectTypes: ['io_writeDigitalPin'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'p0.on()', 'match x:'],
+  },
+  {
+    // a pattern that can bind the name of the pin: the pin is no longer known, its calls stay code
+    name: 'pin-name-bound-by-a-match-capture-stays-code',
+    code: `from machine import Pin
+led = Pin('P0', mode=Pin.OUT)
+led.on()
+x = 3
+match x:
+    case led:
+        print('un')
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_writeDigitalPin', 'io_steami_pinOnOff', 'io_steami_pin'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'led.on()'],
+    regenMustExclude: ['p0.on()'],
+  },
+  {
+    name: 'pin-name-bound-by-match-patterns-of-every-form-stays-code',
+    code: `from machine import Pin
+led = Pin('P0', mode=Pin.OUT)
+led.on()
+x = [3]
+match x:
+    case [1, *led]:
+        print(led)
+    case [led]:
+        print(led)
+    case [1] | [2] as led:
+        print(led)
+    case {'a': 1, **led}:
+        print(led)
+    case int(real=led):
+        print(led)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['io_writeDigitalPin', 'io_steami_pinOnOff', 'io_steami_pin'],
+    allowGeneric: true,
+    regenMustInclude: ["led = Pin('P0', mode=Pin.OUT)", 'led.on()'],
+    regenMustExclude: ['p0.on()'],
+  },
+  {
+    // steamicc/interfaces#333: the raw import of Pin (kept for the names it imports with it) is the import of the pin block
+    name: 'pin-block-and-a-kept-import-of-pin-import-it-once',
+    code: `from machine import Pin, I2C
+entree = Pin('P0', Pin.IN, Pin.PULL_UP)
+print(entree.value(), Pin.IN)
+bus = I2C(1)
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenExact: `from machine import Pin, I2C
+
+entree = Pin('P0', Pin.IN, Pin.PULL_UP)
+print(entree.value(), Pin.IN)
+bus = I2C(1)
+`,
+  },
+  {
+    // an import of Pin under another name, or of the module, is not the import of the block
+    name: 'pin-block-keeps-its-import-next-to-another-import-of-machine',
+    code: `from machine import Pin as Broche, I2C
+from machine import Pin
+entree = Pin('P0', Pin.IN)
+print(entree.value(), Broche)
+bus = I2C(1)
+`,
+    expectTypes: ['io_steami_pin', 'io_steami_pinRead'],
+    allowGeneric: true,
+    regenOrder: ['from machine import Pin as Broche, I2C\n', 'from machine import Pin\n', "entree = Pin('P0', Pin.IN)\n"],
+  },
   // END pin blocks
 ];
 
@@ -5566,6 +5881,104 @@ try {
       if (res.errors.length) console.log('  errors:', res.errors);
       console.log('  classes:', res.classes);
       console.log('  regen:\n' + res.regen);
+    }
+  }
+
+  // steamicc/interfaces#333: a template with an escape gives exactly the same text once the blocks write it back: the
+  // program and the regenerated program print the same bytes under CPython.
+  const FORMAT_ESCAPE_PROGRAMS = [
+    "a = 1\nprint('x\\n{}'.format(a))\n",
+    "a = 'v'\nprint('{}\\ty\\t{}'.format(a, a))\n",
+    "a = 'v'\nprint('\\\\{}\\\\'.format(a))\n",
+    "a = 'v'\nprint('it\\'s {}'.format(a))\n",
+    "a = 'v'\nprint(\"say \\\"{}\\\" it's\".format(a))\n",
+    "a = 'v'\nprint(r'x\\n{}\\\\'.format(a))\n",
+    "a = 'v'\nprint(r'\\'{}'.format(a))\n",
+    "a = 'v'\nprint('{{\\n}}{}'.format(a))\n",
+    "a = 2.5\nprint('\\tt={:.1f}\\n'.format(a), end='')\n",
+    "a = 'v'\nprint('''l1\\nl2 {}\n l3'''.format(a))\n",
+    "a = 'v'\nprint('é\\n{}'.format(a))\n",
+  ];
+  for (const program of FORMAT_ESCAPE_PROGRAMS) {
+    const regen = await tab.evaluate(`(() => {
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      p2b.code = ${JSON.stringify(program)};
+      try {
+        p2b.injectBlocks();
+        return Blockly.Python.workspaceToCode(ws);
+      } catch (e) {
+        return 'ERR: ' + e.message;
+      }
+    })()`);
+    const before = spawnSync('python3', ['-I', '-c', program], {encoding: 'utf8', timeout: 20000});
+    const after = regen.startsWith('ERR: ') ? null : spawnSync('python3', ['-I', '-c', regen], {encoding: 'utf8', timeout: 20000});
+    const ok = after !== null && before.status === 0 && after.status === 0 && before.stdout === after.stdout;
+    console.log(`${ok ? 'PASS' : 'FAIL'} the template of a format() writes the same text after the blocks: ${JSON.stringify(program).slice(0, 60)}`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(before.stdout), after ? JSON.stringify(after.stdout + after.stderr) : '', '\n' + regen);
+    }
+  }
+
+  // steamicc/interfaces#333: the import of Pin written by the pin block depends on the program as it is now: it is written
+  // again when the kept import is deleted.
+  {
+    const imports = await tab.evaluate(`(() => {
+      const p2b = window.Python2Blocks;
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      p2b.code = ${JSON.stringify("from machine import Pin, I2C\nentree = Pin('P0', Pin.IN)\nprint(entree.value(), Pin.IN)\nbus = I2C(1)\n")};
+      p2b.injectBlocks();
+      const count = () => (Blockly.Python.workspaceToCode(ws).match(/^from machine import .*\\bPin\\b.*$/gm) || []);
+      const before = count();
+      const raw = ws.getAllBlocks(false).find(b => b.type === 'untranslatable_block' && /^from machine import/.test(b.getFieldValue('CODE')));
+      raw.dispose(true);
+      return {before, after: count()};
+    })()`);
+    const ok = imports.before.length === 1 && imports.before[0] === 'from machine import Pin, I2C'
+      && imports.after.length === 1 && imports.after[0] === 'from machine import Pin';
+    console.log(`${ok ? 'PASS' : 'FAIL'} the pin block imports Pin again when the kept import of machine is deleted`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(imports));
+    }
+  }
+
+  // steamicc/interfaces#333: the decimals of a saved project outside 0..6 are limited by the block, and the block says so
+  {
+    const results = await tab.evaluate(`(async () => {
+      const ws = Blockly.getMainWorkspace();
+      const out = {};
+      for (const saved of ['9', '-2', '2.5', '3', 'abc']) {
+        ws.clear();
+        const xml = '<xml><block type="variables_set"><field name="VAR">t</field><value name="VALUE"><block type="text_steami_formatDecimals">'
+          + '<field name="DECIMALS">' + saved + '</field><value name="VALUE"><block type="math_number"><field name="NUM">1</field></block></value>'
+          + '</block></value></block></xml>';
+        Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws);
+        const block = ws.getAllBlocks(false).find(b => b.type === 'text_steami_formatDecimals');
+        const warning = () => (block.getIcon?.(Blockly.icons.IconType.WARNING) || block.warning)?.getText?.() || null;
+        const before = warning();
+        const code = Blockly.Python.workspaceToCode(ws).trim();
+        let after = before;
+        if (saved === '9') {
+          block.setFieldValue('2', 'DECIMALS');
+          await new Promise(resolve => setTimeout(resolve, 100));
+          after = warning();
+        }
+        out[saved] = {before, after, code};
+      }
+      return out;
+    })()`);
+    const warned = (saved, kept) => results[saved].before?.includes(saved) && results[saved].before.includes(kept);
+    const ok = warned('9', '6') && warned('-2', '0') && warned('2.5', '3') && results.abc.before
+      && results['3'].before === null && results['9'].after === null
+      && results['9'].code === "t = '{:.6f}'.format(1)" && results['-2'].code === "t = '{:.0f}'.format(1)";
+    console.log(`${ok ? 'PASS' : 'FAIL'} the decimals of a saved project outside 0..6 are limited with a warning on the block`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(results, null, 1));
     }
   }
 
@@ -6904,6 +7317,35 @@ try {
   })()`);
   console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
   if (!readIntoDefault) failed += 1;
+
+  // The pin block is offered in a « set variable » block named like the variable of the other pin blocks, and alone
+  // (steamicc/interfaces#333).
+  const pinInVariable = await tab.evaluate(`(() => {
+    const toolbox = JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT.io);
+    const inToolbox = toolbox.includes('"variables_set-pin"') && toolbox.includes('"io_steami_pin"');
+    const ws = new Blockly.Workspace();
+    try {
+      const block = Blockly.Xml.domToBlock(Blockly.utils.xml.textToDom(ToolboxManager.getXmlByBlockType('variables_set-pin')), ws);
+      Blockly.Python.init(ws);
+      return {inToolbox, type: block.type, variable: block.getField('VAR').getText(),
+        inner: block.getInputTargetBlock('VALUE')?.type, code: Blockly.Python.finish(Blockly.Python.blockToCode(block)),
+        pinBlocks: ['pinOnOff', 'pinWrite', 'pinRead'].map(name => ToolboxManager.getXmlByBlockType('io_steami_' + name)),
+        other: Blockly.Xml.domToBlock(Blockly.utils.xml.textToDom(ToolboxManager.getXmlByBlockType('io_steami_pinOnOff')), ws)
+          .getField('VAR').getText()};
+    } catch (e) {
+      return {inToolbox, error: String(e)};
+    } finally {
+      ws.dispose();
+    }
+  })()`);
+  const pinInVariableOk = pinInVariable.inToolbox && pinInVariable.type === 'variables_set' && pinInVariable.variable === 'led'
+    && pinInVariable.other === 'led' && pinInVariable.inner === 'io_steami_pin'
+    && pinInVariable.code.includes("led = Pin('P0', Pin.OUT)") && pinInVariable.code.includes('from machine import Pin');
+  console.log(`${pinInVariableOk ? 'PASS' : 'FAIL'} toolbox: the pin block is offered in a set variable block named led, and alone`);
+  if (!pinInVariableOk) {
+    failed += 1;
+    console.log(JSON.stringify(pinInVariable, null, 1));
+  }
 
   // The built-in block examples: their blocks still generate the Python saved
   // with them (steamicc/interfaces#101: an extra show() after clear() in 07).
