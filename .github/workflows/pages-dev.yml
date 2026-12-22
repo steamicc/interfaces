@@ -51,6 +51,9 @@ jobs:
       - name: Test the opening of a wiki program (#code=)
         run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-wiki-code.mjs
 
+      - name: Test the opening of a project file of the computer
+        run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-project-file.mjs
+
       - name: Test the first-visit notice of the dev site
         run: bash .github/scripts/with-steami-browser.sh _site node .github/scripts/test-dev-notice.mjs
 
