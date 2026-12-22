@@ -666,12 +666,12 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     "blocks": [
                         'io_steami_readPad',
                         'io_steami_readPullUpPin',
+                        'io_steami_writePad',
+                        'io_steami_setPadMode',
                         'io_steami_pin',
                         'io_steami_pinOnOff',
                         'io_steami_pinWrite',
-                        'io_steami_pinRead',
-                        'io_steami_writePad',
-                        'io_steami_setPadMode'
+                        'io_steami_pinRead'
                     ]
                 },
                 {
