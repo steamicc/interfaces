@@ -4258,7 +4258,8 @@ def convert_files(
             else:
                 normalized = normalizer.normalize(source)
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
-            failures.append(_error_result(src, None, f"normalization failed: {type(exc).__name__}: {exc}"))
+            step = "parse" if as_written else "normalization"
+            failures.append(_error_result(src, None, f"{step} failed: {type(exc).__name__}: {exc}"))
             continue
         if dump_normalized:
             print(f"=== Normalized: {src.name} ===\n{normalized}", file=sys.stderr)
@@ -4426,7 +4427,7 @@ def main() -> int:
     parser.add_argument(
         "--raw",
         action="store_true",
-        help="Convert the code as written, without normalizing it (normalizedCode is the code read)",
+        help="Convert the code as written, without normalizing it (equal compares the code read with the regenerated code)",
     )
     parser.add_argument(
         "--strict",
