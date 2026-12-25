@@ -375,6 +375,7 @@ def get_bus() -> "Bus":
 
 
 def _start_background(bus):
+    global restarts, announced
     from machine import Timer, unique_id
     from micropython import schedule
 
@@ -383,7 +384,7 @@ def _start_background(bus):
     announced = ticks_ms() - _ANNOUNCE_MS
 
     def scheduled(_):
-        nonlocal restarts, announced
+        global restarts, announced
         bus.poll()
         # Modules that hear no client announce for 2 s act as if no brain were
         # connected: slow status LED, and more restarts (issue #847). Not in a
