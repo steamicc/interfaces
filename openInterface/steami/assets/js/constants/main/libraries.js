@@ -1,60 +1,125 @@
 // Written by .github/scripts/bundle-steami-libraries.py: do not edit.
 // Libraries that are not in the bundled firmware, sent to the board when a program
 // imports them (SteamiLibraries.js). Their files are in assets/lib/<name>/.
-const STEAMI_LIBRARIES_VERSION = "v0.80.0";
+const STEAMI_LIBRARIES_VERSION = "v0.89.0";
 const STEAMI_LIBRARIES = [
     {
         "name": "jacdac",
         "files": [
             {
                 "name": "jacdac.mpy",
-                "size": 6050,
-                "sha256": "b5ca96a79520c5a95f862ef33520fab9adb2eebf78f752811be18507c9e6afca"
+                "size": 6190,
+                "sha256": "8a937fa84542c1eddea564f786f7123d738d1335b694c1d84662e040eefb2859"
+            },
+            {
+                "name": "jacdac_accelerometer.mpy",
+                "size": 1370,
+                "sha256": "b33500c53107a3fc6e51fa4d918c8e9eb2b4a0fe88e6c266cbb4a0f22e003f7c"
             },
             {
                 "name": "jacdac_choose.mpy",
-                "size": 1176,
-                "sha256": "125dfa620b9b7e24a3f6160833705f3cd2021a3eea7806c184747d016756dd99"
+                "size": 1125,
+                "sha256": "cb0afe05fd628ed405f0f566741b69156b69c6cec724127dca46acb9f85e573c"
             },
             {
                 "name": "jacdac_devices.mpy",
-                "size": 722,
-                "sha256": "83d197769843a1946dcee6aa66924eafe955df0451802eb831ce1e3fe2b976a3"
+                "size": 877,
+                "sha256": "647aad00f8254514cb28062efe6a028949296d2705b22b4e5004e6671ec79a0e"
+            },
+            {
+                "name": "jacdac_envsensor.mpy",
+                "size": 562,
+                "sha256": "0e41bdc4ef69b2ca318c66affeb5d50b6d838037d5784cf7bc54b57a7810fa10"
+            },
+            {
+                "name": "jacdac_haptic.mpy",
+                "size": 476,
+                "sha256": "f86797424a1180b54721516ea1618fef3f72992b6150555462422dc0d50355a0"
             },
             {
                 "name": "jacdac_keycapbutton.mpy",
-                "size": 986,
-                "sha256": "463f58fe932eb8506e57d1dae8180e245f51b76ae78a69fa06af12339552536f"
+                "size": 1001,
+                "sha256": "7222d0f2e3b9567d5344efca1020c0d7e00244f4fa8ff3b59c9b0d20fd145aa5"
             },
             {
                 "name": "jacdac_lightsensor.mpy",
-                "size": 372,
-                "sha256": "71d73176dcafafd1083d1c0fb44e35c36a2bd2d2323f0e221b878e05f56282ab"
+                "size": 361,
+                "sha256": "bf78968c2016c5ed808381c66e0f8879d56a9694191a96d2245c79db34573eea"
+            },
+            {
+                "name": "jacdac_linesensor.mpy",
+                "size": 767,
+                "sha256": "6fef6a6726316b9f81826e026a51688059b10a805d9131523748b0ae34b6fb7e"
             },
             {
                 "name": "jacdac_magnetsensor.mpy",
-                "size": 788,
-                "sha256": "e60ca954c5e62227d083273340a0b8154f76f14ed8ea73ea7d8305f40a335721"
+                "size": 782,
+                "sha256": "226c50c21961ba237f148a21723304a66364fa55df6da772fd54966453e36547"
+            },
+            {
+                "name": "jacdac_moisturesensor.mpy",
+                "size": 400,
+                "sha256": "14d90a8b4ce680da7aad4eb73b388bd92508efd01d97599a9b2b58e6e3190581"
             },
             {
                 "name": "jacdac_native.mpy",
-                "size": 839,
-                "sha256": "b20b304004c00798b85b6e1efc69a5fa8d65ce60f4930ea3e2144c812c96c648"
+                "size": 1447,
+                "sha256": "4f7acc6f79df63ded64afb5de4ded4849c1e0946ccc53471aa54e0bd262790e3"
+            },
+            {
+                "name": "jacdac_powermodule.mpy",
+                "size": 868,
+                "sha256": "e53f45403efd2bed122bcaacf1baabe01776c1fe97fa4beb041c7bdee994b7df"
+            },
+            {
+                "name": "jacdac_relay.mpy",
+                "size": 430,
+                "sha256": "ea83af20b6a458080108de637617c2dce15df706e560e48fa7ea9aa32a47c2a5"
             },
             {
                 "name": "jacdac_rgbring.mpy",
-                "size": 1517,
-                "sha256": "5f01e9990371613a197cb19313b936cde22ba98fba59356378ff87c00b30b736"
+                "size": 1506,
+                "sha256": "0d82270005128ff4e5df6ec099a3491ae15fc613730a221b6be5eb41bd7d95a8"
+            },
+            {
+                "name": "jacdac_rgbstrip.mpy",
+                "size": 802,
+                "sha256": "a3e7c2a10e96377cfc7cead7460e873a70179923165ba5f38fcfdd4153946ad1"
             },
             {
                 "name": "jacdac_rotarybutton.mpy",
-                "size": 495,
-                "sha256": "fe19ba27d97e2e13bf5de2626ed872836f6e39dcd25de88eaa9e7598620d243e"
+                "size": 484,
+                "sha256": "4de57467d1f1c36fbc184ba299436fcd5daed12080b8166f89158ef2e48de360"
+            },
+            {
+                "name": "jacdac_sensor.mpy",
+                "size": 458,
+                "sha256": "44594baae33bb39078416b27b7782d11d9832f8cd8d6a9cc68454ac60cc1dd1a"
+            },
+            {
+                "name": "jacdac_servo.mpy",
+                "size": 847,
+                "sha256": "db269969998c8e3413e09a582a2cac6ff20f3af445eed95d487c66310da02905"
             },
             {
                 "name": "jacdac_slider.mpy",
+                "size": 423,
+                "sha256": "b3896e7771a4baff1d054dfcb6fff6f1a3849972d6b5fc2eee3186fe5422591f"
+            },
+            {
+                "name": "jacdac_solarsensor.mpy",
+                "size": 308,
+                "sha256": "8197a7e718beea94f1598c5ddea5decf3672b15a6925f4ef1bc313e3b4d5872d"
+            },
+            {
+                "name": "jacdac_sonarsensor.mpy",
+                "size": 308,
+                "sha256": "1364bb37a0864fcadb835c2764db5923f12c25f348fdba47f98c3bf13340420d"
+            },
+            {
+                "name": "jacdac_ultrasonicsensor.mpy",
                 "size": 434,
-                "sha256": "706a0caff6f842af53674840c87d4b0735f5e901ccd2edddb2bb744a382a9eda"
+                "sha256": "5edf192bd0f2f033330c2824aa33da9fd0f064c83fd2c99e345e44a1632ed73c"
             }
         ]
     },

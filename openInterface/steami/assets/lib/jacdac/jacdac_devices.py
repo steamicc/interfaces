@@ -19,6 +19,13 @@ _NAMES = {
     1033734884: "RGB Strip",
     918447378: "Servo",
     983895657: "Ultrasonic Sensor",
+    870361737: "Moisture Sensor",
+    1005257879: "Solar Sensor",
+    926591985: "Sonar Sensor",
+    932148851: "Dial Button",
+    1064434129: "Touch Sensor",
+    1054009247: "LED Lights",
+    1000568338: "Line Sensor",
 }
 _products = {}  # device id -> product identifier, read once
 

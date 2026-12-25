@@ -48,7 +48,7 @@ const $builtinmodule = function () {
         "is_shaken", "is_falling", "calibrate",
         "red", "green", "blue", "rgb", "is_pressed", "was_pressed", "was_released", "get_presses",
         "wait_for_press", "level_ready", "frequency", "is_loud", "peak", "dbfs", "readinto",
-        "clear", "show", "text", "scroll", "pixel", "line", "circle", "rect", "title", "subtitle",
+        "clear", "show", "show_rows", "text", "scroll", "pixel", "line", "circle", "rect", "title", "subtitle",
         "value", "gauge", "bar", "graph", "menu", "face", "watch", "compass", "arc", "triangle",
         "set_input", "set_output", "write", "set_name", "write_line"
     ]);
@@ -113,17 +113,34 @@ const $builtinmodule = function () {
             return new Sk.builtin.float_(243.04 * gamma / (17.625 - gamma));
         });
     });
+    // Distance.set_fast(): 33 ms measures, one every 38 ms, up to about 1.3 m; read() and cm() wait for the next one.
+    const fastDistancePeriodMs = 38;
+    const fastDistanceMaxMm = 1300;
+    let distanceIsFast = false;
+    let distanceNextAt = 0;
     function distanceMm() {
         const measured = readSlider("vl53l1x", 500);
-        return measured > 0 ? measured : -1;
+        return measured > 0 && !(distanceIsFast && measured > fastDistanceMaxMm) ? measured : -1;
+    }
+    function afterDistance(read) {
+        if (!distanceIsFast) return read();
+        return Sk.misceval.chain(Simulator.sleep_ms(Math.max(0, distanceNextAt - Date.now()), 0), () => {
+            distanceNextAt = Date.now() + fastDistancePeriodMs;
+            return read();
+        });
     }
     classFor("Distance", (members) => {
         defineHandle(members, chips.VL53L1X);
-        define(members, "read", ["self"], () => py(distanceMm()));
-        define(members, "cm", ["self"], () => {
+        define(members, "set_fast", ["self"], self => {
+            distanceIsFast = true;
+            distanceNextAt = Date.now() + fastDistancePeriodMs;
+            return startHandle(self, () => chips.VL53L1X);
+        });
+        define(members, "read", ["self"], () => afterDistance(() => py(distanceMm())));
+        define(members, "cm", ["self"], () => afterDistance(() => {
             const mm = distanceMm();
             return new Sk.builtin.float_(mm < 0 ? NaN : mm / 10);
-        });
+        }));
     });
 
     classFor("Pressure", (members) => {
@@ -1277,7 +1294,7 @@ const $builtinmodule = function () {
             ctx.fillRect(0, 0, frame.width, frame.height);
             return none;
         }, [black]);
-        function showFrame(rotated = false, inverted = false) {
+        function showFrame(rotated = false, inverted = false, top = 0, rows = context().canvas.height) {
             context();
             const canvas = document.querySelector(".canvas-steami-screen");
             if (!canvas) throw new Sk.builtin.RuntimeError("STeaMi screen is unavailable");
@@ -1289,11 +1306,17 @@ const $builtinmodule = function () {
             target.save();
             if (rotated) target.setTransform(-1, 0, 0, -1, canvas.width, canvas.height);
             if (inverted) target.filter = "invert(1)";
-            target.drawImage(frame, 0, 0);
+            target.drawImage(frame, 0, top, frame.width, rows, 0, top, frame.width, rows);
             target.restore();
             return none;
         }
         define(members, "show", ["self"], () => showFrame());
+        define(members, "show_rows", ["self", "y", "h"], (_, y, h) => {
+            context();
+            const top = Math.max(0, js(y));
+            const bottom = Math.min(frame.height, js(y) + js(h));
+            return bottom > top ? showFrame(false, false, top, bottom - top) : none;
+        });
         define(members, "_show_frame", ["self", "rotated", "inverted"],
             (_, rotated, inverted) => showFrame(js(rotated), js(inverted)));
         define(members, "_scroll_frame", ["self", "x", "y"], (_, x, y) => {

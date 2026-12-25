@@ -300,7 +300,8 @@ function getSpecificCompleterTrees() {
         fn("device_id()", "int"), fn("reset()", null), fn("power_off()", null), fn("power_on()", null),
         fn("start_ranging()", null), fn("stop_ranging()", null), fn("data_ready()", "bool"),
         // 0 when the measure is not valid; range_status() then tells why (0 = valid).
-        fn("distance_mm()", "int"), fn("range_status()", "int"), fn("read()", "int")
+        fn("distance_mm()", "int"), fn("range_status()", "int"), fn("read()", "int"),
+        fn("set_continuous(budget_ms=100, period_ms=None, mode=\"long\")", null)
     ];
 
     // ----------------------------------------------------------------------
@@ -316,7 +317,7 @@ function getSpecificCompleterTrees() {
         "Temperature()": { "read()": "float", "set_offset(offset_c)": null },
         "Humidity()": { "read()": "float", "dew_point()": "float" },
         "Pressure()": { "read()": "float", "altitude(sea_level_hpa=1013.25)": "float" },
-        "Distance()": { "read()": "int", "cm()": "float" },
+        "Distance()": { "read()": "int", "cm()": "float", "set_fast()": "bool" },
         "Battery()": {
             "percent()": "int", "capacity()": "int", "full_capacity()": "int", "voltage()": "float",
             "current()": "int", "is_charging()": "bool", "health()": "int", "temperature()": "float",
@@ -372,7 +373,7 @@ function getSpecificCompleterTrees() {
             "rect(x, y, w, h, color=WHITE, fill=False)": null,
             "triangle(x0, y0, x1, y1, x2, y2, color=WHITE, fill=False)": null,
             "arc(cx, cy, r, start_deg, sweep_deg, color=WHITE, width=1)": null, "pixel(x, y, color=WHITE)": null,
-            "clear(color=BLACK)": null, "show()": null,
+            "clear(color=BLACK)": null, "show()": null, "show_rows(y, h)": null,
             "scroll(text, delay_ms=80, color=None)": null
         }
     };

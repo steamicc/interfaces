@@ -9,7 +9,7 @@ from steami import Screen as _Panel
 _DRAWING = (
     "title", "value", "subtitle", "bar", "gauge", "graph", "menu", "compass", "watch",
     "face", "text", "text_width", "line", "circle", "rect", "triangle", "arc", "pixel",
-    "clear", "show",
+    "clear", "show", "show_rows",
 )
 
 
