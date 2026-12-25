@@ -747,6 +747,8 @@ async function testJacdac(revision, result) {
     await startProgram(browser, revision, [
       'import jacdac',
       'from jacdac import KeycapButton, LightSensor, MagnetSensor, RgbRing, RotaryButton, Slider',
+      'from jacdac import Accelerometer, EnvSensor, Haptic, LineSensor, MoistureSensor, PowerModule, Relay, RgbStrip, Servo',
+      'from jacdac import SolarSensor, SonarSensor, UltrasonicSensor',
       'assert jacdac.devices() == []',
       'button, ring = KeycapButton(), RgbRing()',
       'for _ in range(2):',
@@ -758,6 +760,20 @@ async function testJacdac(revision, result) {
       'ring.show()',
       'assert ring.num_pixels() == 0',
       'assert not Slider.choose("Move a slider", timeout_ms=300).is_connected()',
+      'climate = EnvSensor()',
+      'for value in (climate.temperature(), climate.humidity(), MoistureSensor().moisture(), SolarSensor().light_level(),',
+      '              SonarSensor().distance(), UltrasonicSensor().distance(), Accelerometer().x(), *LineSensor().read()):',
+      '    assert value != value, value',
+      'Haptic().vibrate(100)',
+      'Servo().set_angle(90)',
+      'relay, strip = Relay(), RgbStrip()',
+      'relay.on()',
+      'strip.fill((0, 0, 255))',
+      'strip.show()',
+      'assert not relay.is_connected() and not PowerModule().is_connected()',
+      // The announce of the board to the modules, sent in the background twice a second
+      'import _jacdac',
+      'assert _jacdac.restarts >= 1, _jacdac.restarts',
       'print("jacdac ok")',
       '',
     ].join('\n'));
@@ -1123,11 +1139,13 @@ async function testLibraryApi(revision, result) {
       'import steami_config',
       'from lis2mdl import LIS2MDL',
       'from mcp23009e import MCP23009E',
-      'from steami import Chip, Microphone, Radio, Release, Screen, Steami, Temperature, UsbFile',
+      'from steami import Chip, Distance, Microphone, Radio, Release, Screen, Steami, Temperature, UsbFile',
       'from steami_config import SteamiConfig',
       'from steami_screen import FACES, GC9A01Display, LIGHT, SSD1327Display',
       'from steami_screen import Screen as WidgetScreen',
       'from steami_screen import rgb_to_gray4, rgb_to_rgb8, rgb_to_rgb565',
+      'from time import ticks_diff, ticks_ms',
+      'from vl53l1x import VL53L1X',
       'from wsen_pads.exceptions import WSENPADSDeviceNotFound, WSENPADSError',
       '',
       'def check(name, ok):',
@@ -1149,7 +1167,30 @@ async function testLibraryApi(revision, result) {
       '    check("steami_screen needs a display", False)',
       'except TypeError:',
       '    check("steami_screen needs a display", True)',
-      'check("FACES", FACES["happy"][1] == 0x24)',
+      'check("FACES", len(FACES) == 16 and len(FACES["happy"]) == 18 and FACES["happy"][0] == 0x3D)',
+      // Fast measures: read() waits for the next one, so that a loop needs no sleep.
+      'def lasts(call, at_least):',
+      '    call()',
+      '    start = ticks_ms()',
+      '    call()',
+      '    return ticks_diff(ticks_ms(), start) >= at_least',
+      'fast = Distance()',
+      'check("Distance.set_fast", fast.set_fast() is True and fast.is_available())',
+      'check("Distance.read waits once fast", lasts(fast.read, 25) and fast.read() == 500)',
+      'check("Distance.cm once fast", lasts(fast.cm, 25) and fast.cm() == 50.0)',
+      'sensor = VL53L1X(None)',
+      'for args in ((25,), (15,), (33, 20), (33, 1001), (33, 40, "medium")):',
+      '    try:',
+      '        sensor.set_continuous(*args)',
+      '        check("VL53L1X refuses " + str(args), False)',
+      '    except ValueError:',
+      '        pass',
+      'check("VL53L1X.set_continuous", sensor.set_continuous(33, mode="short") is None',
+      '      and lasts(sensor.read, 25) and sensor.read() == 500 and sensor.range_status() == 0)',
+      's.clear()',
+      's.show_rows(-5, 20)',
+      's.show_rows(500, 10)',
+      'widgets.show_rows(0, 10)',
       'check("rgb_to_*", rgb_to_gray4(LIGHT) == 11 and rgb_to_rgb8(3) == (51, 51, 51)',
       '      and rgb_to_rgb565((255, 255, 255)) == 0xFFFF)',
       'check("Release.V1AB", Release.V1AB == "V1a/V1b")',
@@ -1286,24 +1327,88 @@ async function testLibraryApi(revision, result) {
 const RADIO_TAKE_HELPER = (await readFile(new URL('fixtures/py2vitta-equal/radio-messages.py', import.meta.url), 'utf8'))
   .match(/^def steami_radio_take[\s\S]*?^steami_radio_seen = \[\]\n/m)[0].trimEnd().split('\n');
 
-// The skull of the library: 8x8 bitmap, the top row 0x3C (left cell off), the third row 0xDB (an eye socket off), the
-// last row 0x5A, drawn in yellow.
-async function checkSkull(evaluate, revision) {
-  const pixels = await evaluate(`
-    (() => {
+// The pixels of every face of the library, lit or not, on the simulated screen: see the fixture.
+const FACE_PIXELS = JSON.parse(await readFile(new URL('fixtures/steami-simulator/faces.json', import.meta.url), 'utf8')).faces;
+
+async function shownPixels(evaluate) {
+  return evaluate(`(async () => {
+    const screen = document.querySelector(".canvas-steami-screen");
+    const data = screen.getContext("2d").getImageData(0, 0, screen.width, screen.height).data;
+    let lit = "";
+    for (let i = 0; i < data.length; i += 4) lit += data[i] || data[i + 1] || data[i + 2] ? "1" : "0";
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(lit)));
+    return {width: screen.width, hash: [...hash.slice(0, 8)].map(byte => byte.toString(16).padStart(2, "0")).join("")};
+  })()`);
+}
+
+async function checkFace(evaluate, name) {
+  const {width, hash} = await shownPixels(evaluate);
+  if (hash !== FACE_PIXELS[width + ' ' + name]) throw new Error('"' + name + '" is not drawn like the library on ' + width + ' px');
+}
+
+// The program shows one face, prints its name and gives the test the time to read it.
+async function testFaces(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    const size = revision === 'V1c' ? '240 ' : '128 ';
+    const names = Object.keys(FACE_PIXELS).filter(key => key.startsWith(size)).map(key => key.slice(size.length));
+    await startProgram(browser, revision, [
+      'from time import sleep_ms',
+      'from steami import Screen',
+      'from steami_screen import FACES',
+      'screen = Screen()',
+      'screen.clear()',
+      'screen.face("unknown")',
+      'screen.show()',
+      'print("shown nothing")',
+      'sleep_ms(700)',
+      'for name in ' + JSON.stringify(names) + ':',
+      '    face = name.split(" ")[0]',
+      '    screen.clear()',
+      '    screen.face(face, compact="compact" in name)',
+      '    screen.show()',
+      '    print("shown " + name)',
+      '    sleep_ms(700)',
+      'screen.clear()',
+      'screen.face(FACES["cool"])',
+      'screen.show()',
+      'print("shown bytes")',
+      'sleep_ms(700)',
+      'screen.clear()',
+      'screen.face((0x80, 0, 0, 0, 0, 0, 0, 0x01))',
+      'screen.show()',
+      'print("shown drawing")',
+      '',
+    ].join('\n'));
+    const last = async () => (await evaluate('document.querySelector("#console").innerText')).match(/shown .+/g)?.at(-1)?.trim();
+    const seen = new Set();
+    await until('every face shown', async () => {
+      const name = (await last())?.slice(6);
+      if (!name || seen.has(name)) return false;
+      if (names.includes(name)) await checkFace(evaluate, name);
+      if (name === 'bytes') await checkFace(evaluate, 'cool');
+      seen.add(name);
+      return name === 'drawing';
+    }, 60000);
+    const missing = names.filter(name => !seen.has(name));
+    if (missing.length) throw new Error('not seen: ' + missing.join(', '));
+    // A drawing of 8 x 8 squares: the first and the last square
+    const corners = await evaluate(`(() => {
       const screen = document.querySelector(".canvas-steami-screen");
-      const size = Math.floor(screen.width * 11 / 128);
-      const x = Math.floor(screen.width / 2) - 4 * size;
-      const context = screen.getContext("2d");
-      const at = (row, col) => Array.from(context.getImageData(
-        x + col * size + Math.floor(size / 2), x + row * size + Math.floor(size / 2), 1, 1).data);
-      return {top: at(0, 0), jaw: at(4, 0), socket: at(2, 2), cheek: at(2, 1), teeth: at(7, 1), gap: at(7, 0)};
-    })()
-  `);
-  // V1a and V1b have a grey screen: the yellow shows as a light grey there.
-  const yellow = ([r, g, b]) => r > 200 && g > 200 && (revision !== 'V1c' || b < 120);
-  if (yellow(pixels.top) || !yellow(pixels.jaw) || !yellow(pixels.cheek) || yellow(pixels.socket) || !yellow(pixels.teeth) || yellow(pixels.gap)) {
-    throw new Error('The skull is not drawn like the library: ' + JSON.stringify(pixels));
+      const side = Math.floor(screen.width * 11 / 128);
+      const from = screen.width / 2 - 4 * side;
+      const lit = (row, col) => screen.getContext("2d")
+        .getImageData(from + col * side + side / 2, from + row * side + side / 2, 1, 1).data[0] > 0;
+      return [lit(0, 0), lit(7, 7), lit(0, 1), lit(4, 4)].join();
+    })()`);
+    if (corners !== 'true,true,false,false') throw new Error('8 x 8 drawing: ' + corners);
+  } catch (error) {
+    const failure = revision + '-faces-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
   }
 }
 
@@ -1405,7 +1510,7 @@ async function testRadioMessages(revision, result) {
     });
     const failures = state.split('\n').filter(line => line.startsWith('FAIL '));
     if (failures.length) throw new Error(failures.join(', '));
-    await checkSkull(evaluate, revision);
+    await checkFace(evaluate, 'skull');
   } catch (error) {
     const failure = revision + '-radio-messages-echec.png';
     await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
@@ -1539,7 +1644,7 @@ async function testKitRsaExecKey(revision, result) {
     });
     const failures = state.split('\n').filter(line => line.startsWith('FAIL '));
     if (failures.length) throw new Error(failures.join(', '));
-    await checkSkull(evaluate, revision);
+    await checkFace(evaluate, 'skull');
   } catch (error) {
     const failure = revision + '-rsa-exec-echec.png';
     await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
@@ -2043,6 +2148,7 @@ if (programMode) {
       ['Module annexe écrit avec async et await', testAsyncModule],
       ['aioble sans voisin, et struct', testAioble],
       ['API identique à micropython-steami-lib', testLibraryApi],
+      ['Les seize visages de Screen.face, comme la bibliothèque', testFaces],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
       ['Texte défilant de Screen.scroll au milieu de l’écran', testScreenScroll],

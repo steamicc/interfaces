@@ -4,7 +4,8 @@ Run it after a change of STEAMI_FIRMWARE_VERSION (init.js), with the network. It
 takes the .mpy files of the micropython-steami-lib release of that firmware, checks
 them against its SHA256SUMS, and writes:
 - openInterface/steami/assets/lib/<library>/<file>.mpy, for the board;
-- the source of these files beside them, <file>.py, for the simulator;
+- the source of these files beside them, <file>.py, for the simulator, whose Python
+  has no nonlocal: see for_simulator();
 - openInterface/steami/assets/lib/<driver>/<package>/<file>.mpy, for the drivers of
   the V1a and V1b boards that the firmware no longer holds (the simulator has its
   own copy of them);
@@ -51,6 +52,28 @@ def download(url):
         return response.read()
 
 
+def for_simulator(source):
+    """The names that an inner function declares nonlocal become globals of the module.
+
+    Same meaning as long as the outer function runs once and the module has no such name.
+    """
+    lines = source.split("\n")
+    for index in range(len(lines) - 1, -1, -1):
+        found = re.fullmatch(r"( +)nonlocal ([\w, ]+)", lines[index])
+        if not found:
+            continue
+        names = found[2]
+        for name in names.split(", "):
+            if re.search(rf"^{name}\b", source, re.M) or len(re.findall(rf"^ +(?:global|nonlocal) .*\b{name}\b", source, re.M)) > 1:
+                raise SystemExit(f"nonlocal {name}: used elsewhere in the module, cannot become a global")
+        lines[index] = f"{found[1]}global {names}"
+        outer = next(i for i in range(index, -1, -1) if re.match(r"(async )?def \w+\(.*\).*:$", lines[i]))
+        lines.insert(outer + 1, f"    global {names}")
+    if any(re.match(r" *nonlocal\b", line) for line in lines):
+        raise SystemExit("nonlocal: written in a form that for_simulator() does not know")
+    return "\n".join(lines)
+
+
 def out_of_firmware(version, folder):
     """lib/<folder>/.not-frozen at the tag: True, False on a 404; any other answer stops."""
     try:
@@ -84,7 +107,8 @@ def main():
                 raise SystemExit(f"{name}: not the sha256 of SHA256SUMS")
             contents[ASSETS / "lib" / library / name] = content
             source = name.replace(".mpy", ".py")
-            contents[ASSETS / "lib" / library / source] = download(f"{SOURCES}/{version}/lib/{library}/{source}")
+            text = download(f"{SOURCES}/{version}/lib/{library}/{source}").decode()
+            contents[ASSETS / "lib" / library / source] = for_simulator(text).encode()
             files.append({"name": name, "size": len(content), "sha256": sums[name]})
         libraries.append({"name": library, "files": files})
 

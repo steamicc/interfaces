@@ -48,7 +48,7 @@ const $builtinmodule = function () {
         "is_shaken", "is_falling", "calibrate",
         "red", "green", "blue", "rgb", "is_pressed", "was_pressed", "was_released", "get_presses",
         "wait_for_press", "level_ready", "frequency", "is_loud", "peak", "dbfs", "readinto",
-        "clear", "show", "text", "scroll", "pixel", "line", "circle", "rect", "title", "subtitle",
+        "clear", "show", "show_rows", "text", "scroll", "pixel", "line", "circle", "rect", "title", "subtitle",
         "value", "gauge", "bar", "graph", "menu", "face", "watch", "compass", "arc", "triangle",
         "set_input", "set_output", "write", "set_name", "write_line"
     ]);
@@ -113,17 +113,34 @@ const $builtinmodule = function () {
             return new Sk.builtin.float_(243.04 * gamma / (17.625 - gamma));
         });
     });
+    // Distance.set_fast(): 33 ms measures, one every 38 ms, up to about 1.3 m; read() and cm() wait for the next one.
+    const fastDistancePeriodMs = 38;
+    const fastDistanceMaxMm = 1300;
+    let distanceIsFast = false;
+    let distanceNextAt = 0;
     function distanceMm() {
         const measured = readSlider("vl53l1x", 500);
-        return measured > 0 ? measured : -1;
+        return measured > 0 && !(distanceIsFast && measured > fastDistanceMaxMm) ? measured : -1;
+    }
+    function afterDistance(read) {
+        if (!distanceIsFast) return read();
+        return Sk.misceval.chain(Simulator.sleep_ms(Math.max(0, distanceNextAt - Date.now()), 0), () => {
+            distanceNextAt = Date.now() + fastDistancePeriodMs;
+            return read();
+        });
     }
     classFor("Distance", (members) => {
         defineHandle(members, chips.VL53L1X);
-        define(members, "read", ["self"], () => py(distanceMm()));
-        define(members, "cm", ["self"], () => {
+        define(members, "set_fast", ["self"], self => {
+            distanceIsFast = true;
+            distanceNextAt = Date.now() + fastDistancePeriodMs;
+            return startHandle(self, () => chips.VL53L1X);
+        });
+        define(members, "read", ["self"], () => afterDistance(() => py(distanceMm())));
+        define(members, "cm", ["self"], () => afterDistance(() => {
             const mm = distanceMm();
             return new Sk.builtin.float_(mm < 0 ? NaN : mm / 10);
-        });
+        }));
     });
 
     classFor("Pressure", (members) => {
@@ -1240,15 +1257,109 @@ const $builtinmodule = function () {
         ctx.restore();
     }
 
-    const expressions = {
-        happy: [0x00, 0x24, 0x24, 0x00, 0x00, 0x42, 0x3c, 0x00],
-        sad: [0x00, 0x24, 0x24, 0x00, 0x00, 0x3c, 0x42, 0x00],
-        surprised: [0x00, 0x24, 0x24, 0x00, 0x18, 0x24, 0x24, 0x18],
-        sleeping: [0x00, 0x00, 0x66, 0x00, 0x00, 0x18, 0x18, 0x00],
-        angry: [0x00, 0x42, 0x24, 0x24, 0x00, 0x3c, 0x42, 0x00],
-        love: [0x00, 0x66, 0xff, 0xff, 0x7e, 0x3c, 0x18, 0x00],
-        skull: [0x3c, 0x7e, 0xdb, 0xdb, 0xff, 0x7e, 0x3c, 0x5a]
-    };
+    // The faces of the library, FACES of steami_screen/const.py: 6 bytes per shape, in pixels of the 240 px screen.
+    // - a ring sector: centre x and y, outer and inner radius (0: a disc or a pie), start / 2 and sweep / 2 in degrees
+    //   from 3 o'clock, clockwise; with the two radii swapped, it is drawn in black;
+    // - a thick bar: x0, y0, x1, y1, width, 255.
+    const faces = Object.fromEntries(Object.entries({
+        happy: "3d7f2e20614cb37f2e20614c78843e301334",
+        sad: "3d7f2e206130b37f2e207d3078e83e307426",
+        surprised: "3d70221400b4b370221400b478ba160800b4",
+        sleeping: "3d5c2e200f3cb35c2e200f3c78b60a0000b4",
+        angry: "3d7f2e20832ab37f2e20612a508c0b0000b4a08c0b0000b478e83e307426",
+        love: "2d6a120000b44d6a120000b43d942900712ca36a120000b4c36a120000b4b3942900712c78843e301334",
+        skull: "7866420000b478982a0000b45d6a001400b4936a001400b4787c00141f1c7866465e24027866465e2c027866465e3402",
+        neutral: "3d7f2e20614cb37f2e20614c54b19cb10eff",
+        wink: "3d7f2e20614cb34a2e200f3c78843e301334",
+        joy: "3d7f2e20614cb37f2e20614c78962e00005a",
+        silly: "3d7f2e20614cb37f2e20614c4ea5a2a50eff8aab1700005a",
+        confused: "3d7f2e20614cb37f2e20614c56bc9aa60eff",
+        cool: "1264de640eff3d682800005ab3682800005a78843e301928",
+        yes: "467c689e14ff689eb05214ff689e0a0000b4",
+        no: "4e4ea2a214ffa24e4ea214ff",
+        heart: "5a64220000b49664220000b478bc57007328"
+    }).map(([name, hex]) => [name, hex.match(/../g).map(byte => parseInt(byte, 16))]));
+
+    // round() of Python: a half goes to the even neighbour
+    function round(value) {
+        const near = Math.round(value);
+        return near - value === 0.5 && near % 2 ? near - 1 : near;
+    }
+
+    // Cosine and sine of an angle in degrees, times 16384, as in the library
+    function ray(degrees) {
+        const angle = degrees * Math.PI / 180;
+        return [round(16384 * Math.cos(angle)), round(16384 * Math.sin(angle))];
+    }
+
+    // Same rows of pixels as _arc_rows() of the library: the ring between inner - 1/2 and outer + 1/2, clipped to a sector
+    function fillRingSector(ctx, cx, cy, outer, inner, start, sweep) {
+        const sectors = [];
+        if (sweep < 360) {
+            const middle = start + Math.min(sweep, 180);
+            sectors.push([...ray(start), ...ray(middle)]);
+            if (sweep > 180) sectors.push([...ray(middle), ...ray(start + sweep)]);
+        }
+        for (let dy = -outer; dy <= outer; dy++) {
+            const xOuter = Math.floor(Math.sqrt(Math.floor(((2 * outer + 1) ** 2 - 4 * dy * dy) / 4)));
+            const hole = Math.floor(((2 * inner - 1) ** 2 - 4 * dy * dy + 3) / 4);
+            const xInner = inner && hole > 0 ? Math.ceil(Math.sqrt(hole)) : 0;
+            if (xInner > xOuter) continue;
+            for (const [low, high] of xInner ? [[-xOuter, -xInner], [xInner, xOuter]] : [[-xOuter, xOuter]]) {
+                if (!sectors.length) ctx.fillRect(cx + low, cy + dy, high - low + 1, 1);
+                for (const [startX, startY, endX, endY] of sectors) {
+                    let from = low;
+                    let to = high;
+                    const a = startX * dy;
+                    if (startY > 0) to = Math.min(to, Math.floor(a / startY));
+                    else if (startY < 0) from = Math.max(from, -Math.floor(a / -startY));
+                    else if (a < 0) continue;
+                    const b = endX * dy;
+                    if (endY > 0) from = Math.max(from, Math.ceil(b / endY));
+                    else if (endY < 0) to = Math.min(to, Math.floor(b / endY));
+                    else if (b > 0) continue;
+                    if (from <= to) ctx.fillRect(cx + from, cy + dy, to - from + 1, 1);
+                }
+            }
+        }
+    }
+
+    // Same rows of pixels as _fill_triangle() of the library
+    function fillTriangleRows(ctx, ...points) {
+        const [[ax, ay], [bx, by], [cx, cy]] = points.sort((p, q) => p[1] - q[1]);
+        const at = (y0, x0, y1, x1, y) => y1 === y0 ? x0 : x0 + Math.floor((x1 - x0) * (y - y0) / (y1 - y0));
+        for (let y = ay; y <= cy; y++) {
+            const long = at(ay, ax, cy, cx, y);
+            const short = y < by ? at(ay, ax, by, bx, y) : at(by, bx, cy, cx, y);
+            ctx.fillRect(Math.min(long, short), y, Math.abs(long - short) + 1, 1);
+        }
+    }
+
+    function drawFaceShapes(ctx, shapes, compact, ink) {
+        const unit = panelSize() * (compact ? 8 : 11) / 2640;
+        const centerX = panelSize() / 2;
+        const centerY = centerX - (compact ? Math.floor(panelSize() / 32) : 0);
+        for (let i = 0; i < shapes.length; i += 6) {
+            const [x, y, p, q, a, b] = shapes.slice(i, i + 6);
+            const x0 = centerX + (x - 120) * unit;
+            const y0 = centerY + (y - 120) * unit;
+            if (b === 255) {
+                // Two triangles; (across, down) is half the width, across the bar
+                const x1 = centerX + (p - 120) * unit;
+                const y1 = centerY + (q - 120) * unit;
+                const half = a * unit / 2 / Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2);
+                const across = (y0 - y1) * half;
+                const down = (x1 - x0) * half;
+                const side = [[round(x0 + across), round(y0 + down)], [round(x1 - across), round(y1 - down)]];
+                ctx.fillStyle = ink;
+                fillTriangleRows(ctx, ...side, [round(x0 - across), round(y0 - down)]);
+                fillTriangleRows(ctx, ...side, [round(x1 + across), round(y1 + down)]);
+            } else {
+                ctx.fillStyle = p < q ? "#000" : ink;
+                fillRingSector(ctx, round(x0), round(y0), round(Math.max(p, q) * unit), round(Math.min(p, q) * unit), 2 * a, 2 * b);
+            }
+        }
+    }
 
     classFor("Screen", (members) => {
         defineHandle(members, screenChip);
@@ -1277,7 +1388,7 @@ const $builtinmodule = function () {
             ctx.fillRect(0, 0, frame.width, frame.height);
             return none;
         }, [black]);
-        function showFrame(rotated = false, inverted = false) {
+        function showFrame(rotated = false, inverted = false, top = 0, rows = context().canvas.height) {
             context();
             const canvas = document.querySelector(".canvas-steami-screen");
             if (!canvas) throw new Sk.builtin.RuntimeError("STeaMi screen is unavailable");
@@ -1289,11 +1400,17 @@ const $builtinmodule = function () {
             target.save();
             if (rotated) target.setTransform(-1, 0, 0, -1, canvas.width, canvas.height);
             if (inverted) target.filter = "invert(1)";
-            target.drawImage(frame, 0, 0);
+            target.drawImage(frame, 0, top, frame.width, rows, 0, top, frame.width, rows);
             target.restore();
             return none;
         }
         define(members, "show", ["self"], () => showFrame());
+        define(members, "show_rows", ["self", "y", "h"], (_, y, h) => {
+            context();
+            const top = Math.max(0, js(y));
+            const bottom = Math.min(frame.height, js(y) + js(h));
+            return bottom > top ? showFrame(false, false, top, bottom - top) : none;
+        });
         define(members, "_show_frame", ["self", "rotated", "inverted"],
             (_, rotated, inverted) => showFrame(js(rotated), js(inverted)));
         define(members, "_scroll_frame", ["self", "x", "y"], (_, x, y) => {
@@ -1623,8 +1740,13 @@ const $builtinmodule = function () {
 
         define(members, "face", ["self", "expression", "compact", "color"], (_, expression, compact, ink) => {
             const face = js(expression);
-            const bitmap = typeof face === "string" ? expressions[face] : face;
+            const bitmap = typeof face === "string" ? (Object.hasOwn(faces, face) ? faces[face] : null)
+                : face instanceof Uint8Array ? [...face] : face;
             if (!Array.isArray(bitmap)) return none;
+            if (bitmap.length % 6 === 0) {
+                drawFaceShapes(context(), bitmap, js(compact), color(ink));
+                return none;
+            }
             const size = Math.floor(panelSize() * (js(compact) ? 1 / 16 : 11 / 128));
             const x = screenCenter() - 4 * size;
             const y = x - (js(compact) ? Math.floor(size / 2) : 0);

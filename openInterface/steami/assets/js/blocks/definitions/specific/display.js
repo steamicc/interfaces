@@ -129,6 +129,7 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
 
 // positions and sizes on a grid of 128 x 128 scaled to the screen, or in pixels of the screen (ex: from its centre and its radius)
 const STEAMI_UNITS = ['UNIT', ['GRID', 'PIXELS']];
+const STEAMI_FACE_NAMES = ['happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'neutral', 'wink', 'joy', 'silly', 'confused', 'cool', 'skull', 'yes', 'no', 'heart'];
 const STEAMI_FACE_SIZES = ['COMPACT', [['%{BKY_STEAMI_BIG}', 'False'], ['%{BKY_STEAMI_SMALL}', 'True']]];
 
 // Coordinates and sizes: 128x128 like the blocks above, whatever the screen of the board
@@ -143,7 +144,7 @@ Blockly.Constants.defineSteamiBlocks('display_blocks', {
     display_steami_showMenu: { args: ['LIST', 'SELECTED:Number', 'COLOR:Colour'] },
     display_steami_showCompass: { args: ['HEADING:Number', 'COLOR:Colour'] },
     display_steami_showWatch: { args: ['HOURS:Number', 'MINUTES:Number', 'SECONDS:Number', 'COLOR:Colour'] },
-    display_steami_showFace: { args: [['FACE', ['happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'skull']], STEAMI_FACE_SIZES, 'COLOR:Colour'] },
+    display_steami_showFace: { args: [['FACE', STEAMI_FACE_NAMES], STEAMI_FACE_SIZES, 'COLOR:Colour'] },
     // text
     display_steami_addTextAt: { args: ['TEXT', ['AT', ['CENTER', 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']], ['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]], 'COLOR:Colour'] },
     display_steami_addColorText: { args: ['TEXT', 'X:Number', 'Y:Number', ['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]], 'COLOR:Colour'] },
