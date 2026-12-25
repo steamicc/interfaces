@@ -106,7 +106,7 @@ function createContext({
 			} else if (cmd === '\x02' && state.raw) {
 				state.raw = false;
 				if (state.mode !== 'hung') {
-					this._printResponseOnConsole('MicroPython v0.80.0 on 2026-12-20; STEAM32-WB55\r\n');
+					this._printResponseOnConsole('MicroPython v0.89.0 on 2026-12-25; STEAM32-WB55\r\n');
 					this.isOpen = true;
 				}
 			} else if (cmd.includes('\x03')) {
