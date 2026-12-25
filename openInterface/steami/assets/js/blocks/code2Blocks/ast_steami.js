@@ -81,7 +81,10 @@ const STEAMI_PADS = new Set(['PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29']);
 // The screen and the USB drive are started by their own blocks: no block starts them
 const STEAMI_BEGUN_BY_BLOCKS = new Set(['Screen', 'UsbFile']);
 const STEAMI_TEXT_SCALES = new Set(['1', '2', '3']);
-const STEAMI_FACES = new Set(['happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'skull']);
+const STEAMI_FACES = new Set([
+	'happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'neutral', 'wink',
+	'joy', 'silly', 'confused', 'cool', 'skull', 'yes', 'no', 'heart',
+]);
 const STEAMI_FUNCTIONS = new Set([
 	'TEMPERATURE', 'HUMIDITY', 'PRESSURE', 'DISTANCE', 'PROXIMITY',
 	'ACCELEROMETER', 'GYROSCOPE', 'MAGNETOMETER', 'COMPASS',
