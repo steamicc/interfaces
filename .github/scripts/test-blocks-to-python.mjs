@@ -39,8 +39,9 @@ function mouse(tab) {
       await event('mouseReleased', point, 0);
       await delay(500);
     },
-    // `to` is a point, or a function called once the block is picked up that
-    // returns the point to release it at
+    // `to` is a point, or a function called with the position of the pointer once the block is picked up, that returns
+    // the point to release it at. Blockly scrolls the workspace by itself while a block is held near an edge, which
+    // moves the target (steamicc/interfaces#394): the pointer follows it, and releases once the target stays under it.
     async drag(from, to) {
       const move = async (start, end, steps) => {
         for (let step = 1; step <= steps; step++) {
@@ -57,9 +58,24 @@ function mouse(tab) {
       if (typeof to === 'function') {
         here = {x: from.x + 300, y: from.y};
         await move(from, here, 10);
-        to = await to(here);
+        const target = to;
+        const end = Date.now() + 15000;
+        for (let still = 0, steps = 20; still < 3;) {
+          if (Date.now() > end) throw new Error('The target of the drag does not stop moving');
+          to = await target(here);
+          if (Math.hypot(to.x - here.x, to.y - here.y) < 2) {
+            still++;
+            await delay(100);
+          } else {
+            still = 0;
+            await move(here, to, steps);
+            here = to;
+            steps = 4; // the first move crosses the workspace, the next ones follow the target
+          }
+        }
+      } else {
+        await move(here, to, 20);
       }
-      await move(here, to, 20);
       await event('mouseReleased', to, 0);
       await delay(1000);
     },
