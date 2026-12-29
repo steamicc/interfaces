@@ -75,27 +75,18 @@ const STEAMI_SENSOR_ZERO_ARG = {
 	},
 };
 
-const STEAMI_BUTTONS = new Set(['A', 'B', 'MENU', 'UP', 'DOWN', 'LEFT', 'RIGHT']);
-const STEAMI_LED_COLORS = new Set(['RED', 'GREEN', 'BLUE']);
-const STEAMI_PADS = new Set(['PAD_P24', 'PAD_P25', 'PAD_P28', 'PAD_P29']);
+// Names of the library, from its catalogue (constants/steami_api.js, a classic script that the page loads first)
+const STEAMI_BUTTONS = new Set(STEAMI_API.buttons);
+const STEAMI_LED_COLORS = new Set(Object.keys(STEAMI_API.classes.Led.attributes));
+const STEAMI_PADS = new Set(Object.keys(STEAMI_API.pads));
 // The screen and the USB drive are started by their own blocks: no block starts them
 const STEAMI_BEGUN_BY_BLOCKS = new Set(['Screen', 'UsbFile']);
 const STEAMI_TEXT_SCALES = new Set(['1', '2', '3']);
-const STEAMI_FACES = new Set([
-	'happy', 'sad', 'surprised', 'sleeping', 'angry', 'love', 'neutral', 'wink',
-	'joy', 'silly', 'confused', 'cool', 'skull', 'yes', 'no', 'heart',
-]);
-const STEAMI_FUNCTIONS = new Set([
-	'TEMPERATURE', 'HUMIDITY', 'PRESSURE', 'DISTANCE', 'PROXIMITY',
-	'ACCELEROMETER', 'GYROSCOPE', 'MAGNETOMETER', 'COMPASS',
-	'LIGHT', 'COLOR', 'GESTURE', 'BATTERY', 'BUTTONS',
-	'PADS', 'USB_FILE', 'SCREEN', 'MICROPHONE',
-]);
-const STEAMI_HANDLE_CLASSES = new Set([
-	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
-	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
-	'Gesture', 'Buttons', 'Microphone', 'Screen', 'UsbFile',
-]);
+const STEAMI_FACES = new Set(STEAMI_API.faces);
+const STEAMI_FUNCTIONS = new Set(Object.keys(STEAMI_API.constants.Function));
+// The classes with an instance to start, that the blocks « démarrer » offer: the pads and the radio have their own blocks
+const STEAMI_HANDLE_CLASSES = new Set(Object.keys(STEAMI_API.classes)
+	.filter((name) => STEAMI_API.classes[name].handle && !['Pad', 'Radio'].includes(name)));
 const STEAMI_HANDLE_EXTRA_METHODS = {
 	Proximity: new Set(['is_near']),
 	Compass: new Set(['calibrate']),
@@ -109,20 +100,12 @@ const STEAMI_HANDLE_EXTRA_METHODS = {
 	]),
 	UsbFile: new Set(['set_name', 'write_line', 'is_empty', 'clear']),
 };
-const STEAMI_CHIPS = new Set([
-	'BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL',
-	'LIS2MDL', 'BQ27441', 'MCP23009E', 'SSD1327', 'GC9A01', 'IMP34DT05', 'DAPLINK',
-]);
-const STEAMI_STATUSES = new Set([
-	'OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY',
-]);
+const STEAMI_CHIPS = new Set(Object.keys(STEAMI_API.constants.Chip));
+const STEAMI_STATUSES = new Set(Object.keys(STEAMI_API.constants.Status));
 const TRIPLE_READ_CLASSES = new Set(['Accelerometer', 'Gyroscope', 'Magnetometer', 'Color']);
-const STEAMI_ALL_CLASSES = new Set([
-	'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Battery',
-	'Accelerometer', 'Gyroscope', 'Magnetometer', 'Compass', 'Light', 'Color',
-	'Gesture', 'Buttons', 'Microphone', 'Screen', 'Led', 'UsbFile', 'Pad', 'Radio',
-]);
-const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', 'tone', 'no_tone', 'key_from_text']);
+// No program makes a Vector: read() returns it
+const STEAMI_ALL_CLASSES = new Set(Object.keys(STEAMI_API.classes).filter((name) => name !== 'Vector'));
+const STEAMI_IMPORTABLE_NAMES = new Set([...STEAMI_ALL_CLASSES, 'Steami', ...Object.keys(STEAMI_API.functions).map((signature) => signature.split('(')[0])]);
 // Statements of the module whose bodies are still the module scope, with
 // their clauses and blocks (the normalizer's scan_non_steami_bindings).
 const MODULE_SCOPE_COMPOUNDS = new Set([
