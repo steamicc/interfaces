@@ -9,6 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const { fakeBoard } = require('./fakeBoard.js');
+
 function loadRepl(options = {}) {
 	const replPath = path.join(__dirname, 'MicropythonRepl.js');
 	const sandbox = {
@@ -117,52 +119,6 @@ test('a partial hex chunk does not leak into the next library', () => {
 	assert.strictEqual(repl.internalLibraries['b.py'], 'hi');
 });
 
-// A MicroPython board on a fake serial port, for the real readingLoop: friendly
-// REPL, paste mode, and `run(code)` giving what a pasted script prints (null:
-// the board stops answering, as after a fatal error).
-function fakeBoard(run) {
-	const output = [];
-	const writes = [];
-	let paste = null;
-	let line = '';
-	const serial = {
-		isConnected: true,
-		isDownloading: false,
-		hasToClose: false,
-		writes,
-		async sleep(ms) { await new Promise((resolve) => setTimeout(resolve, Math.min(ms, 5))); },
-		async read() { return { value: output.shift(), done: false }; },
-		async write(bytes) {
-			for (const ch of new TextDecoder().decode(bytes)) {
-				writes.push(ch);
-				if (ch === '\x03') {
-					paste = null;
-					line = '';
-					output.push('\r\n>>> ');
-				} else if (ch === '\x05') {
-					paste = [];
-					output.push('\r\npaste mode; Ctrl-C to cancel, Ctrl-D to finish\r\n=== ');
-				} else if (ch === '\x04' && paste) {
-					const printed = run(paste.join('\n'));
-					paste = null;
-					if (printed !== null) output.push('\r\n' + printed + '>>> ');
-				} else if (ch === '\n') {
-					if (paste) {
-						paste.push(line);
-						output.push(line + '\r\n=== ');
-					} else {
-						output.push(line + '\r\n>>> ');
-					}
-					line = '';
-				} else if (ch !== '\r') {
-					line += ch;
-				}
-			}
-		}
-	};
-	return serial;
-}
-
 const TRACEBACK = 'Traceback (most recent call last):\r\n  File "<stdin>", line 9, in <module>\r\n' +
 	'MemoryError: memory allocation failed, allocating 2840 bytes\r\n';
 
@@ -179,8 +135,9 @@ function preparation(fail = {}) {
 	};
 }
 
-function loadUploadingRepl(run, options = {}, externalLibraries = {}) {
+function loadUploadingRepl(run, options = {}, externalLibraries = {}, board = {}) {
 	const replPath = path.join(__dirname, 'MicropythonRepl.js');
+	const chart = [];
 	const consoleMessages = [];
 	const sandbox = {
 		console,
@@ -194,7 +151,7 @@ function loadUploadingRepl(run, options = {}, externalLibraries = {}) {
 		jsonPath: (k) => k + (k === 'code.repl.uploadPreparationError' ? ' (%1)' : ''),
 		AnsiUp: class {},
 		$: () => ({ addClass() {}, removeClass() {} }),
-		InterfaceMonitor: { writeConsole(message) { consoleMessages.push(message); }, scrollToBottom() {}, playMusicMessage() {} },
+		InterfaceMonitor: { writeConsole(message) { consoleMessages.push(message); }, scrollToBottom() {}, playMusicMessage() {}, sendDataToChart(data) { chart.push(data); } },
 		InterfaceConnection: { varPanel: { isOpen: false } },
 		Main: { getInterface: () => 'steami' },
 		VittaInterface: { externalLibraries, loadExternalLibraries: async () => {} },
@@ -202,7 +159,7 @@ function loadUploadingRepl(run, options = {}, externalLibraries = {}) {
 		document: { querySelector: () => null }
 	};
 	vm.runInNewContext(fs.readFileSync(replPath, 'utf8') + '\nthis.MicropythonRepl = MicropythonRepl;', sandbox, { filename: replPath });
-	const serial = fakeBoard(run);
+	const serial = fakeBoard(run, board);
 	const repl = new sandbox.MicropythonRepl(serial, Object.assign({ progressBar: null, libraries: {}, boardStepSilenceMs: 300 }, options));
 	const progress = [];
 	repl.progressBar = {
@@ -213,7 +170,7 @@ function loadUploadingRepl(run, options = {}, externalLibraries = {}) {
 	// The console is a DOM element: keep only the error state it tracks.
 	repl._printResponseOnConsole = function (response) { this._getStreamStyle(response); };
 	repl.readingDelay = 1;
-	return { repl, serial, consoleMessages, progress };
+	return { repl, serial, consoleMessages, progress, chart };
 }
 
 // Upload as InterfaceConnection.uploadPython does, up to the end of the preparation.
@@ -481,4 +438,91 @@ test('uploadUserCode deletes its temporary globals and variables_getter skips du
 	const getterSrc = fs.readFileSync(getterPath, 'utf8');
 	assert.match(getterSrc, /name\.startswith\('__'\)/);
 	assert.match(getterSrc, /'variablesGetter'/);
+});
+
+// The prompt of a board that prints what `runLine` gives, and what reaches the console.
+async function openPrompt(t, runLine) {
+	const { repl, serial, chart } = loadUploadingRepl(() => '', {}, {}, { runLine });
+	const printed = [];
+	repl._printResponseOnConsole = (response) => { printed.push(response); };
+	const loop = repl.readingLoop();
+	t.after(async () => {
+		serial.isConnected = false;
+		await loop;
+	});
+	await repl.open();
+	while (!repl.isOpen) await new Promise((resolve) => setTimeout(resolve, 2));
+	printed.length = 0;
+	return { repl, serial, printed, chart };
+}
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test('exec() gives what a command prints and shows nothing', { timeout: 5000 }, async (t) => {
+	const answers = { 'print(1)': '1\r\n', 'two()': 'a\r\n\r\nb >>> c\r\n', 'x = 1': '', 'print(2, end="")': '2' };
+	const { repl, serial, printed, chart } = await openPrompt(t, (line) => answers[line]);
+	serial.writes.length = 0;
+	assert.deepStrictEqual(plain(await repl.exec('print(1)')), { ok: true, reason: null, lines: ['1'] });
+	assert.strictEqual(serial.writes.join(''), 'print(1)\r\n');
+	assert.deepStrictEqual(plain(await repl.exec('x = 1')), { ok: true, reason: null, lines: [] });
+	assert.deepStrictEqual(plain(await repl.exec('print(2, end="")')).lines, ['2']);
+	assert.deepStrictEqual(printed, []);
+	assert.deepStrictEqual(chart, [], 'a hidden number does not reach the chart either');
+	assert.strictEqual(repl.isOpen, true);
+	assert.strictEqual(repl.isCommand, false);
+
+	// The next command typed in the console shows again
+	await repl.write('print(1)\r\n');
+	while (!printed.some((text) => text.includes('>>> '))) await new Promise((resolve) => setTimeout(resolve, 2));
+	assert.ok(printed.includes('1\r\n'));
+	assert.deepStrictEqual(chart, ['@Graph:Console:1|']);
+});
+
+test('exec() tells a Python error, a silent board and a lost one apart', { timeout: 5000 }, async (t) => {
+	const { repl, serial, printed } = await openPrompt(t, (line) => (line === 'raise' ? TRACEBACK : line === 'hang' ? null : 'late\r\n'));
+	const failed = plain(await repl.exec('raise'));
+	assert.deepStrictEqual([failed.ok, failed.reason], [false, 'error']);
+	assert.match(failed.lines[failed.lines.length - 1], /^MemoryError/);
+	assert.strictEqual(repl.readingStatus.isError, false, 'the console is not left in its error state');
+	assert.deepStrictEqual(plain(await repl.exec('ok()')).lines, ['late'], 'the prompt is still there after an error');
+
+	assert.deepStrictEqual(plain(await repl.exec('hang', { timeoutMs: 60 })), { ok: false, reason: 'timeout', lines: [] });
+	assert.deepStrictEqual(plain(await repl.exec('ok()')), { ok: false, reason: 'disconnected', lines: [] }, 'no prompt, nothing is sent');
+
+	repl.setRepl(true);
+	const lost = repl.exec('hang', { timeoutMs: 2000 });
+	serial.isConnected = false;
+	assert.strictEqual((await lost).reason, 'disconnected');
+	assert.deepStrictEqual(printed, []);
+	assert.strictEqual(repl._outputWatchers.size, 0);
+});
+
+test('exec() gives the output back to the console when the port refuses the command', { timeout: 5000 }, async (t) => {
+	const { repl, serial } = await openPrompt(t, () => '');
+	serial.write = async () => { throw new Error('The port is closed.'); };
+	await assert.rejects(() => repl.exec('print(1)'), /The port is closed/);
+	assert.strictEqual(repl._outputWatchers.size, 0);
+});
+
+test('watchOutput() gives the output to every watcher and hides what one keeps', { timeout: 5000 }, async (t) => {
+	const { repl, printed } = await openPrompt(t, (line) => line.slice(1) + '\r\n');
+	let seen = [];
+	const stopSeeing = repl.watchOutput((text) => { seen.push(text); });
+	const stopKeeping = repl.watchOutput((text) => text.includes('secret'));
+	const type = async (line) => {
+		seen = [];
+		printed.length = 0;
+		await repl.write(line + '\r\n');
+		while (!repl.isOpen || !seen.concat(printed).some((text) => text.startsWith(line.slice(1)))) await new Promise((resolve) => setTimeout(resolve, 2));
+	};
+	await type('#secret');
+	assert.ok(seen.some((text) => text.startsWith('secret')));
+	assert.ok(!printed.some((text) => text.includes('secret')));
+	await type('#shown');
+	assert.ok(seen.some((text) => text.startsWith('shown')));
+	assert.ok(printed.some((text) => text.startsWith('shown')));
+	stopKeeping();
+	stopSeeing();
+	await type('#secret');
+	assert.ok(printed.some((text) => text.startsWith('secret')));
+	assert.deepStrictEqual(seen, []);
 });
