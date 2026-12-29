@@ -4589,6 +4589,148 @@ print(le_plus_grand())
     regenMustInclude: ['c = max(a, b)\n', 'c = max(a, b, 1)\n', 'c = min(14, int(a * b))\n', 'x = max(3 + a, min(125 - a, b))\n',
       'd = max(min(a, 100), 0)\n', 'max(a, b) - min(a, b)', 'return max(a, b)\n'],
   },
+  // steamicc/interfaces#66: no import that nothing uses (machine for the start and forever blocks, math for round)
+  {
+    name: 'round-and-forever-import-nothing',
+    code: `x = round(2.5)
+while True:
+    print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = round(2.5)
+
+while True:
+    print(str(x))
+`,
+  },
+  // steamicc/interfaces#70: Blockly compares the names without their case: the conversion failed
+  {
+    name: 'variables-that-differ-only-by-case',
+    code: `HISTORY = 40
+history = []
+history.append(HISTORY)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `HISTORY = 40
+history = []
+history.append(HISTORY)
+`,
+  },
+  {
+    name: 'parameters-that-differ-only-by-case',
+    code: `def f(N, n):
+    return N + n
+M = 3
+for m in range(M):
+    print(m)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(N, n):
+    return N + n
+
+M = 3
+for m in range(M):
+    print(m)
+`,
+  },
+  // steamicc/interfaces#97: format(), the quotes of a printed text, the docstring and the imports of several names
+  {
+    name: 'format-quotes-docstring-and-imports-are-kept',
+    code: `"""Doc of the program."""
+import machine, os
+from micropython import (
+    const,
+    native,
+)
+v = 1.234
+s = "{:.1f}".format(v)
+t = "{} {}".format(f(v), v + 1)
+print("{:.1f}".format(v))
+u = "a" if v else "{:.1f}".format(v)
+j = ('{}' * 2).format(v, s)
+print("it's \\"q\\"")
+def g():
+    print("x{}".format(1))
+g()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `"""Doc of the program."""
+import machine, os
+from micropython import (
+    const,
+    native,
+)
+
+def g():
+    print('x' + str(1))
+
+v = 1.234
+s = '{:.1f}'.format(v)
+t = str(f(v)) + ' ' + str(v + 1)
+print('{:.1f}'.format(v))
+u = 'a' if v else '{:.1f}'.format(v)
+j = ('{}' * 2).format(v, s)
+print('it\\'s "q"')
+g()
+`,
+  },
+  // steamicc/interfaces#245: the generator of a tuple, the start of a sum, and the parameters of a function
+  {
+    name: 'tuple-sum-and-max-keep-every-argument',
+    code: `a = 1
+b = 2
+m = max(a, b, 1)
+n = min(14, a)
+t = tuple(x for x in [1, 2])
+l = tuple([1, 2])
+s = sum([1, 2], 10)
+mm = max([a, b])
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `a = 1
+b = 2
+m = max(a, b, 1)
+n = min(14, a)
+t = tuple(x for x in [1, 2])
+l = tuple([1, 2])
+s = sum([1, 2], 10)
+mm = max([a, b])
+`,
+  },
+  {
+    name: 'star-and-keyword-parameters-are-kept',
+    code: `def f(*a, **k):
+    print(a)
+def g(x, *a, y=2, **k):
+    return x
+def h(x: int, y: float = 1.5) -> int:
+    return x
+def i(x, /, y, *, z):
+    return x
+f(1, 2, b=3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(*a, **k):
+    print(a)
+
+def g(x, *a, y=2, **k):
+    return x
+
+def h(x: int, y: float = 1.5) -> int:
+    return x
+
+def i(x, /, y, *, z):
+    return x
+
+f(1, 2, b=3)
+`,
+  },
   {
     // steamicc/interfaces#253: the generator renames the names of its reserved list.
     name: 'reserved-names-are-not-renamed-halfway',
