@@ -719,6 +719,15 @@ const InterfaceAutocomplete = {
                 const expr = rawExpr.split("=").pop().trim();
                 const memberPrefix2 = mm[2] || "";
 
+                // 0) receiver with a call or an index: "a.read().", "Steami.i2c()."
+                const chain = InterfaceAutocomplete.getCallChain(rawExpr);
+                if (chain && chain.called) {
+                    const chainType = InterfaceAutocomplete.inferChainType(chain, imports, qualifiedTypeIndex, varTypes);
+                    return (InterfaceAutocomplete.typeTree[chainType] || [])
+                        .filter((it) => (it.value || "").toLowerCase().startsWith(memberPrefix2.toLowerCase()))
+                        .map((it) => mkItem(it, scoreItem(it)));
+                }
+
                 // 1) infer from expression (covers literals + typed vars)
                 let t = inferReceiverExprType(expr);
 
@@ -1253,6 +1262,105 @@ const InterfaceAutocomplete = {
     },
 
 
+    /**
+     * The chain of names, calls and indexes that ends a text: "print(a.read(1)[0]" -> a, .read, (), [].
+     * @param {string} text Code before the dot (or the right side of an assignment).
+     * @returns {{links: {kind: string, name: string}[], start: number, called: boolean}|null} null in a string or a
+     * comment, or when the text does not end with a chain. start: position of the chain in the text.
+     */
+    getCallChain(text) {
+        const tokens = [];
+        const pattern = /[bBrRuUfF]{0,2}(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|[A-Za-z_]\w*|\d[\w.]*|\s+|[^]/g;
+        for (const match of String(text).matchAll(pattern)) {
+            const value = match[0];
+            if (value === "#" || value === '"' || value === "'") return null; // comment, or string not closed
+            if (value.trim()) tokens.push({ value, start: match.index });
+        }
+        const isName = (token) => !!token && /^[A-Za-z_]\w*$/.test(token.value);
+        const isString = (token) => !!token && /["']$/.test(token.value);
+        const keywords = ["and", "as", "assert", "await", "del", "elif", "for", "from", "if", "import", "in", "is", "lambda", "not", "or", "raise", "return", "while", "with", "yield"];
+        const links = [];
+        let i = tokens.length - 1;
+        while (i >= 0) {
+            const token = tokens[i];
+            if (token.value === ")" || token.value === "]") {
+                const end = token.value;
+                let depth = 0;
+                for (; i >= 0; i--) {
+                    if (/^[)\]}]$/.test(tokens[i].value)) depth++;
+                    else if (/^[([{]$/.test(tokens[i].value) && --depth === 0) break;
+                }
+                const before = tokens[i - 1];
+                const follows = before && ((isName(before) && !keywords.includes(before.value)) || isString(before) || /^[)\]}]$/.test(before.value));
+                if (i < 0 || !follows) return null; // a tuple, a list or an expression in brackets
+                links.unshift({ kind: end === ")" ? "call" : "index" });
+                i--;
+            } else if (isName(token) && tokens[i - 1]?.value === ".") {
+                links.unshift({ kind: "member", name: token.value });
+                i -= 2;
+            } else if (isString(token) || (isName(token) && !keywords.includes(token.value))) {
+                links.unshift({ kind: isString(token) ? "string" : "name", name: token.value });
+                return { links, start: token.start, called: links.some((link) => link.kind === "call" || link.kind === "index") };
+            } else {
+                return null;
+            }
+        }
+        return null;
+    },
+
+    /**
+     * Type of a chain of getCallChain, from what each function returns.
+     * @returns {string|null} null when a link is unknown: no member is better than the members of another type.
+     */
+    inferChainType(chain, imports, qualifiedTypeIndex, varTypes) {
+        const { links } = chain;
+        const typeOf = (item) => (item && (item.returns || item.class)) || null;
+        const isFunction = (item) => /\(\)\s*$/.test(item.value || "") || /\(/.test(item.snippet || "");
+        const membersOf = (type) => (type && Object.prototype.hasOwnProperty.call(this.typeTree, type) ? this.typeTree[type] : null);
+
+        let i = 1;
+        let type = null;
+        if (links[0].kind === "string") {
+            type = /^[rRuUfF]*b/i.test(links[0].name) ? "bytes" : "str";
+        } else if (varTypes.has(links[0].name)) {
+            type = varTypes.get(links[0].name);
+        } else {
+            // names of a module, up to the first one that has a type or is called
+            const names = [links[0].name];
+            while (links[i]?.kind === "member") {
+                const parts = this.resolveToPath(names.join("."), imports);
+                if (parts && parts.length > 1 && !isFunction(this.findItemByPath(parts) || {}) && qualifiedTypeIndex.has(parts.join("."))) break;
+                if (names.length === 1 && [...imports.starModules].some((mod) => typeOf(this.findTopItem(mod, names[0])))) break;
+                names.push(links[i++].name);
+            }
+            const dotted = names.join(".");
+            const parts = this.resolveToPath(dotted, imports);
+            if (parts && parts.length > 1) type = qualifiedTypeIndex.get(parts.join(".")) || this.getReturnsFromPath(parts);
+            if (!type && names.length === 1) {
+                for (const mod of [...imports.starModules, "builtins"]) type = type || typeOf(this.findTopItem(mod, dotted));
+            }
+            // a class is the type of what its constructor makes
+            const known = names.length === 1 ? !parts || imports.nameToFullPath.has(dotted) : !!parts;
+            if (!type && known && links[i]?.kind === "call" && membersOf(names[names.length - 1])) type = names[names.length - 1];
+            if (links[i]?.kind === "call") i++;
+        }
+
+        for (; i < links.length && type; i++) {
+            const link = links[i];
+            if (link.kind === "member") {
+                const items = (membersOf(type) || []).filter((item) => this.canonicalValue(item?.value) === link.name);
+                const item = items.find(typeOf) || items[0];
+                const called = links[i + 1]?.kind === "call";
+                type = item && (called || !isFunction(item)) ? typeOf(item) : null;
+                if (called) i++;
+            } else {
+                // an item of a text is a text; the items of a list are not known
+                type = link.kind === "index" && type === "str" ? "str" : null;
+            }
+        }
+        return type;
+    },
+
     buildVarTypes(code, imports, qualifiedTypeIndex) {
         // Map: variableName -> typeName (ex: "np" -> "NeoPixel", "mel" -> "tuple", "effect" -> "MicroBitSoundEffect")
         const varTypes = new Map();
@@ -1305,6 +1413,24 @@ const InterfaceAutocomplete = {
         };
 
         for (const line of lines) {
+
+            // 0) Chain with a call:  var = Steami.i2c()  /  var = Pin(1).value()
+            {
+                const m = line.match(/^\s*([a-zA-Z_]\w*)\s*=\s*([^=\s].*?)\s*(?:#[^"']*)?$/);
+                const chain = m && this.getCallChain(m[2]);
+                if (chain && chain.called && chain.start === 0) {
+                    const t = this.inferChainType(chain, imports, qualifiedTypeIndex, varTypes);
+                    if (t) {
+                        varTypes.set(m[1], t);
+                        continue;
+                    }
+                    // not the type of the first call: "x = Pin(1).value()" is not a Pin
+                    if (chain.links.filter((link) => link.kind !== "member").length > 2) {
+                        varTypes.delete(m[1]);
+                        continue;
+                    }
+                }
+            }
 
             // 1) Constructor call:  var = Callee(...)
             // Examples:
