@@ -19415,7 +19415,6 @@ Sk.exportSymbol("Sk.ffi.unwrapn", Sk.ffi.unwrapn);
  * @todo - adjust this to be more inline with cpython implementation and use new api
  */
 Sk.builtin.file = function (name, mode, buffering) {
-    var i;
     var elem;
 
     if (!(this instanceof Sk.builtin.file)) {
@@ -19493,17 +19492,6 @@ Sk.builtin.file = function (name, mode, buffering) {
             this.data$ = Sk.read(name.v);
         }
 
-        if (typeof this.data$ === "string") {
-            this.lineList = this.data$.split("\n");
-            this.lineList = this.lineList.slice(0, -1);
-
-            for (i in this.lineList) {
-                this.lineList[i] = this.lineList[i] + "\n";
-            }
-        } else {
-            this.lineList = [];
-        }
-        this.currentLine = 0;
     }
     this.pos$ = 0;
 
@@ -19540,27 +19528,15 @@ Sk.builtin.file.prototype["$r"] = function () {
 };
 
 Sk.builtin.file.prototype.tp$iter = function () {
-    var allLines = this.lineList;
-    var currentLine = this.currentLine;
-
     var ret =
     {
         tp$iter    : function () {
             return ret;
         },
         $obj       : this,
-        $index     : currentLine,
-        $lines     : allLines,
         tp$iternext: function () {
-            Sk.builtin.file.$checkOpen(ret.$obj);
-            if (ret.$obj.data$ instanceof Uint8Array) {
-                const line = Sk.builtin.file.$readline(ret.$obj);
-                return line.v.length ? line : undefined;
-            }
-            if (ret.$index >= ret.$lines.length) {
-                return undefined;
-            }
-            return new Sk.builtin.str(ret.$lines[ret.$index++]);
+            const line = Sk.builtin.file.$readline(ret.$obj);
+            return line.v.length ? line : undefined;
         }
     };
     return ret;
@@ -19663,11 +19639,11 @@ Sk.builtin.file.$readline = function (self, size, prompt) {
             self.pos$ = Math.max(self.pos$, end);
             return new Sk.builtin.bytes(bytes);
         }
-        var line = "";
-        if (self.currentLine < self.lineList.length) {
-            line = self.lineList[self.currentLine];
-            self.currentLine++;
-        }
+        // VITTASCIENCE: the lines share the position of read(), seek() and tell().
+        const newline = self.data$.indexOf("\n", self.pos$);
+        const end = newline === -1 ? self.data$.length : newline + 1;
+        const line = self.data$.slice(self.pos$, end);
+        self.pos$ = Math.max(self.pos$, end);
         return new Sk.builtin.str(line);
     }
 };
@@ -19682,16 +19658,9 @@ Sk.builtin.file.prototype["readlines"] = new Sk.builtin.func(function readlines(
     }
 
     Sk.builtin.file.$checkOpen(self);
-    var i;
     var arr = [];
-    if (self.data$ instanceof Uint8Array) {
-        while (self.pos$ < self.data$.length) {
-            arr.push(Sk.builtin.file.$readline(self));
-        }
-        return new Sk.builtin.list(arr);
-    }
-    for (i = self.currentLine; i < self.lineList.length; i++) {
-        arr.push(new Sk.builtin.str(self.lineList[i]));
+    while (self.pos$ < self.data$.length) {
+        arr.push(Sk.builtin.file.$readline(self));
     }
     return new Sk.builtin.list(arr);
 });

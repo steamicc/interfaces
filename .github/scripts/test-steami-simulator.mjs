@@ -412,6 +412,21 @@ async function testFileErrors(revision, result) {
       'f.seek(0)',
       'assert f.read(None) == b"ab\\ncd"',
       'f.close()',
+      // Text mode: read(), readline(), readlines(), the iteration and seek()
+      // share one position, and a last line without "\n" is a line.
+      'f = open("lines.txt", "w")',
+      'f.write("ab\\ncd\\n\\nef")',
+      'f.close()',
+      'f = open("lines.txt")',
+      'assert (f.read(1), f.readline(), f.tell()) == ("a", "b\\n", 3)',
+      'assert (f.readline(), f.readline(), f.readline(), f.readline()) == ("cd\\n", "\\n", "ef", "")',
+      'f.seek(3)',
+      'assert (f.readline(), f.read()) == ("cd\\n", "\\nef")',
+      'f.seek(0)',
+      'assert (f.readline(), f.readlines(), f.readlines()) == ("ab\\n", ["cd\\n", "\\n", "ef"], [])',
+      'f.seek(3)',
+      'assert [line for line in f] == ["cd\\n", "\\n", "ef"]',
+      'f.close()',
       'print("files ok")',
       '',
     ].join('\n'));
