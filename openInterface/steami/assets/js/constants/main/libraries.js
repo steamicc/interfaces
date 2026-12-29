@@ -1,35 +1,26 @@
 // Written by .github/scripts/bundle-steami-libraries.py: do not edit.
 // Libraries that are not in the bundled firmware, sent to the board when a program
 // imports them (SteamiLibraries.js). Their files are in assets/lib/<name>/.
-const STEAMI_LIBRARIES_VERSION = "v0.89.0";
+const STEAMI_LIBRARIES_VERSION = "v0.93.18";
 const STEAMI_LIBRARIES = [
     {
         "name": "jacdac",
+        "frozen": [
+            "jacdac.py",
+            "jacdac_choose.py",
+            "jacdac_devices.py",
+            "jacdac_sensor.py"
+        ],
         "files": [
             {
-                "name": "jacdac.mpy",
-                "size": 6190,
-                "sha256": "8a937fa84542c1eddea564f786f7123d738d1335b694c1d84662e040eefb2859"
-            },
-            {
                 "name": "jacdac_accelerometer.mpy",
-                "size": 1370,
-                "sha256": "b33500c53107a3fc6e51fa4d918c8e9eb2b4a0fe88e6c266cbb4a0f22e003f7c"
-            },
-            {
-                "name": "jacdac_choose.mpy",
-                "size": 1125,
-                "sha256": "cb0afe05fd628ed405f0f566741b69156b69c6cec724127dca46acb9f85e573c"
-            },
-            {
-                "name": "jacdac_devices.mpy",
-                "size": 877,
-                "sha256": "647aad00f8254514cb28062efe6a028949296d2705b22b4e5004e6671ec79a0e"
+                "size": 1182,
+                "sha256": "c20c7347b0835db6f86199842185bba53f487a4dce59781c1c39cdf01e68dfa3"
             },
             {
                 "name": "jacdac_envsensor.mpy",
-                "size": 562,
-                "sha256": "0e41bdc4ef69b2ca318c66affeb5d50b6d838037d5784cf7bc54b57a7810fa10"
+                "size": 524,
+                "sha256": "32aee761f7163e3b078f723d4aa768cb2d633fe64418395cf761e4e35c73e3cc"
             },
             {
                 "name": "jacdac_haptic.mpy",
@@ -38,8 +29,8 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "jacdac_keycapbutton.mpy",
-                "size": 1001,
-                "sha256": "7222d0f2e3b9567d5344efca1020c0d7e00244f4fa8ff3b59c9b0d20fd145aa5"
+                "size": 1027,
+                "sha256": "3a148174b0ebda22d8d8f6347a2616ba622ff170f15094b8a1abeb74f4179fc0"
             },
             {
                 "name": "jacdac_lightsensor.mpy",
@@ -48,28 +39,28 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "jacdac_linesensor.mpy",
-                "size": 767,
-                "sha256": "6fef6a6726316b9f81826e026a51688059b10a805d9131523748b0ae34b6fb7e"
+                "size": 774,
+                "sha256": "889060ab185e13ddc93cbc94bcf40e818509f7f79a7d9274e9bff5344c3f8518"
             },
             {
                 "name": "jacdac_magnetsensor.mpy",
-                "size": 782,
-                "sha256": "226c50c21961ba237f148a21723304a66364fa55df6da772fd54966453e36547"
+                "size": 800,
+                "sha256": "fb9250183c9bbd86dcb08c78d4d7cfadba6814617ce9d2288b89f2bcf00c6c5b"
             },
             {
                 "name": "jacdac_moisturesensor.mpy",
-                "size": 400,
-                "sha256": "14d90a8b4ce680da7aad4eb73b388bd92508efd01d97599a9b2b58e6e3190581"
+                "size": 375,
+                "sha256": "8623d15ee9aa3aace7ac5e9eddb475b2d0812761e5d3b5cb87d077b7ec748708"
             },
             {
-                "name": "jacdac_native.mpy",
-                "size": 1447,
-                "sha256": "4f7acc6f79df63ded64afb5de4ded4849c1e0946ccc53471aa54e0bd262790e3"
+                "name": "jacdac_phsensor.mpy",
+                "size": 349,
+                "sha256": "d7d162bd700af13a6a0397b623b698e5f6e874cc9703d8b44b7fe325e811cb59"
             },
             {
                 "name": "jacdac_powermodule.mpy",
-                "size": 868,
-                "sha256": "e53f45403efd2bed122bcaacf1baabe01776c1fe97fa4beb041c7bdee994b7df"
+                "size": 974,
+                "sha256": "a7317587260a39495f5edbc13544fc6fd70ac5e8c251cc4555e4816570c540ea"
             },
             {
                 "name": "jacdac_relay.mpy",
@@ -78,28 +69,23 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "jacdac_rgbring.mpy",
-                "size": 1506,
-                "sha256": "0d82270005128ff4e5df6ec099a3491ae15fc613730a221b6be5eb41bd7d95a8"
+                "size": 1533,
+                "sha256": "93addf1e529bc2b1952a12be1a19dc1ff0db43096c537b54be2030ec2b625eac"
             },
             {
                 "name": "jacdac_rgbstrip.mpy",
-                "size": 802,
-                "sha256": "a3e7c2a10e96377cfc7cead7460e873a70179923165ba5f38fcfdd4153946ad1"
+                "size": 805,
+                "sha256": "35c69e36907d23cb8dc088749d5ededdd1562bb790d0f80594295d6ba5763521"
             },
             {
                 "name": "jacdac_rotarybutton.mpy",
-                "size": 484,
-                "sha256": "4de57467d1f1c36fbc184ba299436fcd5daed12080b8166f89158ef2e48de360"
-            },
-            {
-                "name": "jacdac_sensor.mpy",
-                "size": 458,
-                "sha256": "44594baae33bb39078416b27b7782d11d9832f8cd8d6a9cc68454ac60cc1dd1a"
+                "size": 467,
+                "sha256": "1260438ee348e28231c3ac41512005d330338ab52673b038992ebd82e918cd0b"
             },
             {
                 "name": "jacdac_servo.mpy",
-                "size": 847,
-                "sha256": "db269969998c8e3413e09a582a2cac6ff20f3af445eed95d487c66310da02905"
+                "size": 1129,
+                "sha256": "a3cf24d6d73b20607854cbff48fb80a6ad832dc6f8961ce635f08136c190585a"
             },
             {
                 "name": "jacdac_slider.mpy",
@@ -108,18 +94,18 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "jacdac_solarsensor.mpy",
-                "size": 308,
-                "sha256": "8197a7e718beea94f1598c5ddea5decf3672b15a6925f4ef1bc313e3b4d5872d"
+                "size": 258,
+                "sha256": "6efe3b388b06add229d7ba6446804fd7929468d42345b53070705e8dd5906a8a"
             },
             {
                 "name": "jacdac_sonarsensor.mpy",
-                "size": 308,
-                "sha256": "1364bb37a0864fcadb835c2764db5923f12c25f348fdba47f98c3bf13340420d"
+                "size": 258,
+                "sha256": "1e58a5b03025686d6ae6e63aaf389fd80781612255b914e07e8a5af6428ab51d"
             },
             {
                 "name": "jacdac_ultrasonicsensor.mpy",
-                "size": 434,
-                "sha256": "5edf192bd0f2f033330c2824aa33da9fd0f064c83fd2c99e345e44a1632ed73c"
+                "size": 409,
+                "sha256": "9d7584b2d11df8c3a15707c46c74f90888e09465491442b4b70378482982231f"
             }
         ]
     },
@@ -134,13 +120,13 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "apds9960/const.mpy",
-                "size": 3857,
-                "sha256": "5fc4bbc013b9f4d39e160d5b905ed0e51ab7dc61007022b94fd0edff09f8e0c7"
+                "size": 3925,
+                "sha256": "0d3300e893834957675ff7c2b443ff44bb9ff1d6d1b9ef6ee7e125b343d55c1a"
             },
             {
                 "name": "apds9960/device.mpy",
-                "size": 9670,
-                "sha256": "1ef22be9538f10f2f6929fa5b7fc247de1a152ad4b6c729c25d1b2702afcdcdd"
+                "size": 10488,
+                "sha256": "fa6a102af1a557181cfc40b2d6698af392c8aa5ab97995c5248dc5f914dae917"
             },
             {
                 "name": "apds9960/exceptions.mpy",

@@ -12,7 +12,15 @@ _SENSOR_KEYS = {
 }
 
 
+def _is_storable(value):
+    if isinstance(value, dict):
+        return all(_is_storable(v) for v in value.values())
+    # Every comparison with NaN is False.
+    return not isinstance(value, float) or abs(value) < 2147483648.0
+
+
 class SteamiConfigSaveError(OSError):
+    INVALID_VALUE = "invalid_value"
     TOO_LARGE = "too_large"
     NO_CONFIG_ZONE = "no_config_zone"
     ERASE_FAILED = "erase_failed"
@@ -43,6 +51,8 @@ class SteamiConfig:
             self._data = {}
 
     def save(self):
+        if not _is_storable(self._data):
+            raise SteamiConfigSaveError(SteamiConfigSaveError.INVALID_VALUE)
         data = json.dumps(self._data).encode()
         if len(data) >= CONFIG_SIZE:
             raise SteamiConfigSaveError(SteamiConfigSaveError.TOO_LARGE)

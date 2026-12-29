@@ -240,6 +240,14 @@ test('the libraries that a program needs', () => {
 	assert.deepStrictEqual(names(['import demo'], ['demo']), [], 'the project has its own module');
 });
 
+test('a program that imports the base of a library, in the firmware, gets its drivers', () => {
+	const names = (source, own) => neededLibraries([source], bundled.STEAMI_LIBRARIES, own).map((l) => l.name);
+	assert.deepStrictEqual(names('from jacdac import Slider'), ['jacdac']);
+	assert.deepStrictEqual(names('from jacdac_slider import Slider'), ['jacdac']);
+	assert.deepStrictEqual(names('import jacdac', ['jacdac']), [], 'the project has its own module');
+	assert.deepStrictEqual(names('import time'), []);
+});
+
 test('a missing library is installed, byte for byte, and leaves nothing behind', { timeout: 20000 }, async (t) => {
 	const ctx = await connect(t);
 	assert.strictEqual(await ctx.conn.installLibraries(), true);
@@ -434,10 +442,10 @@ test('the bundled libraries are those of the bundled firmware', () => {
 		assert.ok(['apds9960', 'wsen_hids', 'wsen_pads'].includes(driver.name), driver.name);
 		assert.strictEqual(driver.condition, 'v1ab');
 	}
-	for (const { name, condition, files } of bundled.STEAMI_LIBRARIES) {
-		// Beside each file of a library, its source: the simulator runs it. It has its
-		// own copy of the drivers.
-		const expected = files.flatMap((f) => condition ? [f.name] : [f.name, f.name.replace(/\.mpy$/, '.py')]);
+	for (const { name, condition, files, frozen = [] } of bundled.STEAMI_LIBRARIES) {
+		// Beside each file of a library, its source: the simulator runs it, with the source
+		// of the base that is in the firmware. It has its own copy of the drivers.
+		const expected = [...frozen, ...files.flatMap((f) => condition ? [f.name] : [f.name, f.name.replace(/\.mpy$/, '.py')])];
 		const found = fs.readdirSync(path.join(LIB, name), { recursive: true }).map((f) => f.split(path.sep).join('/'))
 			.filter((f) => fs.statSync(path.join(LIB, name, f)).isFile());
 		assert.deepStrictEqual(found.sort(), expected.sort());

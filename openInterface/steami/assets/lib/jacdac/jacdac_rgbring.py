@@ -1,12 +1,13 @@
 # RGB Ring of the Jacdac kit: `from jacdac import RgbRing`.
 # fill() and clear() light the ring at once; set_pixel() changes a buffer
-# that show() sends. The LED current cap is shared between the bound rings.
+# that show() sends. The LED current cap is shared between the rings on the bus.
+# A ring that restarts is dark: the image shown goes back with its settings.
 from jacdac import Module, Service, get_bus, has_nan
 
 DEFAULT_BRIGHTNESS = 26  # u0.8, about 10 %: the LEDs are blinding at close range
 LED_BUDGET_MA = 60  # for all the rings together: the connector gives 100 mA
 
-_rings = []  # RgbRing objects bound to a ring
+_rings = {}  # device id -> service of a ring on the bus; its `cap`: max_power last written
 
 
 def _byte(value):
@@ -22,6 +23,7 @@ def _rgb(color):
 
 class LedService(Service):
     CLASS = 0x1609D4F0
+    _AGAIN = (0x2001, 0x2007, None, 0x2002)  # brightness, cap; then the pixels
 
     def set_pixels(self, data: bytes | bytearray) -> bool:
         return self.set(0x02, data)
@@ -34,7 +36,8 @@ class LedService(Service):
 
     def num_pixels(self) -> int:
         reply = self.get(0x182)
-        return reply[0] | reply[1] << 8 if reply and len(reply) >= 2 else 0
+        # 64 at most, as in Arduino: one frame holds the image.
+        return min(64, reply[0] | reply[1] << 8) if reply and len(reply) >= 2 else 0
 
 
 class RgbRing(Module):
@@ -46,7 +49,6 @@ class RgbRing(Module):
         self._brightness = DEFAULT_BRIGHTNESS
         self._count = 0
         self._buffer = bytearray()
-        self._share = None  # max_power last written
 
     def _configure(self):
         led = self._services[0]
@@ -56,27 +58,25 @@ class RgbRing(Module):
         self._count = count
         if len(self._buffer) != 3 * count:
             self._buffer = bytearray(3 * count)
-        ok = led.set_brightness(self._brightness)
-        self._share = None  # a new or restarted ring: write the cap again
-        if self not in _rings:
-            _rings.append(self)
-        for ring in _live():
-            ring._apply_share()
-        return ok and self._share is not None
+        # The brightness asked last for this ring, by another object too.
+        ok = led.set(1, led._was(0x2001, bytes((self._brightness,))))
+        _rings[self._device.id] = led  # a new or restarted ring: write the cap again
+        _share()
+        ok = ok and hasattr(led, "cap")  # the cap before the pixels: never lit without it
+        shown = self._ask()  # not the image of an object that another one replaced
+        if ok and shown and len(shown) == 3 * count:
+            ok = led.set_pixels(shown)
+        return ok
 
-    def _unbound(self):
-        if self in _rings:
-            _rings.remove(self)
-
-    def _apply_share(self):
-        share = LED_BUDGET_MA // max(1, len(_live()))
-        if share != self._share and self._services[0].set_max_power(share):
-            self._share = share  # only once acknowledged: written again otherwise
+    def _send(self):
+        # The image shown: goes back after a restart.
+        if not self._services[0].set_pixels(self._ask(bytes(self._buffer))):
+            self._configured = False  # not acknowledged: sent again at the next call
 
     def _ready(self):
         if not self._bind():
             return False
-        self._apply_share()
+        _share()
         return True
 
     def num_pixels(self) -> int:
@@ -84,10 +84,12 @@ class RgbRing(Module):
 
     def fill(self, color: tuple[float, float, float] | list[float]) -> None:
         rgb = _rgb(color)
-        if rgb is None or not self._ready():
+        if rgb is None:
             return
-        self._buffer = bytearray(rgb * self._count)
-        self._services[0].set_pixels(self._buffer)
+        self._lose()  # a new image: the old one is not sent first
+        if self._ready():
+            self._buffer = bytearray(rgb * self._count)
+            self._send()
 
     def clear(self) -> None:
         self.fill((0, 0, 0))
@@ -101,18 +103,29 @@ class RgbRing(Module):
             self._buffer[3 * i : 3 * i + 3] = rgb
 
     def show(self) -> None:
+        self._lose()
         if self._ready():
-            self._services[0].set_pixels(self._buffer)
+            self._send()
 
     def set_brightness(self, percent: float) -> None:
         if has_nan(percent):
             return
-        self._brightness = _byte(min(100, max(0, percent)) * 255 / 100)
-        if self._ready():
-            self._services[0].set_brightness(self._brightness)
+        self._brightness = _byte(min(100, percent) * 255 / 100)
+        self._ready()
+        for led in self._services:  # without the ring too: kept for its return
+            if led._AGAIN:  # but nothing to a ring released, or left by the sharing
+                led.set_brightness(self._brightness)
 
 
-def _live():
-    """The bound rings whose module is still on the bus."""
-    on_bus = {d.id for d in get_bus().devices()}
-    return [r for r in _rings if r._device is not None and r._device.id in on_bus]
+def _share():
+    """Give each ring on the bus its part of the budget: one per module, whatever the objects."""
+    devices = get_bus()._devices
+    for gone in list(_rings):
+        if gone not in devices:
+            # An object that went to another ring leaves nothing behind. And the
+            # cap kept for a ring unplugged is stale: not written if it comes back.
+            _rings.pop(gone)._lose(True)
+    share = LED_BUDGET_MA // (len(_rings) or 1)
+    for led in _rings.values():
+        if getattr(led, "cap", 0) != share and led.set_max_power(share):
+            led.cap = share  # only once acknowledged: written again otherwise
