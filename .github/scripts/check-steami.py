@@ -28,6 +28,7 @@ LIBRARIES = "/openInterface/steami/assets/js/serial/SteamiLibraries.js"
 CONNECTION = "/openInterface/steami/assets/js/serial/SteamiInterfaceConnection.js"
 API = "/openInterface/steami/assets/js/constants/steami_api.js"
 AUTOCOMPLETE = "/openInterface/steami/assets/js/autocomplete/tree.js"
+ROUND_TRIP = "/openInterface/steami/assets/js/blocks/SteamiRoundTrip.js"
 COMMUNICATION = ("definitions", "generators")
 JQUERY_BOUND = ("serial-send",)
 
@@ -84,7 +85,7 @@ def check_entry_point(path):
             f"{path.relative_to(ROOT)}: no inline onclick on #{', #'.join(entry.inline_onclick)}, InterfaceInit binds it"
         )
 
-    required = (INIT, API, DAPLINK, VERSION, FLASHER, LIBRARY_LIST, LIBRARIES, CONNECTION)
+    required = (INIT, API, DAPLINK, VERSION, FLASHER, LIBRARY_LIST, LIBRARIES, CONNECTION, ROUND_TRIP)
     required += tuple(
         f"/openInterface/steami/assets/js/blocks/{kind}/specific/communication.js"
         for kind in COMMUNICATION
