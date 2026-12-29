@@ -1250,6 +1250,13 @@ async function testLibraryApi(revision, result) {
       '    check("ISM330DL address", False)',
       'except OSError:',
       '    check("ISM330DL address", True)',
+      // The names of the library since micropython-steami-lib#1022.
+      'imu = ism330dl.ISM330DL(None)',
+      'for rates, name in (((0, 0, 35), "TURNING_RIGHT"), ((0, 0, -35), "TURNING_LEFT"),',
+      '        ((35, 0, 0), "TILTING_LEFT"), ((-35, 0, 0), "TILTING_RIGHT"),',
+      '        ((0, 35, 0), "TILTING_DOWN"), ((0, -35, 0), "TILTING_UP")):',
+      '    imu.gyroscope_dps = lambda: rates',
+      '    check("ISM330DL.motion " + name, imu.motion() == (name, 35))',
       // As on the board: an unknown mode or rate is refused and changes nothing.
       'mag = LIS2MDL(None)',
       'for mode in ("single", "idle", "continuous"):',
