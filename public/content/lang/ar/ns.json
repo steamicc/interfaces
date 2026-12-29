@@ -8194,6 +8194,7 @@
         "boardBusy": "لوحة STeaMi لا تستجيب: ربما تشغلها أداة أخرى أو برنامج قيد التشغيل. اضغط على Reset ثم أعد المحاولة.",
         "uploadFsError": "تعذّرت كتابة البرنامج في المجلد /flash على لوحة STeaMi ({{error}}). اضغط على Reset ثم أعد المحاولة.",
         "libraryInstalling": "جارٍ تثبيت المكتبة {{libraries}} على اللوحة...",
+        "libraryInstalled": "تم تثبيت المكتبة {{libraries}} على اللوحة ({{duration}} s).",
         "libraryDownloadError": "تعذّر تنزيل المكتبة {{libraries}}: تحقق من الاتصال بالإنترنت، وأعد تحميل الصفحة ثم أعد المحاولة.",
         "libraryFlashFull": "ذاكرة اللوحة ممتلئة: تعذّر تثبيت المكتبة {{libraries}}. احذف ملفات من اللوحة ثم أعد المحاولة.",
         "libraryInstallError": "تعذّر تثبيت المكتبة {{libraries}} على اللوحة ({{error}}). اضغط على Reset ثم أعد المحاولة."

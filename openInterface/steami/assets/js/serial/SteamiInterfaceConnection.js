@@ -497,6 +497,7 @@
 			const ask = drivers.length > 0 && repl._steamiV1ab === undefined;
 			if (repl?._steamiV1ab) needed.push(...drivers);
 			if (!needed.length && !ask) return true;
+			const startedAt = Date.now();
 
 			// What the messages name: the libraries to install once they are known. Before, the
 			// ones that may be, with the drivers as long as the board has not said its revision.
@@ -589,6 +590,15 @@
 				}
 				// Not in the memory nor in the variables panel of the program
 				await command(steamiLibraries.CLEANUP);
+				if (installed) {
+					// The time given at the end of the upload counts the program only
+					const duration = ((Date.now() - startedAt) / 1000).toFixed(2);
+					this._writeConsole(translate(
+						'modals.steamiFirmware.console.libraryInstalled',
+						'Library {{libraries}} installed on the board ({{duration}} s).',
+						{ libraries: names(), duration }
+					), 'success');
+				}
 				return true;
 			} catch (e) {
 				console.error(e);
