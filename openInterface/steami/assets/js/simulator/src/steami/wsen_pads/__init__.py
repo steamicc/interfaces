@@ -1,13 +1,13 @@
 """WSEN-PADS readings from the STeaMi pressure and temperature controls."""
 
-from steami import Pressure, Steami, Temperature
+from steami import Pressure, Temperature, _has_chip
 from wsen_pads.const import ODR_1_HZ, ODR_100_HZ, ODR_200_HZ
 from wsen_pads.exceptions import WSENPADSDeviceNotFound
 
 
 class WSEN_PADS:
     def __init__(self, i2c, address=0x5D):
-        if Steami.release_name() == "V1c" or address != 0x5D:
+        if not _has_chip("WSEN_PADS") or address != 0x5D:
             raise WSENPADSDeviceNotFound(
                 "WSEN-PADS not found at I2C address 0x%02X" % address)
         self._pressure = Pressure()

@@ -5,12 +5,16 @@ Simulator.Mosaic.BOARD_HEADER =
 const steamiReleaseControl = `<label class="steami-release-control">
     <span id="steami-release-label">STeaMi</span>
     <select id="steami-simulator-release" class="form-select form-select-sm">
-        <option>V1a</option><option>V1b</option><option>V1c</option>
+        ${STEAMI_BOARD_MODEL.releases.map((release) => `<option>${release}</option>`).join("")}
     </select>
 </label>`;
 
 Simulator.Mosaic.steamiRelease = "V1c";
-Simulator.Mosaic.steamiGestures = ["NONE", "LEFT", "RIGHT", "UP", "DOWN", "NEAR", "FAR"];
+// Whether the simulated release has a chip, by its name in constants/board_model.js
+Simulator.Mosaic.hasSteamiChip = function (chip) {
+    return STEAMI_BOARD_MODEL.chips[chip].releases.includes(this.steamiRelease);
+};
+Simulator.Mosaic.steamiGestures = Object.keys(STEAMI_API.classes.Gesture.attributes);
 Simulator.Mosaic.pendingSteamiGesture = "NONE";
 Simulator.Mosaic.updateSteamiRelease = function (release) {
     if (release !== this.steamiRelease) this.pendingSteamiGesture = "NONE";
@@ -27,7 +31,7 @@ function steamiOpticsUnavailableText() {
 }
 
 function setSteamiOpticsAvailability() {
-    const unavailable = Simulator.Mosaic.steamiRelease === "V1c";
+    const unavailable = !Simulator.Mosaic.hasSteamiChip("APDS9960");
     $("[id^='steami-optical-'] .ui-slider").each(function () {
         $(this).slider("option", "disabled", unavailable);
         const handle = this.querySelector(".ui-slider-handle");
@@ -41,7 +45,7 @@ function setSteamiOpticsAvailability() {
 Simulator.Mosaic.takeSteamiGesture = function () {
     const gesture = this.pendingSteamiGesture;
     this.pendingSteamiGesture = "NONE";
-    return this.steamiRelease === "V1c" ? "NONE" : gesture;
+    return this.hasSteamiChip("APDS9960") ? gesture : "NONE";
 };
 
 Simulator.Mosaic.pin_regex = /P[0-9]{1,2}/;

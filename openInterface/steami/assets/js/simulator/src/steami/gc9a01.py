@@ -1,6 +1,6 @@
 """GC9A01 palette graphics for the simulated V1c screen."""
 
-from steami import Screen, Steami
+from steami import Screen, _has_chip
 
 PALETTE = (
     (0, 0, 0), (51, 51, 51), (102, 102, 102), (153, 153, 153),
@@ -18,7 +18,7 @@ class GC9A01:
         self._rotated = self._inverted = False
 
     def init(self):
-        if Steami.release_name() != "V1c":
+        if not _has_chip("GC9A01"):
             raise OSError("GC9A01 is only available on STeaMi V1c")
         self._rotated = self._inverted = False
         self.fill(0)
