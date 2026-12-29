@@ -311,6 +311,76 @@ async function testFlashDevice() {
 	assert.strictEqual(errClosed, true);
 }
 
+// A tab closed during a flash leaves the write stream of the DAPLink open: it then refuses
+// to open another one until ID_DAP_MSD_Close (interfaces#273).
+async function testFlashClosesAStreamLeftOpen() {
+	const run = async ({ streamOpen = false, steps = [0.5, 1], flashError = null, sendError = null } = {}) => {
+		const log = [];
+		class FakeWebUSB {
+			async open() {}
+			async write() {}
+			async read() {
+				return new DataView(new Uint8Array([0x00, 0x01]).buffer);
+			}
+			async close() {}
+		}
+		class FakeDAPLink {
+			on(ev, fn) {
+				this.progress = fn;
+			}
+			removeListener() {}
+			async connect() {}
+			async send(command) {
+				log.push(`send 0x${command.toString(16)}`);
+				if (sendError) throw new Error(sendError);
+				// The DAPLink asserts, and writes ASSERT.TXT, when no stream is open
+				assert.strictEqual(streamOpen, true, 'a closed stream must not be closed again');
+				streamOpen = false;
+			}
+			async flash() {
+				log.push('flash');
+				if (streamOpen) throw new Error('Flash error');
+				for (const step of steps) this.progress(step);
+				if (flashError) throw new Error(flashError);
+			}
+			async disconnect() {
+				log.push('disconnect');
+			}
+		}
+		FakeDAPLink.EVENT_PROGRESS = 'progress';
+		let error = null;
+		try {
+			await flasher.flashDevice({}, new Uint8Array([1, 2]), { dapjs: { WebUSB: FakeWebUSB, DAPLink: FakeDAPLink } });
+		} catch (e) {
+			error = e.message;
+		}
+		return { log, error };
+	};
+
+	assert.deepStrictEqual(await run({ streamOpen: true }), { log: ['flash', 'send 0x8b', 'flash', 'disconnect'], error: null });
+	// Without a stream left open, the command that closes it is never sent
+	assert.deepStrictEqual(await run(), { log: ['flash', 'disconnect'], error: null });
+	// Refused again after the closing: one new attempt only
+	assert.deepStrictEqual(
+		await run({ streamOpen: true, steps: [], flashError: 'Flash error' }),
+		{ log: ['flash', 'send 0x8b', 'flash', 'disconnect'], error: 'Flash error' }
+	);
+	// The closing fails: the first error is the one reported
+	assert.deepStrictEqual(
+		await run({ streamOpen: true, sendError: 'Bad response for 139 -> 0' }),
+		{ log: ['flash', 'send 0x8b', 'disconnect'], error: 'Flash error' }
+	);
+	// Data already sent, or another error: the stream is not the cause
+	assert.deepStrictEqual(
+		await run({ steps: [0.1], flashError: 'Flash error' }),
+		{ log: ['flash', 'disconnect'], error: 'Flash error' }
+	);
+	assert.deepStrictEqual(
+		await run({ steps: [], flashError: 'Bad response for 138 -> 0' }),
+		{ log: ['flash', 'disconnect'], error: 'Bad response for 138 -> 0' }
+	);
+}
+
 function createFakeDom() {
 	const ids = [
 		'steami-firmware-message',
@@ -895,6 +965,7 @@ async function testMicropythonReplUtf8Upload() {
 	await testFetchFirmwareBinary();
 	await testResyncDaplink();
 	await testFlashDevice();
+	await testFlashClosesAStreamLeftOpen();
 	await testUsbDeviceSelection();
 	await testConnectionFlows();
 	await testMicropythonReplUtf8Upload();
