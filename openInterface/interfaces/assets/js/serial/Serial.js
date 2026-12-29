@@ -61,8 +61,9 @@ class Serial {
     async init() {
         try {
             const ports = await navigator.serial.getPorts();
+            // Even empty: a forgotten port leaves the list without a disconnect event
+            this.ports = ports;
             if (ports.length) {
-                this.ports = ports;
                 navigator.serial.addEventListener("connect", this.onSerialConnect);
                 navigator.serial.addEventListener("disconnect", this.onSerialDisconnect);
             }

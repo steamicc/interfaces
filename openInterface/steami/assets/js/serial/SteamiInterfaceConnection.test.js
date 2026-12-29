@@ -5,6 +5,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { test } = require('node:test');
+const vm = require('vm');
 
 const firmwareVersionHelper = require('./SteamiFirmwareVersion.js');
 const usbFlasher = require('./SteamiUsbFlasher.js');
@@ -691,4 +692,53 @@ test('the variables panel drops the previous program variables after the soft re
 	assert.deepStrictEqual(ctx.conn.varPanel.variables, []);
 	assert.ok(ctx.events.indexOf('varPanel.empty') > ctx.events.indexOf('board.softReset'));
 	assert.ok(ctx.events.indexOf('varPanel.empty') < ctx.events.indexOf('baseUploadPython'));
+});
+
+// The shared Serial, a classic script, on a fake Web Serial
+const SERIAL_PATH = path.resolve(__dirname, '../../../../interfaces/assets/js/serial/Serial.js');
+
+function createWebSerial(allowed) {
+	const api = {
+		allowed: [...allowed],
+		requests: 0,
+		picked: null,
+		async getPorts() { return [...this.allowed]; },
+		async requestPort() {
+			this.requests++;
+			this.allowed.push(this.picked);
+			return this.picked;
+		},
+		addEventListener() {}
+	};
+	const sandbox = { navigator: { serial: api }, console };
+	vm.runInNewContext(fs.readFileSync(SERIAL_PATH, 'utf8') + '\nthis.Serial = Serial;', sandbox, { filename: SERIAL_PATH });
+	return { api, Serial: sandbox.Serial };
+}
+
+function createPort(name) {
+	return {
+		name,
+		forgotten: false,
+		async open() { if (this.forgotten) throw new Error('The port has been forgotten.'); },
+		getInfo() { return { usbVendorId: 0x0d28, usbProductId: 0x0204 }; }
+	};
+}
+
+test('a forgotten serial port is dropped, and a port is asked for again', async () => {
+	const first = createPort('first');
+	const { api, Serial } = createWebSerial([first]);
+	const serial = new Serial(115200, [{ usbVendorId: 0x0d28, usbProductId: 0x0204 }]);
+	await serial.open();
+	assert.strictEqual(serial.port, first);
+	assert.strictEqual(api.requests, 0, 'an allowed port is taken without asking');
+
+	// forget() leaves getPorts() without the port, and sends no disconnect event
+	first.forgotten = true;
+	api.allowed = [];
+	api.picked = createPort('second');
+	serial.reset();
+	await serial.open();
+	assert.strictEqual(api.requests, 1);
+	assert.strictEqual(serial.port, api.picked);
+	assert.strictEqual(serial.isConnected, true);
 });

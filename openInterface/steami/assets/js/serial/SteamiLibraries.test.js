@@ -253,8 +253,10 @@ test('a missing library is installed, byte for byte, and leaves nothing behind',
 	assert.strictEqual(await ctx.conn.installLibraries(), true);
 	assert.deepStrictEqual(ctx.files(), LIBRARY_FILES);
 	assert.deepStrictEqual(ctx.board.names, [], 'no helper stays in the memory of the program');
-	assert.deepStrictEqual(ctx.messages.map((m) => m.color), ['neutral']);
+	assert.deepStrictEqual(ctx.messages.map((m) => m.color), ['neutral', 'success']);
 	assert.ok(ctx.messages[0].msg.includes('demo'));
+	// The upload message counts the program only (interfaces#298)
+	assert.match(ctx.messages[1].msg, /^Library demo installed on the board \(\d+\.\d\d s\)\.$/);
 	assert.strictEqual(ctx.progress[0], 'show');
 	assert.strictEqual(ctx.progress[ctx.progress.length - 1], 'hide');
 	assert.strictEqual(ctx.repl.isOpen, true);
@@ -415,7 +417,9 @@ test('the message names what is installed, not the drivers of another board', { 
 	for (const [revision, names] of [['v1c', 'demo'], ['v1b', 'demo, wsen_pads']]) {
 		const ctx = await connect(t, { libraries: WITH_DRIVER(), boardOptions: { revision } });
 		assert.strictEqual(await ctx.conn.installLibraries(), true);
-		assert.deepStrictEqual(ctx.messages.map((m) => m.msg), [`Installing the library ${names} on the board...`], revision);
+		assert.strictEqual(ctx.messages.length, 2, revision);
+		assert.strictEqual(ctx.messages[0].msg, `Installing the library ${names} on the board...`, revision);
+		assert.ok(ctx.messages[1].msg.startsWith(`Library ${names} installed on the board (`), revision);
 	}
 });
 
