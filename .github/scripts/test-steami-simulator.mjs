@@ -4,6 +4,7 @@ import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
+import {editorUrl, openTab, until as waitUntil} from './lib/steami-page.mjs';
 
 const {values: options, positionals} = parseArgs({
   allowPositionals: true,
@@ -31,83 +32,10 @@ const observeMs = Number(options['observe-ms']);
 if (!Number.isInteger(observeMs) || observeMs <= 0) throw new Error('--observe-ms doit être un entier positif');
 const jobs = Number(options.jobs);
 if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8) throw new Error('--jobs doit être compris entre 1 et 8');
-const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
-const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
-for (const url of [page, devtools]) {
-  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-    throw new Error('The simulator tests require local HTTP services');
-  }
-}
-page.searchParams.set('mode', 'code');
-page.searchParams.delete('simu');
 await mkdir(reportDir, {recursive: true});
 
-async function until(description, predicate, timeout = 12000) {
-  const end = Date.now() + timeout;
-  do {
-    const value = await predicate();
-    if (value) return value;
-    await delay(120);
-  } while (Date.now() < end);
-  throw new Error(description + ' timed out');
-}
-
-async function newBrowserTab() {
-  const url = new URL('/json/new', devtools);
-  url.search = 'about:blank';
-  const response = await fetch(url, {method: 'PUT', signal: AbortSignal.timeout(5000)});
-  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
-  const tab = await response.json();
-  const socket = new WebSocket(tab.webSocketDebuggerUrl);
-  const pending = new Map();
-  let lastId = 0;
-  socket.addEventListener('message', event => {
-    const message = JSON.parse(event.data);
-    const handler = pending.get(message.id);
-    if (handler) handler(message);
-  });
-  async function close() {
-    socket.close();
-    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)});
-  }
-  try {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Chrome websocket timed out')), 5000);
-      socket.addEventListener('open', () => {clearTimeout(timer); resolve();}, {once: true});
-      socket.addEventListener('error', () => {
-        clearTimeout(timer);
-        reject(new Error('Chrome websocket failed'));
-      }, {once: true});
-    });
-  } catch (error) {
-    await close();
-    throw error;
-  }
-  function request(method, params = {}) {
-    const id = ++lastId;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(method + ' timed out'));
-      }, 12000);
-      pending.set(id, message => {
-        clearTimeout(timer);
-        pending.delete(id);
-        if (message.error) reject(new Error(message.error.message));
-        else resolve(message.result);
-      });
-      socket.send(JSON.stringify({id, method, params}));
-    });
-  }
-  async function evaluate(expression) {
-    const result = await request('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
-    if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    }
-    return result.result.value;
-  }
-  return {request, evaluate, close};
-}
+const until = (description, predicate, timeout = 12000) => waitUntil(description, predicate, timeout);
+const newBrowserTab = () => openTab('about:blank', {timeout: 12000});
 
 const program = `import math
 from steami import Buttons, Distance, Proximity, Screen, Steami
@@ -137,23 +65,23 @@ while True:
 `;
 
 async function saveScreenshot(browser, filename) {
-  const screenshot = await browser.request('Page.captureScreenshot', {format: 'png'});
+  const screenshot = await browser.send('Page.captureScreenshot', {format: 'png'});
   await writeFile(join(reportDir, filename), Buffer.from(screenshot.data, 'base64'));
 }
 
 async function startProgram(browser, revision, code, {hidden = false, modules = {}} = {}) {
-  const {request, evaluate} = browser;
-  await request('Emulation.setDeviceMetricsOverride', {
+  const {send, evaluate} = browser;
+  await send('Emulation.setDeviceMetricsOverride', {
     width: 1440, height: 960, deviceScaleFactor: 1, mobile: false,
   });
   if (jobs > 1 || hidden) {
     // Chrome hides the previous tab when another worker opens a tab.
     // Keep each scenario running as it would in its own foreground window.
-    await request('Page.addScriptToEvaluateOnNewDocument', {
+    await send('Page.addScriptToEvaluateOnNewDocument', {
       source: 'document.addEventListener("visibilitychange", event => event.stopImmediatePropagation(), true);',
     });
   }
-  await request('Page.navigate', {url: page.href});
+  await send('Page.navigate', {url: editorUrl({mode: 'code'})});
   await until('STeaMi editor', () => evaluate(`
     typeof ace !== "undefined" && typeof CodeManager !== "undefined" &&
     !!document.querySelector("#content_code.ace_editor") &&
@@ -225,7 +153,7 @@ async function startProgram(browser, revision, code, {hidden = false, modules = 
 
 async function testDistance(revision, result) {
   const browser = await newBrowserTab();
-  const {request, evaluate} = browser;
+  const {send, evaluate} = browser;
   try {
     await startProgram(browser, revision, program);
     const consoleText = () => evaluate('document.querySelector("#console").innerText');
@@ -260,7 +188,7 @@ async function testDistance(revision, result) {
         })()
       `));
       for (const type of ['keyDown', 'keyUp']) {
-        await request('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: keyCode});
+        await send('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: keyCode});
       }
       await until(`distance control reaches ${expected} mm`, () => evaluate(
         `document.querySelector("#vl53l1x_value").textContent.includes("${expected}")`,
@@ -278,7 +206,7 @@ async function testDistance(revision, result) {
         })()
       `));
       for (const type of ['mousePressed', 'mouseReleased']) {
-        await request('Input.dispatchMouseEvent', {type, ...position, button: 'left', clickCount: 1});
+        await send('Input.dispatchMouseEvent', {type, ...position, button: 'left', clickCount: 1});
       }
     }
 
@@ -2124,15 +2052,6 @@ const previousResults = options['retry-startup'] ? JSON.parse(await readFile(opt
 if (previousResults && !Array.isArray(previousResults)) {
   throw new Error('--retry-startup attend le fichier resultats.json d’un passage précédent');
 }
-
-// Chrome may take more than 12 s to start on a busy runner (run 47657293976)
-await until('Chrome DevTools', async () => {
-  try {
-    return (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)})).ok;
-  } catch {
-    return false;
-  }
-}, 60000);
 
 function exampleKey(revision, page, line, source) {
   return JSON.stringify([revision, page, line, source]);
