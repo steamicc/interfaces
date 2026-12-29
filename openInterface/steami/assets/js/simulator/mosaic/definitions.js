@@ -153,6 +153,8 @@ Simulator.Mosaic.externalLibraries = {
     'src/lib/jacdac_linesensor.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_linesensor.py',
     'src/lib/jacdac_magnetsensor.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_magnetsensor.py',
     'src/lib/jacdac_moisturesensor.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_moisturesensor.py',
+    'src/lib/jacdac_phsensor.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_phsensor.py',
+    'src/lib/jacdac_port_stm32wb.py': Simulator.PATH_LIB + 'steami/jacdac_port_stm32wb.py',
     'src/lib/jacdac_powermodule.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_powermodule.py',
     'src/lib/jacdac_relay.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_relay.py',
     'src/lib/jacdac_rgbring.py': Simulator.PATH_LIB_PY + 'jacdac/jacdac_rgbring.py',
