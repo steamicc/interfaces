@@ -1,0 +1,13 @@
+{
+  "titre": "chore(steami): Bundle the {resume}.",
+  "langue": "en",
+  "checks": { "steami": "check-steami.yml" },
+  "sources": {
+    "firmware": {
+      "type": "commande",
+      "verifier": "python3 .github/scripts/pin-firmware.py check",
+      "appliquer": "python3 .github/scripts/pin-firmware.py pin",
+      "lien": "https://github.com/steamicc/micropython-steami-lib/releases/tag/{version}"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+name: Pins
+
+# Bundles each new release of the MicroPython firmware of the STeaMi, in a pull request
+# (branch chore/epinglages) that is merged once the check « steami » is green. When it stays
+# red, the version is held by an issue epinglage-bloque: a person has to follow what changed
+# in the library (blocks, completion, simulator). A newer version is tried without waiting.
+# How it works: https://github.com/steamicc/epinglages
+#
+# Fork-only workflow, not part of the upstream PR. The source is in .github/epinglages.json,
+# and what is done for it in .github/scripts/pin-firmware.py. The bot works on the default
+# branch, feat/steami-functional-blocks: master stays the copy of vittascience/interfaces.
+# A missed or repeated run changes nothing. A release of micropython-steami-lib runs this
+# workflow, not to wait for the cron.
+#
+# Two jobs: preparer runs the script, without a secret; publier has the token of the App and
+# runs nothing that was downloaded.
+#
+# Requires the secrets RELEASE_APP_ID and RELEASE_APP_SECRET, the App installed on this
+# repository (Actions, Contents, Issues and Pull requests in write), « Allow auto-merge »
+# checked, and a ruleset of the default branch requiring « steami », with no bypass for the App.
+
+on:
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: Show the decision without writing anything
+        type: boolean
+        default: false
+  schedule:
+    - cron: '41 * * * *'
+  # The CI of the pull request is over: merge, or hold the version that breaks. On the default branch, only
+  # a new attempt, asked for by the bot, matters.
+  workflow_run:
+    workflows: [Check STeaMi]
+    types: [completed]
+    branches: [chore/epinglages, feat/steami-functional-blocks]
+  # Merged or rejected: the next versions go at once. Taken over by a person: no more auto-merge.
+  pull_request:
+    types: [closed, labeled, synchronize]
+
+permissions: {}
+
+# A run reads the whole state: a waiting one can replace another without losing anything. A run
+# with nothing to do has its own group, otherwise it would cancel the one that waits.
+concurrency:
+  group: >-
+    epinglages${{ (inputs.essai
+    || (github.event_name == 'workflow_run' && (github.event.workflow_run.head_repository.full_name != github.repository
+    || (github.event.workflow_run.head_branch == 'feat/steami-functional-blocks' && github.event.workflow_run.run_attempt == 1)))
+    || (github.event_name == 'pull_request' && (github.event.action != 'closed'
+    || github.event.pull_request.head.repo.full_name != github.repository
+    || github.event.pull_request.head.ref != 'chore/epinglages')))
+    && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  preparer:
+    if: >-
+      github.repository == 'steamicc/interfaces' &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository
+      && (github.event.workflow_run.head_branch != 'feat/steami-functional-blocks' || github.event.workflow_run.run_attempt > 1))) &&
+      (github.event_name != 'pull_request' || (github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'chore/epinglages'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      agir: ${{ steps.plan.outputs.agir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feat/steami-functional-blocks
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - id: plan
+        uses: steamicc/epinglages/preparer@v1
+
+  publier:
+    needs: preparer
+    if: needs.preparer.outputs.agir == 'true' && !inputs.essai
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feat/steami-functional-blocks
+          persist-credentials: false
+      - uses: steamicc/epinglages/publier@v1
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          app-secret: ${{ secrets.RELEASE_APP_SECRET }}
+
+  # At once, without waiting for a run of the bot: the CI may end before it.
+  laisser:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.auto_merge &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'chore/epinglages' &&
+      github.event.sender.login != 'semantic-release-updater[bot]' &&
+      (github.event.action == 'synchronize' || github.event.label.name == 'garder-ouverte')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_SECRET }}
+          permission-contents: write
+          permission-pull-requests: write
+      - run: gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --disable-auto
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}

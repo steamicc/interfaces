@@ -1,33 +1,10 @@
 name: Check STeaMi
 
 on:
+  # On every pull request, without a filter of paths: the ruleset requires this check.
   pull_request:
-    paths:
-      - "steami/**"
-      - "openInterface/steami/**"
-      - "openInterface/interfaces/**"
-      - "openInterface/wb55/**"
-      - "public/content/lang/**"
-      - ".github/scripts/check-steami.py"
-      - ".github/scripts/check-steami-autocomplete.py"
-      - ".github/scripts/bundle-steami-libraries.py"
-      - ".github/scripts/extract-steami-blocks.sh"
-      - ".github/scripts/prepare-pin-blocks.py"
-      - ".github/scripts/compare-generated-python.mjs"
-      - ".github/scripts/steami-golden.mjs"
-      - ".github/scripts/test-project-migration.mjs"
-      - ".github/scripts/test-steami-roundtrip.mjs"
-      - ".github/scripts/export-beta-projects.mjs"
-      - ".github/scripts/py2vitta.py"
-      - ".github/scripts/render-blocks.mjs"
-      - ".github/scripts/fixtures/**"
-      - ".github/scripts/test_py2vitta_normalize.py"
-      - ".github/scripts/test_caesar_helpers.py"
-      - ".github/scripts/test-steami-code2blocks.mjs"
-      - ".github/scripts/test-steami-simulator.mjs"
-      - ".github/scripts/test-blocks-to-python.mjs"
-      - ".github/scripts/with-steami-browser.sh"
-      - ".github/workflows/check-steami.yml"
+  push:
+    branches: [feat/steami-functional-blocks]
   workflow_dispatch:
 
 permissions:
@@ -84,10 +61,20 @@ jobs:
           bash interfaces/.github/scripts/with-steami-browser.sh interfaces \
             node interfaces/.github/scripts/test-steami-roundtrip.mjs
 
+      # The library of the bundled firmware. Its releases are immutable: the tag cannot move.
+      - name: Read the version of the bundled firmware
+        id: firmware
+        working-directory: interfaces
+        run: |
+          version=$(sed -nE 's/^const STEAMI_FIRMWARE_VERSION = "(v[0-9]+\.[0-9]+\.[0-9]+)";$/\1/p' \
+            openInterface/steami/assets/js/constants/main/init.js)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: steamicc/micropython-steami-lib
-          ref: 93f089438c415712ae39acbfcec0ec1fbae93654 # micropython-steami-lib v0.93.18, the bundled firmware
+          ref: ${{ steps.firmware.outputs.version }}
           path: validator
           persist-credentials: false
 
