@@ -10874,6 +10874,25 @@ Sk.builtins = {
 };
 
 
+// __import__() called by a program (steamicc/interfaces#388): Sk.builtin.__import__ takes the JavaScript values that
+// the compiler writes for an import statement.
+function importFromProgram(name, globals, locals, fromlist, level) {
+    const given = (arg) => arg !== undefined && arg !== Sk.builtin.none.none$;
+    if (!Sk.builtin.checkString(name)) {
+        throw new Sk.builtin.TypeError("__import__() argument 1 must be str, not " + Sk.abstr.typeName(name));
+    }
+    level = given(level) ? Sk.misceval.asIndexSized(level, Sk.builtin.OverflowError) : 0;
+    if (level < 0) {
+        throw new Sk.builtin.ValueError("level must be >= 0");
+    }
+    if (level === 0 && name.v === "") {
+        throw new Sk.builtin.ValueError("Empty module name");
+    }
+    const names = given(fromlist) ? Sk.misceval.arrayFromIterable(fromlist).map((item) => item.v) : [];
+    const packageName = globals instanceof Sk.builtin.dict ? globals.quick$lookup(new Sk.builtin.str("__package__")) : undefined;
+    return Sk.builtin.__import__(name.v, { __package__: packageName }, {}, names, level);
+}
+
 Sk.abstr.setUpModuleMethods("builtins", Sk.builtins, {
     // __build_class__: {
     //     $meth: Sk.builtin.__build_class__,
@@ -10883,7 +10902,7 @@ Sk.abstr.setUpModuleMethods("builtins", Sk.builtins, {
     // },
 
     __import__: {
-        $meth: Sk.builtin.__import__,
+        $meth: importFromProgram,
         $flags: { NamedArgs: ["name", "globals", "locals", "fromlist", "level"] },
         $textsig: null,
         $doc:
