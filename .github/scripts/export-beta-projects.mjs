@@ -11,7 +11,7 @@
 // editor hides them. A project is a file <category>.xml, with the label of the category in its first comment.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
-import {openTab} from './steami-golden.mjs';
+import {openTab} from './lib/steami-page.mjs';
 
 const {values: options} = parseArgs({options: {'out-dir': {type: 'string'}, base: {type: 'string', default: 'https://beta.vittascience.com/steami/'}}});
 if (!options['out-dir']) throw new Error('Usage: export-beta-projects.mjs --out-dir DIR');
@@ -72,9 +72,9 @@ const typeOf = (text) => /type="([^"]+)"/.exec(text)[1];
 const skipped = (text) => /^robots_donutbot_/.test(typeOf(text));
 
 async function read(revision) {
-  const tab = await openTab(`${options.base}?board=${revision}&mode=blocks`);
+  const tab = await openTab(`${options.base}?board=${revision}&mode=blocks`, {timeout: 120000});
   try {
-    await tab.evaluate(`window.__beta = (${pageSide.toString()})(); window.__beta.ready()`, 120000);
+    await tab.evaluate(`window.__beta = (${pageSide.toString()})(); window.__beta.ready()`);
     const categories = await tab.evaluate('window.__beta.categories()');
     const saved = async (xmls) => (xmls.length ? tab.evaluate(`window.__beta.save(${JSON.stringify(xmls)})`) : null);
     return {categories, saved, close: () => tab.close()};

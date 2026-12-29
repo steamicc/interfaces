@@ -1,12 +1,6 @@
 // Shared by compare-generated-python.mjs and test-project-migration.mjs: the page of the STeaMi editor in headless Chrome
 // (with-steami-browser.sh starts both), and the Python that the previous editor generated, as this editor writes it.
-export const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
-export const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
-for (const url of [page, devtools]) {
-  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-    throw new Error('The comparison requires local HTTP services');
-  }
-}
+import {editorUrl, openTab} from './lib/steami-page.mjs';
 
 // What this editor takes from the beta, and nothing else: [pattern, replacement] applied to the Python of the reference.
 const ADOPTED = [
@@ -97,52 +91,6 @@ export function fourSpaces(python) {
 }
 const adopted = (python) => ADOPTED.reduce((text, [pattern, replacement, when]) => (when(text) ? text.replace(pattern, replacement) : text), python);
 
-export async function openTab(url) {
-  const created = new URL('/json/new', devtools);
-  created.search = 'about:blank';
-  const response = await fetch(created, {method: 'PUT', signal: AbortSignal.timeout(5000)});
-  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
-  const tab = await response.json();
-  const socket = new WebSocket(tab.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener('open', resolve, {once: true});
-    socket.addEventListener('error', () => reject(new Error('Chrome websocket failed')), {once: true});
-  });
-  const pending = new Map();
-  let lastId = 0;
-  socket.addEventListener('message', (event) => {
-    const message = JSON.parse(event.data);
-    pending.get(message.id)?.(message);
-  });
-  async function send(method, params, timeout = 20000) {
-    const id = ++lastId;
-    const message = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(method + ' timed out')), timeout);
-      pending.set(id, (reply) => {
-        clearTimeout(timer);
-        pending.delete(id);
-        resolve(reply);
-      });
-      socket.send(JSON.stringify({id, method, params}));
-    });
-    if (message.error) throw new Error(message.error.message);
-    return message.result;
-  }
-  async function evaluate(expression, timeout = 120000) {
-    const result = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}, timeout);
-    if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    }
-    return result.result.value;
-  }
-  async function close() {
-    socket.close();
-    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)});
-  }
-  await send('Page.navigate', {url});
-  return {evaluate, close};
-}
-
 // The Python that this editor must give for a block of the reference golden: the Python of the previous editor, with the
 // names adopted from the beta and the writings that mean the same thing.
 export function expectedPython(entry) {
@@ -186,7 +134,7 @@ export function pageHelpers() {
 // Opens the page, builds `window.__golden` with pageSide(pageHelpers()) (a function without any reference to its module),
 // then runs steps(evaluate) with the tab.
 export async function inPage(url, pageSide, steps) {
-  const tab = await openTab(url);
+  const tab = await openTab(url, {timeout: 120000});
   try {
     await tab.evaluate(`const helpers = (${pageHelpers.toString()})(); window.__golden = (${pageSide.toString()})(helpers); helpers.ready()`);
     return await steps((expression) => tab.evaluate(expression));
@@ -195,8 +143,4 @@ export async function inPage(url, pageSide, steps) {
   }
 }
 
-export const revisionUrl = (revision) => {
-  const url = new URL(page);
-  if (revision) url.searchParams.set('board', revision);
-  return url.href;
-};
+export const revisionUrl = (revision) => editorUrl({board: revision});

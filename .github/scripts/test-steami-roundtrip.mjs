@@ -7,7 +7,7 @@
 //
 // EXCEPTIONS lists the blocks that cannot come back as they are, each with the reason. They are checked too: an exception
 // that round trips again must leave the list.
-import {openTab, revisionUrl} from './steami-golden.mjs';
+import {editorUrl, openTab} from './lib/steami-page.mjs';
 
 const EXCEPTIONS = {
   // the numbers of the custom face are written in binary (0b00100100) and come back in decimal (36): same face, other text
@@ -18,9 +18,7 @@ const REVISIONS = ['v1a', 'v1c'];
 let failures = 0;
 const summary = [];
 for (const revision of REVISIONS) {
-  const url = new URL(revisionUrl(revision));
-  url.searchParams.set('mode', 'mixed');
-  const tab = await openTab(url.href);
+  const tab = await openTab(editorUrl({board: revision, mode: 'mixed'}), {timeout: 120000});
   try {
   const result = await tab.evaluate(`(async () => {
       const deadline = Date.now() + 60000;

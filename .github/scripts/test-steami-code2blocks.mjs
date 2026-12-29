@@ -2,76 +2,7 @@
 // Optional argument: path to a micropython-steami-lib checkout for the raw-example diagnostic.
 import {spawnSync} from 'node:child_process';
 import {readdir, readFile} from 'node:fs/promises';
-import {setTimeout as delay} from 'node:timers/promises';
-
-const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
-const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
-page.searchParams.set('mode', 'mixed');
-page.searchParams.delete('simu');
-
-async function until(description, predicate, timeout = 20000) {
-  const end = Date.now() + timeout;
-  do {
-    const value = await predicate();
-    if (value) return value;
-    await delay(120);
-  } while (Date.now() < end);
-  throw new Error(description + ' timed out');
-}
-
-async function openTab() {
-  await until('Chrome DevTools ready', async () => {
-    try {
-      const r = await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)});
-      return r.ok;
-    } catch {
-      return false;
-    }
-  });
-  const url = new URL('/json/new', devtools);
-  url.search = 'about:blank';
-  const response = await fetch(url, {method: 'PUT', signal: AbortSignal.timeout(5000)});
-  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
-  const tab = await response.json();
-  const socket = new WebSocket(tab.webSocketDebuggerUrl);
-  const pending = new Map();
-  let lastId = 0;
-  socket.addEventListener('message', event => {
-    const message = JSON.parse(event.data);
-    const handler = pending.get(message.id);
-    if (handler) handler(message);
-  });
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Chrome websocket timed out')), 5000);
-    socket.addEventListener('open', () => {clearTimeout(timer); resolve();}, {once: true});
-    socket.addEventListener('error', () => {clearTimeout(timer); reject(new Error('Chrome websocket failed'));}, {once: true});
-  });
-  function request(method, params = {}) {
-    const id = ++lastId;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {pending.delete(id); reject(new Error(method + ' timed out'));}, 20000);
-      pending.set(id, message => {
-        clearTimeout(timer);
-        pending.delete(id);
-        if (message.error) reject(new Error(message.error.message));
-        else resolve(message.result);
-      });
-      socket.send(JSON.stringify({id, method, params}));
-    });
-  }
-  async function evaluate(expression) {
-    const result = await request('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
-    if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    }
-    return result.result.value;
-  }
-  async function close() {
-    socket.close();
-    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)}).catch(() => {});
-  }
-  return {request, evaluate, close};
-}
+import {openEditor, until} from './lib/steami-page.mjs';
 
 // Programs of the py2vitta-equal fixtures: the helper functions of the blocks are in the code as the blocks write them.
 const fixtureProgram = (name) => readFile(new URL(`fixtures/py2vitta-equal/${name}`, import.meta.url), 'utf8');
@@ -1905,7 +1836,7 @@ s.show()
     expectTypes: ['display_steami_getColorRGB'],
     countTypes: { display_steami_getColorRGB: 4 },
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_expression:(1, 0, 2)'],
+    genericMustInclude: ['untranslatable_expression: (1, 0, 2)'],
     regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [(255, 85, 85), (0, 0, 255)]',
       'JAUGE = (255, 85, 85) if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
   },
@@ -2751,7 +2682,7 @@ if bluetooth:
 `,
     expectTypes: [],
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_block:import bluetooth'],
+    genericMustInclude: ['untranslatable_block: import bluetooth'],
     regenMustInclude: ['try:\n    import bluetooth\nexcept ImportError:\n'],
     regenMustExclude: ['    pass\n'],
   },
@@ -2767,7 +2698,7 @@ if True:
 `,
     expectTypes: ['procedures_defnoreturn'],
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_block:import machine', 'untranslatable_block:from steami import Screen'],
+    genericMustInclude: ['untranslatable_block: import machine', 'untranslatable_block: from steami import Screen'],
     regenMustInclude: ['def attendre():\n    import machine\n', 'if True:\n    from steami import Screen\n'],
   },
   {
@@ -2785,7 +2716,7 @@ g(1, 2)
 `,
     expectTypes: [],
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_block:def f(r, s=3):\n    return r + s'],
+    genericMustInclude: ['untranslatable_block: def f(r, s=3):\n    return r + s'],
     regenMustInclude: ['def f(r, s=3):\n', 'def g(*valeurs, **options):\n', 'x = f(1)\n'],
   },
   {
@@ -3450,7 +3381,7 @@ steami_radio.show_activity(steami_screen)
 `,
     allowGeneric: true,
     expectTypes: ['communication_steami_radioShowActivity', 'display_steami_showTitle'],
-    genericMustInclude: ['untranslatable_block:steami_radio2 = Radio()'],
+    genericMustInclude: ['untranslatable_block: steami_radio2 = Radio()'],
     regenMustInclude: ['steami_radio2 = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
   },
   {
@@ -3501,7 +3432,7 @@ steami_radio.show_activity(5)
     allowGeneric: true,
     expectTypes: [],
     forbiddenTypes: ['communication_steami_radioShowActivity'],
-    genericMustInclude: ['call_expression:steami_radio'],
+    genericMustInclude: ['call_expression: steami_radio'],
     regenMustInclude: ['steami_radio.show_activity(5)\n'],
   },
   {
@@ -3520,7 +3451,7 @@ steami_radio.show_activity(steami_screen, actif)
     allowGeneric: true,
     expectTypes: [],
     forbiddenTypes: ['communication_steami_radioShowActivity'],
-    genericMustInclude: ['call_expression:steami_radio'],
+    genericMustInclude: ['call_expression: steami_radio'],
     regenMustInclude: ['steami_radio.show_activity(steami_screen, actif)\n'],
   },
   {
@@ -3859,11 +3790,11 @@ h = l[int(1.5)]
 `,
     expectTypes: [],
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_expression:l[i]', 'untranslatable_expression:l[i + 1]',
-      'untranslatable_expression:l[-i]', 'untranslatable_expression:s[i]', 'untranslatable_expression:list(l)[0]',
-      'untranslatable_expression:l[+1]',
+    genericMustInclude: ['untranslatable_expression: l[i]', 'untranslatable_expression: l[i + 1]',
+      'untranslatable_expression: l[-i]', 'untranslatable_expression: s[i]', 'untranslatable_expression: list(l)[0]',
+      'untranslatable_expression: l[+1]',
       // review of #159: the block would write l[2] and l[1]
-      'untranslatable_expression:l[int(2)]', 'untranslatable_expression:l[int(1.5)]'],
+      'untranslatable_expression: l[int(2)]', 'untranslatable_expression: l[int(1.5)]'],
     regenMustInclude: ['a = l[i]\n', 'b = l[i + 1]\n', 'c = l[-i]\n', 'd = s[i]\n', 'e = list(l)[0]\n', 'f = l[+1]\n',
       'g = l[int(2)]\n', 'h = l[int(1.5)]\n'],
     regenMustExclude: ['int(i'],
@@ -3906,9 +3837,9 @@ l[int(2)] = 11
     expectTypes: [],
     allowGeneric: true,
     forbiddenTypes: ['lists_setIndex'],
-    genericMustInclude: ['untranslatable_block:l[i] = 5', 'untranslatable_block:l[i + 1] = 6',
-      'untranslatable_block:l[-i] = 7', 'untranslatable_block:l[0:1] = [8]', 'untranslatable_block:l[+1] = 9',
-      'untranslatable_block:list(l)[0] = 10', 'untranslatable_block:l[int(2)] = 11'],
+    genericMustInclude: ['untranslatable_block: l[i] = 5', 'untranslatable_block: l[i + 1] = 6',
+      'untranslatable_block: l[-i] = 7', 'untranslatable_block: l[0:1] = [8]', 'untranslatable_block: l[+1] = 9',
+      'untranslatable_block: list(l)[0] = 10', 'untranslatable_block: l[int(2)] = 11'],
     regenMustExclude: ['l[0] = ', 'NaN'],
   },
   {
@@ -3945,8 +3876,8 @@ l.pop(0)
     expectTypes: ['lists_getIndex'],
     countTypes: {lists_getIndex: 3},
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_expression:l.pop(i)', 'untranslatable_block:l.pop(i)',
-      'untranslatable_expression:l.pop(int(2))'],
+    genericMustInclude: ['untranslatable_expression: l.pop(i)', 'untranslatable_block: l.pop(i)',
+      'untranslatable_expression: l.pop(int(2))'],
     regenMustInclude: ['a = l.pop(i)\n', 'b = l.pop(int(2))\n', '\nl.pop(i)\n', 'l.pop(int(i))\n', 'l.pop()\n', 'l.pop(0)\n'],
   },
   {
@@ -4269,7 +4200,7 @@ r.advertise('A', 200, size=2)
 `,
     expectTypes: [],
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_block:import steami'],
+    genericMustInclude: ['untranslatable_block: import steami'],
     regenMustInclude: ['if sys.platform:\n    import steami\n', 'size=2'],
   },
   {
@@ -7005,46 +6936,27 @@ print(h())
   },
 ];
 
-const tab = await openTab();
+const tab = await openEditor({mode: 'mixed'});
 try {
-  await tab.request('Page.enable');
-  await tab.request('Page.navigate', {url: page.toString()});
-  await until('Vittascience workspace & Python2Blocks loaded', () => tab.evaluate(`
-    Boolean(window.Blockly && Blockly.getMainWorkspace && Blockly.getMainWorkspace() && window.Python2Blocks)
-  `));
-  await tab.evaluate(`window.Python2Blocks.initParser()`);
-
   let failed = 0;
   for (const tc of CASES) {
-    const res = await tab.evaluate(`(async () => {
-      const code = ${JSON.stringify(tc.code)};
-      const p2b = window.Python2Blocks;
+    const res = await tab.evaluate((code) => {
       const ws = Blockly.getMainWorkspace();
       // injectBlocks catches a conversion error, logs it and keeps the previous
       // workspace: record the errors so that a crash cannot pass unnoticed.
-      const errors = [];
-      const consoleError = console.error;
-      console.error = (...args) => { errors.push(args.map(String).join(' ')); };
-      ws.clear();
-      p2b.code = code;
+      let result = {blockTypes: [], untranslated: [], warnings: []};
       try {
-        p2b.injectBlocks();
+        result = SteamiRoundTrip.toBlocks(code);
       } catch (e) {
-        errors.push(String(e));
-      } finally {
-        console.error = consoleError;
+        result.warnings.push(String(e));
       }
-      const blocks = ws.getAllBlocks(false).map(b => b.type);
-      const generic = ws.getAllBlocks(false)
-        .filter(b => /^(call_expression|untranslatable_)/.test(b.type))
-        .map(b => b.type + ':' + (b.getFieldValue('NAME') || b.getFieldValue('CODE') || ''));
+      // The Python of these blocks as they are, without saving and opening the project
       const regen = (() => { try { return Blockly.Python.workspaceToCode(ws); } catch (e) { return 'ERR: ' + e.message; } })();
-      const classes = p2b._classes;
-      const xmlText = CodeManager.getSharedInstance()._workspaceToXml();
       const fields = ws.getAllBlocks(false).flatMap(b => b.inputList.flatMap(i => i.fieldRow
         .filter(f => f.name).map(f => b.type + '.' + f.name + '=' + f.getValue())));
-      return {errors, blocks, generic, regen, classes, fields, xmlLength: xmlText.length};
-    })()`);
+      return {errors: result.warnings, blocks: result.blockTypes, generic: result.untranslated, regen,
+        classes: window.Python2Blocks._classes, fields};
+    }, tc.code);
 
     const forbidden = (tc.forbiddenTypes || []).filter(t => res.blocks.includes(t));
     const missing = tc.expectTypes.filter(t => !res.blocks.includes(t));
@@ -7299,9 +7211,7 @@ try {
   }
 
   const stableLoad = await tab.evaluate(`(() => {
-    const cm = CodeManager.getSharedInstance();
     const ws = Blockly.getMainWorkspace();
-    ws.clear();
     const xml = '<xml><block type="on_start" id="start" x="20" y="20"></block>' +
       '<block type="procedures_defreturn" id="procedure" x="200" y="20"></block></xml>';
     const load = Blockly.Xml.domToWorkspace;
@@ -7314,7 +7224,7 @@ try {
       return ids;
     };
     try {
-      cm._xmlToWorkspace(xml);
+      SteamiRoundTrip.openBlocks(xml);
     } finally {
       Blockly.Xml.domToWorkspace = load;
     }
@@ -7337,7 +7247,7 @@ try {
       '<next><block type="communication_log_deleteLogs"></block></next></block></next>' +
       '</block></statement></block></xml>';
     try {
-      CodeManager.getSharedInstance()._xmlToWorkspace(xml);
+      SteamiRoundTrip.openBlocks(xml);
       const toolbox = JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT) + JSON.stringify(TOOLBOX_SCRATCH_CONTENT);
       return {types: ws.getAllBlocks(false).map(b => b.type), code: Blockly.Python.workspaceToCode(ws),
         inToolbox: /communication_log_(setLabel|addData|deleteLogs)/.test(toolbox)};
