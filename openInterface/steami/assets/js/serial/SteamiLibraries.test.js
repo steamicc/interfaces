@@ -456,3 +456,16 @@ test('the bundled libraries are those of the bundled firmware', () => {
 		}
 	}
 });
+
+test('the simulator knows every file of the bundled libraries', () => {
+	const definitions = fs.readFileSync(path.resolve(__dirname, '../simulator/mosaic/definitions.js'), 'utf8');
+	const jacdac = fs.readFileSync(path.resolve(__dirname, '../simulator/src/steami/jacdac.py'), 'utf8');
+	const { files, frozen } = bundled.STEAMI_LIBRARIES.find((l) => l.name === 'jacdac');
+	const drivers = files.map((f) => f.name.replace(/\.mpy$/, '.py'));
+	for (const file of [...frozen, ...drivers]) {
+		assert.ok(definitions.includes(`PATH_LIB_PY + 'jacdac/${file}'`), `${file}: add it to definitions.js`);
+	}
+	for (const file of drivers) {
+		assert.match(jacdac, new RegExp(`^from ${file.replace('.py', '')} import `, 'm'), `${file}: import it in jacdac.py`);
+	}
+});

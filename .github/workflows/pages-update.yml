@@ -1,0 +1,90 @@
+name: Refresh dev interface
+
+# Fork-only workflow, not part of the upstream PR. After the pin bot (epinglages.yml) has
+# bundled a new firmware, merges the default branch into ci/pages-dev: this push runs
+# pages-dev.yml, which tests and publishes https://vittascience.steami.cc.
+#
+# Only a new firmware starts it, once « Check STeaMi » is green on the default branch, and it
+# merges the commit that was checked. Any other change still waits for a person to merge it,
+# and goes along with the next firmware. A conflict fails the job, to be merged by hand.
+#
+# Requires the secrets RELEASE_APP_ID and RELEASE_APP_SECRET, with Contents and Workflows in
+# write: a push made with GITHUB_TOKEN would not run pages-dev.yml.
+
+on:
+  workflow_run:
+    workflows: [Check STeaMi]
+    types: [completed]
+    branches: [feat/steami-functional-blocks]
+
+permissions: {}
+
+concurrency:
+  group: pages-update
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'steamicc/interfaces' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CHECKED: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # The whole history, for the merge, without the old files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ci/pages-dev
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Compare the bundled firmware with the one of the site
+        id: firmware
+        run: |
+          version() {
+            git show "$1:openInterface/steami/assets/js/constants/main/init.js" |
+              sed -nE 's/^const STEAMI_FIRMWARE_VERSION = "(v[0-9]+\.[0-9]+\.[0-9]+)";$/\1/p'
+          }
+          checked=$(version "$CHECKED")
+          site=$(version HEAD)
+          test -n "$checked"
+          test -n "$site"
+          echo "Default branch: $checked, site: $site" | tee -a "$GITHUB_STEP_SUMMARY"
+          newest=$(printf '%s\n' "$checked" "$site" | sort -V | tail -n 1)
+          if [ "$checked" != "$site" ] && [ "$newest" = "$checked" ]; then
+            echo "version=$checked" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge the checked commit
+        if: steps.firmware.outputs.version
+        env:
+          VERSION: ${{ steps.firmware.outputs.version }}
+        run: |
+          git config user.name 'semantic-release-updater[bot]'
+          git config user.email 'semantic-release-updater[bot]@users.noreply.github.com'
+          git merge --no-ff -m "Merge the MicroPython firmware $VERSION into ci/pages-dev" "$CHECKED"
+
+      - id: app
+        if: steps.firmware.outputs.version
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_SECRET }}
+          permission-contents: write
+          permission-workflows: write
+
+      # Not forced: if someone has pushed meanwhile, the job fails and nothing is lost.
+      - name: Push, which publishes the site
+        if: steps.firmware.outputs.version
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          git -c credential.helper= -c credential.helper='!gh auth git-credential' \
+            push origin HEAD:ci/pages-dev
