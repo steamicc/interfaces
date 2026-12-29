@@ -21,7 +21,7 @@ Blockly.Python.io_pause = function (block) {
 
 Blockly.Python.io_waitUntil = function (block) {
     const condition = Blockly.Python.valueToCode(block, "UNTIL", Blockly.Python.ORDER_ATOMIC) || "True";;
-    return "while not " + condition + ":" + NEWLINE + "  pass" + NEWLINE;
+    return "while not " + condition + ":" + NEWLINE + Blockly.Python.INDENT + "pass" + NEWLINE;
 };
 
 Blockly.Python.io_initChronometer = function (block) {

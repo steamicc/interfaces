@@ -272,7 +272,7 @@ Blockly.Python.robots_donutbot_BLE_SendData = function (block) {
     Blockly.Python.addConstant('donutbot-robot', "\"\"\" DonutBot robot \"\"\"");
     Blockly.Python.addInit('ble_uart', 'uart_1 = machine.UART(1, baudrate=9600)');
     const data = Blockly.Python.valueToCode(block, "DATA", Blockly.Python.ORDER_NONE) || "";
-    return "if uart_1:" + NEWLINE + "  " + `uart_1.write(str(${data}) + '\\n')` + NEWLINE;
+    return "if uart_1:" + NEWLINE + Blockly.Python.INDENT + `uart_1.write(str(${data}) + '\\n')` + NEWLINE;
 };
 
 Blockly.Python.robots_donutbot_BLE_ReadData = function (block) {
@@ -280,5 +280,5 @@ Blockly.Python.robots_donutbot_BLE_ReadData = function (block) {
     Blockly.Python.addInit('ble_uart', 'uart_1 = machine.UART(1, baudrate=9600)');
     const branchCode = Blockly.Python.statementToCode(block, "DO") || Blockly.Python.PASS;
     const dataVar = Blockly.Python.nameDB_.getName(block.getFieldValue("VAR"), Blockly.VARIABLE_CATEGORY_NAME);
-    return "if uart_1.any():" + NEWLINE + "  " + dataVar + " = uart_1.read().decode().strip()" + NEWLINE + branchCode;
+    return "if uart_1.any():" + NEWLINE + Blockly.Python.INDENT + dataVar + " = uart_1.read().decode().strip()" + NEWLINE + branchCode;
 };

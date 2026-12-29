@@ -3437,7 +3437,15 @@ function itemBlock(type, list, position, extra = {}) {
 	if (typeof generic === 'function' && !generic.steamiListIndex) {
 		const listIndex = function (node, ...rest) {
 			const parts = subscriptParts(node);
-			if (!parts || parts.index.type === 'slice') return generic.call(this, node, ...rest);
+			if (!parts) return generic.call(this, node, ...rest);
+			if (parts.index.type === 'slice') {
+				// the shared translation only finds a list that is a name, a text or a call, and bounds without a call: any
+				// other slice lost its list (`[f(1), 2][1:]` gave `[][1:]`, steamicc/interfaces#63)
+				const bounds = parts.index.children.filter((child) => child.type !== ':');
+				const known = ['identifier', 'string', 'call'].includes(parts.list.type)
+					&& bounds.every((bound) => ['integer', 'identifier', 'unary_operator'].includes(bound.type));
+				return known ? generic.call(this, node, ...rest) : this.untranslatableExpression(node);
+			}
 			if (this.toolboxBlocks?.has('dictionaries_get_item') && this.dictionarySubscript(node)) return generic.call(this, node, ...rest);
 			const { list, index } = parts;
 			// a key of a dictionary (string): code, also of a call (the shared
@@ -4897,6 +4905,60 @@ function nodeBindsAny(node, names) {
 	return false;
 }
 
+// The names of a piece of code, without those that a comprehension or a lambda binds itself where it reads them:
+// `machine` is the variable of the program in the second argument only of `f([machine for machine in a], machine)`
+// (steamicc/interfaces#347).
+function namesReadByCode(p2b, text) {
+	const names = new Set();
+	const walk = (node, local) => {
+		const children = node.children || [];
+		switch (node.type) {
+			case 'identifier':
+				if (!local.has(node.text)) names.add(node.text);
+				return;
+			case 'lambda': {
+				const parameters = children.find((c) => c.type === 'lambda_parameters');
+				const own = [];
+				getParamIdentifiers(parameters, own);
+				// a default value is read out of the lambda
+				for (const parameter of parameters?.children || []) {
+					if (/default_parameter$/.test(parameter.type)) walk(parameter.children[parameter.children.length - 1], local);
+				}
+				walk(children[children.length - 1], new Set([...local, ...own]));
+				return;
+			}
+			case 'list_comprehension':
+			case 'set_comprehension':
+			case 'dictionary_comprehension':
+			case 'generator_expression': {
+				const own = [];
+				const clauses = children.filter((c) => c.type === 'for_in_clause');
+				for (const clause of clauses) getTargetIdentifiers(clause.children[clause.children.findIndex((c) => c.type === 'for') + 1], own);
+				const inside = new Set([...local, ...own]);
+				// the first iterable is read out of the comprehension
+				const outside = clauses[0]?.children[clauses[0].children.length - 1];
+				if (outside) walk(outside, local);
+				for (const child of children) {
+					if (child !== clauses[0]) walk(child, inside);
+				}
+				return;
+			}
+		}
+		for (const child of children) walk(child, local);
+	};
+	let root = null;
+	try {
+		root = p2b.parserTS.parse(text).rootNode;
+	} catch {
+		root = null;
+	}
+	const broken = !root || (typeof root.hasError === 'function' ? root.hasError() : root.hasError);
+	// a piece that does not parse alone: every word
+	if (broken) return new Set(text.match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []);
+	walk(root, new Set());
+	return names;
+}
+
 // The rewritten names that appear in the code that the conversion keeps as it is (a block of code, a call kept as
 // code, a statement dropped and written again): the first conversion's result is read, and the second one keeps these
 // names as code.
@@ -4912,19 +4974,7 @@ function namesOfKeptCode(p2b, xmlText) {
 		if (!field) continue;
 		for (const child of block.children) if (child.getAttribute('name') === field) texts.push(child.textContent);
 	}
-	for (const text of texts) {
-		// a name that the code binds itself in a comprehension or a lambda (`[0 for _ in range(3)]`) is not the variable
-		// of the program
-		const local = new Set();
-		for (const match of text.matchAll(/\bfor\s+([^\n]*?)\s+in\b/g)) {
-			const lineStart = text.lastIndexOf('\n', match.index) + 1;
-			if (text.slice(lineStart, match.index).trim() !== '') for (const word of match[1].match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []) local.add(word);
-		}
-		for (const match of text.matchAll(/\blambda\b([^:]*):/g)) {
-			for (const word of match[1].replace(/=[^,]*/g, '').match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []) local.add(word);
-		}
-		for (const word of text.match(/[\p{L}_][\p{L}\p{N}_]*/gu) || []) if (info.rewritten.has(word) && !local.has(word)) names.add(word);
-	}
+	for (const text of texts) for (const word of namesReadByCode(p2b, text)) if (info.rewritten.has(word)) names.add(word);
 	return names;
 }
 
@@ -4992,3 +5042,82 @@ utils.callInterceptors.unshift((node, parent, p2b) => {
 	}
 }
 // END names that the Python generator rewrites
+
+// BEGIN comments at the end of a line, and floats with a whole value (steamicc/interfaces#347)
+// A comment block is a line of its own: `x = 1  # first` gave the comment on the next line, and the comment of a header
+// (`if x:  # second`), out of the body in the syntax tree, was lost. The comment of a header goes first in the body, and
+// the comment block remembers its place in its data, that the generator reads (generators/specific/input_output.js):
+// - "line-end": after the block before it;
+// - "header-end": after the header of the body it starts;
+// - "return-end": after the value that the function block returns;
+// - "line-end:<code>": after this line of the program, that no block of the body writes (an import, an instance).
+function placeComments(node) {
+	const children = node?.children;
+	if (!Array.isArray(children)) return;
+	const body = children.findIndex((child) => child.type === 'block');
+	const colon = children.findLastIndex((child, index) => index < body && child.type === ':');
+	if (body > 0 && colon >= 0) {
+		const comments = children.slice(colon + 1, body).filter((child) => child.type === 'comment');
+		for (const comment of comments) if (comment.start.row === children[colon].end.row) comment.steamiPlace = 'header-end';
+		if (comments.length) {
+			children[body].children.unshift(...comments);
+			node.children = children.filter((child) => !comments.includes(child));
+		}
+	}
+	children.forEach((child, index) => {
+		const before = children[index - 1];
+		if (child.type === 'comment' && !child.steamiPlace && /_statement$/.test(before?.type || '') && before.end.row === child.start.row) {
+			child.steamiAfter = before;
+			before.steamiHasComment = true;
+		}
+		placeComments(child);
+	});
+}
+
+function commentPlace(node) {
+	if (node.steamiPlace) return node.steamiPlace;
+	const before = node.steamiAfter;
+	if (!before) return null;
+	if (before.type === 'pass_statement') return before.steamiHasBlock ? 'line-end' : null;
+	if (before.steamiHasBlock && !/^import_/.test(before.type)) return 'line-end';
+	if (before.type === 'return_statement') return 'return-end';
+	return before.text.includes('\n') ? null : `line-end:${before.text}`;
+}
+
+{
+	const p2b = window.Python2Blocks;
+	const wrap = (name, build) => {
+		const original = p2b?.[name];
+		if (typeof original !== 'function') return warnMissingOverride(name);
+		if (original.steamiPlaces) return;
+		p2b[name] = build(original);
+		p2b[name].steamiPlaces = true;
+	};
+	wrap('parseCode', (parse) => function (...args) {
+		const ast = parse.apply(this, args);
+		placeComments(ast);
+		return ast;
+	});
+	// the statement before the comment made a block, or not (an instance that the blocks create)
+	wrap('serializeNode', (serialize) => function (node, ...rest) {
+		const xml = serialize.call(this, node, ...rest);
+		if (node?.steamiHasComment) node.steamiHasBlock = Boolean(xml?.getAttribute && this.blockConnections(xml.getAttribute('type')).previous);
+		return xml;
+	});
+	wrap('rawStatementXml', (raw) => function (node, ...rest) {
+		if (node?.steamiHasComment) node.steamiHasBlock = true;
+		return raw.call(this, node, ...rest);
+	});
+	wrap('createBlocklyBlockXml', (create) => function (node, type, fields, ...rest) {
+		const xml = create.call(this, node, type, fields, ...rest);
+		let data = null;
+		if (type === 'text_comment' && node?.type === 'comment') data = commentPlace(node);
+		// the number field reads 2.0 as 2, an integer: the text of the program is kept beside it (not by py2vitta.py, whose
+		// projects do not change)
+		if (!this.steamiWholeFloatsAsIntegers && type === 'math_number' && typeof node?.text === 'string' && /^-?\s*[\d._]+(?:e[-+]?\d+)?$/i.test(node.text) && /[.e]/i.test(node.text)
+			&& Number.isInteger(Number(node.text.replace(/[_\s]/g, '')))) data = node.text.replace(/\s/g, '');
+		if (data && xml?.append) xml.append(utils.newNode('data', {}, data, node));
+		return xml;
+	});
+}
+// END comments at the end of a line, and floats with a whole value

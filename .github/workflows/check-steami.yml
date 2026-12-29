@@ -113,6 +113,10 @@ jobs:
         working-directory: interfaces
         run: python3 -I .github/scripts/test_caesar_helpers.py
 
+      - name: Compare the STeaMi RSA helpers with the common ones
+        working-directory: interfaces
+        run: python3 -I .github/scripts/test_rsa_helpers.py
+
       - name: Convert library examples into Vittascience projects with py2vitta
         working-directory: interfaces
         # No --require-equal yet: these upstream examples are not written the way
@@ -191,6 +195,10 @@ jobs:
           path: ${{ runner.temp }}/steami-e2e-report
           if-no-files-found: ignore
 
-      - name: Check the autocompletion tree against the library API
+      - name: Check the autocompletion tree and the STeaMi catalogue against the library API
         working-directory: interfaces
         run: python3 .github/scripts/check-steami-autocomplete.py ../validator
+
+      - name: Test the completion after a dot
+        working-directory: interfaces
+        run: node --test openInterface/interfaces/assets/js/autocomplete/InterfaceAutocomplete.test.js

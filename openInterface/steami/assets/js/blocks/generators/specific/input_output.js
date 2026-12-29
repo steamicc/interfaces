@@ -157,7 +157,10 @@ Blockly.Python.finish = function (userLoop) {
         while (block && block.type === "untranslatable_block" && /^(import|from)\s/.test(block.getFieldValue("CODE") || "")) {
             block = block.getNextBlock();
         }
-        if (block?.type === "comment_docstrings") docstring = `"""${block.getFieldValue("COMMENT")}"""\n`;
+        // a comment before it (`# -*- coding: utf-8 -*-`) stays before it (steamicc/interfaces#347)
+        let comments = "";
+        for (; block?.type === "text_comment" && !block.data; block = block.getNextBlock()) comments += `#${block.getFieldValue("TEXT")}\n`;
+        if (block?.type === "comment_docstrings") docstring = `${comments}"""${block.getFieldValue("COMMENT")}"""\n`;
     } catch {
         docstring = null;
     }
@@ -169,6 +172,80 @@ Blockly.Python.finish = function (userLoop) {
     if (!futures.length && !(docstring && rest !== code)) return code;
     const head = (docstring && code.includes(docstring) ? docstring : "") + futures.map((line) => line + "\n").join("");
     return head + rest.replace(/^\n+/, head ? "\n" : "");
+};
+
+// BEGIN comments at the end of a line (steamicc/interfaces#347)
+// The data of a comment block converted from Python says where the comment was (ast_steami.js, commentPlace). A comment
+// whose line is not known yet is written with a mark, an invisible character, that finish replaces. A comment that has
+// lost its line (block moved, line written in another way) has a line of its own, like the comments of the toolbox.
+const COMMENT_MARKS = {"header-end": "\u2063", "return-end": "\u2064", "line-end:": "\u2062"};
+let steamiCommentLines = [];
+
+const sharedComment = Blockly.Python.text_comment;
+Blockly.Python.text_comment = function (block) {
+    const text = block.getFieldValue("TEXT");
+    const line = block.data?.startsWith("line-end:") ? block.data.slice("line-end:".length) : null;
+    if (line) steamiCommentLines.push({text, line});
+    const mark = COMMENT_MARKS[line ? "line-end:" : block.data];
+    return mark ? `#${mark}${text}` + NEWLINE : sharedComment.call(this, block);
+};
+
+const sharedScrub = Blockly.Python.scrub_;
+Blockly.Python.scrub_ = function (block, code, thisOnly) {
+    const comment = block.nextConnection?.targetBlock();
+    if (thisOnly || typeof code !== "string" || comment?.type !== "text_comment" || comment.data !== "line-end" || !comment.isEnabled()
+        || !/(?:^|\n)[^\n]*\S[^\n]*\n$/.test(code) || /(?:^|\n)\s*#[^\n]*\n$/.test(code)) {
+        return sharedScrub.call(this, block, code, thisOnly);
+    }
+    const line = `${code.slice(0, -1)}  #${comment.getFieldValue("TEXT")}` + NEWLINE;
+    return sharedScrub.call(this, block, line, true) + this.blockToCode(comment.getNextBlock());
+};
+
+function placeSteamiComments(code) {
+    const waiting = steamiCommentLines;
+    steamiCommentLines = [];
+    if (!/#[\u2062-\u2064]/.test(code)) return code;
+    const lines = code.split("\n");
+    const isCode = (line) => line !== undefined && line.trim() !== "" && !line.trim().startsWith("#");
+    lines.forEach((line, index) => {
+        const [, indent, mark, text] = line.match(/^(\s*)#([\u2062-\u2064])(.*)$/) || [];
+        if (!mark) return;
+        let target = -1;
+        if (mark === COMMENT_MARKS["header-end"]) {
+            target = index - 1;
+            // the function blocks write "global" lines between the header and the body; a line already placed is null
+            while (target >= 0 && (lines[target] === null || /^\s*global\s/.test(lines[target]))) target -= 1;
+            if (!isCode(lines[target]) || !lines[target].trimEnd().endsWith(":")) target = -1;
+        } else if (mark === COMMENT_MARKS["return-end"]) {
+            if (/^\s*return\b/.test(lines[index + 1] || "")) target = index + 1;
+        } else {
+            const found = waiting.findIndex((comment) => comment.text === text);
+            const [comment] = found >= 0 ? waiting.splice(found, 1) : [];
+            if (comment) target = lines.findIndex((other) => other?.trim() === comment.line.trim());
+        }
+        if (target >= 0) {
+            lines[target] = `${lines[target].trimEnd()}  #${text}`;
+            lines[index] = null;
+        } else {
+            lines[index] = `${indent}#${text}`;
+        }
+    });
+    return lines.filter((line) => line !== null).join("\n");
+}
+
+const sharedFinishWithComments = Blockly.Python.finish;
+Blockly.Python.finish = function (userLoop) {
+    return placeSteamiComments(sharedFinishWithComments.call(this, userLoop));
+};
+// END comments at the end of a line
+
+// `2.0` is a float: the number field reads it as 2, the text of the program is in the data of the block, until the
+// number changes (steamicc/interfaces#347)
+const sharedNumber = Blockly.Python.math_number;
+Blockly.Python.math_number = function (block) {
+    const result = sharedNumber.call(this, block);
+    const text = block.data;
+    return /^-?[\d._]+(?:e[-+]?\d+)?$/i.test(text || "") && Number(text.replaceAll("_", "")) === result[0] ? [text, result[1]] : result;
 };
 
 Blockly.Python.io_steami_pinOnOff = function (block) {

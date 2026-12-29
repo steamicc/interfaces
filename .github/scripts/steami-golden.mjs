@@ -42,6 +42,9 @@ export const NO_EQUIVALENT = [
 // The Python that differs in the writing only, not in what it does, for the blocks that the beta shapes differently
 // (type of the reference block -> function(python of the reference) giving the Python of this editor)
 const EQUIVALENT = {
+  // the helpers of the cipher and decipher blocks do not use math (steamicc/interfaces#234)
+  math_RSA_cipher_message: (python) => python.replace(/^import math\n+/, ''),
+  math_RSA_decipher_message: (python) => python.replace(/^import math\n+/, ''),
   // the beta cannot tell calibrate() from calibrate(12): both are the 12 seconds of the library
   sensors_steami_calibrateDuration: (python) => python.replace('.calibrate(12)', '.calibrate()').replace('.calibrate(12, save=True)', '.calibrate(save=True)'),
   // the beta takes the threshold of is_loud() from an input, empty or not: the default 70 is not written
@@ -72,6 +75,26 @@ function screenColours(python) {
 }
 // The scale 1 of a text measure is not written
 const unitScale = (python) => python.replace(/\.text_height\(1\)/g, '.text_height()').replace(/(\.text_width\(.*), 1\)/g, '$1)');
+// The helpers of the common blocks had 2 spaces per level: every level has 4, like the rest of the program
+// (steamicc/interfaces#290). The lines inside brackets move with the first line of their statement.
+export function fourSpaces(python) {
+  const levels = [0];
+  let depth = 0;
+  let shift = 0;
+  return python.split('\n').map((line) => {
+    const text = line.trimStart();
+    if (!text) return line;
+    const width = line.length - text.length;
+    const inside = depth > 0;
+    for (const bracket of text.replace(/(['"])(?:\\.|(?!\1).)*\1/g, '').replace(/#.*/, '').match(/[()[\]{}]/g) ?? []) depth += '([{'.includes(bracket) ? 1 : -1;
+    if (!inside) {
+      while (width < levels.at(-1)) levels.pop();
+      if (width > levels.at(-1)) levels.push(width);
+      shift = 4 * (levels.length - 1) - width;
+    }
+    return ' '.repeat(width + shift + (inside && width - levels.at(-1) === 2 ? 2 : 0)) + text;
+  }).join('\n');
+}
 const adopted = (python) => ADOPTED.reduce((text, [pattern, replacement, when]) => (when(text) ? text.replace(pattern, replacement) : text), python);
 
 export async function openTab(url) {
@@ -128,7 +151,7 @@ export function expectedPython(entry) {
     return `result = (${SCREEN_COLOURS[entry.fields.COLOR].join(', ')})\n`;
   }
   const mended = MENDED.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), entry.python);
-  return (EQUIVALENT[entry.type] ?? ((python) => python))(unitScale(screenColours(adopted(mended))));
+  return (EQUIVALENT[entry.type] ?? ((python) => python))(unitScale(screenColours(fourSpaces(adopted(mended)))));
 }
 
 // Page side helpers, sent as text: they must not use anything of this module.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the STeaMi autocompletion tree against micropython-steami-lib.
+"""Check the STeaMi autocompletion tree and catalogue against micropython-steami-lib.
 
 Usage: check-steami-autocomplete.py LIBRARY [TREE]
 
@@ -16,7 +16,15 @@ mcp23009e...) is compared with the Python sources, read with ast:
   and defaults included, and its snippet asks for the required parameters;
 - every description is the key of a message of en.js.
 
-Nothing is imported from the library, so MicroPython modules are not needed.
+The catalogue (constants/steami_api.js and constants/board_model.js) is compared too:
+
+- its functions, classes, signatures and attributes, as those of the tree, and
+  whether a class is a Handle;
+- the values of its constants and pads, the names of the buttons and the faces;
+- the address, driver and releases of each chip, and the chips of each function.
+
+Nothing is imported from the library, except steami/const.py, which is run with
+a stand-in for the module micropython: MicroPython is not needed.
 """
 
 import ast
@@ -24,26 +32,45 @@ import json
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TREE = ROOT / "openInterface/steami/assets/js/autocomplete/tree.js"
+API = ROOT / "openInterface/steami/assets/js/constants/steami_api.js"
+BOARD_MODEL = ROOT / "openInterface/steami/assets/js/constants/board_model.js"
 MESSAGES = ROOT / "openInterface/steami/assets/js/autocomplete/en.js"
 
 DUMP_TREE = """
 const fs = require("fs");
 const vm = require("vm");
 const context = {};
-vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8")
-    + "\\n;this.__trees = getSpecificCompleterTrees();", context);
+const source = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8")).join("\\n");
+vm.runInNewContext(source + "\\n;this.__trees = getSpecificCompleterTrees();", context);
 // A function left in an entry (a description, say) would vanish from JSON.
 process.stdout.write(JSON.stringify(context.__trees,
     (key, value) => typeof value === "function" ? "<function>" : value));
 """
 
 
+DUMP_CATALOGUE = """
+const fs = require("fs");
+const vm = require("vm");
+const source = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8")).join("\\n");
+process.stdout.write(JSON.stringify(vm.runInNewContext(source + "\\n;[STEAMI_API, STEAMI_BOARD_MODEL]", {})));
+"""
+
+
+def load_catalogue(api=API, model=BOARD_MODEL):
+    """[STEAMI_API, STEAMI_BOARD_MODEL], evaluated with Node."""
+    out = subprocess.run(
+        ["node", "-e", DUMP_CATALOGUE, str(api), str(model)], check=True, capture_output=True, text=True
+    )
+    return json.loads(out.stdout)
+
+
 def load_tree(path):
-    out = subprocess.run(["node", "-e", DUMP_TREE, str(path)], check=True, capture_output=True, text=True)
+    out = subprocess.run(["node", "-e", DUMP_TREE, str(API), str(path)], check=True, capture_output=True, text=True)
     return json.loads(out.stdout)
 
 
@@ -446,6 +473,143 @@ class Checker:
         return self.errors
 
 
+def public_values(cls):
+    return {name: value for name, value in vars(cls).items() if is_public(name)}
+
+
+class CatalogueChecker:
+    """Compares STEAMI_API and STEAMI_BOARD_MODEL with the steami package."""
+
+    def __init__(self, library, api, model):
+        self.library = library
+        self.api = api
+        self.model = model
+        self.errors = []
+        self.const = self._run_const()
+
+    def _run_const(self):
+        """The names of steami/const.py, run with const() as the identity."""
+        stub = types.ModuleType("micropython")
+        stub.const = lambda value: value
+        namespace = {"__name__": "steami.const"}
+        saved = sys.modules.get("micropython")
+        sys.modules["micropython"] = stub
+        try:
+            exec(compile(self.library.module("steami.const").source, "steami/const.py", "exec"), namespace)  # noqa: S102 - the pinned library
+        finally:
+            if saved is None:
+                del sys.modules["micropython"]
+            else:
+                sys.modules["micropython"] = saved
+        return namespace
+
+    def compare(self, where, found, expected):
+        """Report what differs between two values, key by key for two dicts."""
+        if isinstance(found, dict) and isinstance(expected, dict):
+            for key in sorted(set(found) | set(expected)):
+                if key not in found:
+                    self.errors.append(f"{where}: missing {key!r}")
+                elif key not in expected:
+                    self.errors.append(f"{where}: {key!r} is not in the library")
+                else:
+                    self.compare(f"{where}.{key}", found[key], expected[key])
+        elif found != expected:
+            self.errors.append(f"{where} is {found!r}, the library has {expected!r}")
+
+    def signatures(self, entries):
+        """{name: parameters} of a table whose keys are signatures."""
+        return {key[: key.index("(")]: key[key.index("(") + 1 : -1] for key in entries}
+
+    def literal(self, dotted, name):
+        """The value of a module constant made of literals."""
+        for node in self.library.module(dotted).body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+                return ast.literal_eval(node.value)
+        raise SystemExit(f"{dotted}.{name} not found in the library")
+
+    def is_handle(self, dotted, cls):
+        """Whether steami.handle.Handle is among the bases of a class."""
+        for base in cls.bases:
+            target = self.library.resolve(dotted, base.id) if isinstance(base, ast.Name) else None
+            if target and target[0] == "class":
+                if target[1:] and (target[1], target[2].name) == ("steami.handle", "Handle"):
+                    return True
+                if self.is_handle(target[1], target[2]):
+                    return True
+        return False
+
+    def check_members(self, where, methods, attributes, members):
+        functions = {name: kind[1] for name, kind in members.items() if kind[0] == "function"}
+        self.compare(f"{where}.methods", self.signatures(methods), functions)
+        found = set(attributes)
+        for name in sorted({n for n, kind in members.items() if kind[0] == "attribute"} - found):
+            self.errors.append(f"{where}.attributes: missing {name!r}")
+        for name in sorted(found - {n for n, kind in members.items() if kind[0] != "function"}):
+            self.errors.append(f"{where}.attributes: {name!r} is not in the library")
+
+    def check_api(self):
+        api, library = self.api, self.library
+        functions, classes, constants, pads = {}, {}, set(), {}
+        for name in library.exports("steami"):
+            symbol = library.resolve("steami", name)
+            if symbol[0] == "function":
+                functions[name] = render_params(symbol[2], False, library.module(symbol[1]).source)
+            elif symbol[0] == "constant":
+                pads[name] = self.const[name]
+            elif symbol[0] == "instance":
+                self.check_members("board", api["board"], {}, library.class_api(symbol[1], symbol[2])[1])
+            elif symbol[0] == "namedtuple":
+                classes[name] = (", ".join(symbol[1]), {f: ("attribute",) for f in symbol[1]}, False)
+            elif symbol[1] == "steami.const":
+                constants.add(name)
+            else:
+                params, members = library.class_api(symbol[1], symbol[2])
+                classes[name] = (params, members, self.is_handle(symbol[1], symbol[2]))
+        self.compare("functions", self.signatures(api["functions"]), functions)
+        self.compare("pads", api["pads"], pads)
+        self.compare("constants", api["constants"], {name: public_values(self.const[name]) for name in constants})
+        self.compare("classes", dict.fromkeys(api["classes"]), dict.fromkeys(classes))
+        handle = library.resolve("steami.handle", "Handle")
+        self.check_members("handle", api["handle"], {}, library.class_api(handle[1], handle[2])[1])
+        for name in sorted(set(classes) & set(api["classes"])):
+            entry, (params, members, handle) = api["classes"][name], classes[name]
+            self.compare(f"classes.{name}.signature", entry["signature"], f"{name}({params})")
+            self.compare(f"classes.{name}.handle", bool(entry.get("handle")), handle)
+            methods = {**(api["handle"] if handle else {}), **entry.get("methods", {})}
+            self.check_members(f"classes.{name}", methods, entry.get("attributes", {}), members)
+        self.compare("buttons", api["buttons"], list(self.literal("steami.buttons", "_NAMES")))
+        self.compare("faces", sorted(api["faces"]), sorted(self.literal("steami_screen.const", "FACES")))
+
+    def check_model(self):
+        const = self.const
+        names = {value: name for name, value in public_values(const["Chip"]).items()}
+        routes, releases = {}, {value: set() for value in names}
+        for function, value in public_values(const["Function"]).items():
+            routes[function] = {}
+            for column, release, texts in (("v1ab", "V1a", ("V1a", "V1b")), ("v1c", "V1c", ("V1c",))):
+                chips = const["route"](release, value)
+                routes[function][column] = [names[chip] for chip in chips]
+                for chip in chips:
+                    releases[chip].update(texts)
+        self.compare("functions", self.model["functions"], routes)
+        self.compare("chips", self.model["chips"], {
+            name: {
+                "address": const["ADDRESS"].get(value),
+                "driver": list(const["DRIVERS"][value]) if value in const["DRIVERS"] else None,
+                "releases": sorted(releases[value]),
+            }
+            for value, name in names.items()
+        })
+        release = const["Release"]
+        self.compare("releases", self.model["releases"], [release.V1A, release.V1B, release.V1C])
+
+    def run(self):
+        self.check_api()
+        api_errors, self.errors = self.errors, []
+        self.check_model()
+        return [f"steami_api.js: {e}" for e in api_errors] + [f"board_model.js: {e}" for e in self.errors]
+
+
 def main(argv):
     if len(argv) not in (2, 3):
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
@@ -453,13 +617,14 @@ def main(argv):
     library = Library(argv[1])
     tree_path = Path(argv[2]) if len(argv) == 3 else TREE
     trees = load_tree(tree_path)
-    errors = Checker(library, trees).run()
+    errors = Checker(library, trees).run() + CatalogueChecker(library, *load_catalogue()).run()
     for line in errors:
         print("ERROR " + line)
     if errors:
-        print(f"{len(errors)} difference(s) between {tree_path} and the library.")
+        print(f"{len(errors)} difference(s) between the editor and the library.")
         return 1
     print("Autocompletion matches the library for: {}.".format(", ".join(sorted(trees["tree"]))))
+    print("The catalogue (steami_api.js, board_model.js) matches the library.")
     return 0
 
 

@@ -898,6 +898,29 @@ i = l[:-1]
     regenMustExclude: [String.raw`NaN`],
   },
   {
+    // The block lost any list that is not a name, a text or a call, and a bound that is a call (steamicc/interfaces#63).
+    name: 'slices-of-an-expression',
+    code: `import utime
+a = [utime.ticks_ms(), 2][0]
+b = [f(1), g(2) + 1][1:]
+c = [f(1), 2][::-1]
+d = (1, 2, 3)[1:]
+e = l[0][1:]
+h = (l + l)[1:3]
+i = o.data[1:]
+j = {'a': [f(1)]}['a'][1:]
+k = l[f(1):]
+m = l[1:]
+n = f(3)[1:]
+`,
+    expectTypes: ['lists_getSublist'],
+    allowGeneric: true,
+    countTypes: {lists_getSublist: 2},
+    regenOrder: ['a = [utime.ticks_ms(), 2][0]\n', 'b = [f(1), g(2) + 1][1:]\n', 'c = [f(1), 2][::-1]\n', 'd = (1, 2, 3)[1:]\n',
+      'e = l[0][1:]\n', 'h = (l + l)[1:3]\n', 'i = o.data[1:]\n', "j = {'a': [f(1)]}['a'][1:]\n", 'k = l[f(1):]\n', 'm = l[1:]\n',
+      'n = f(3)[1:]\n'],
+  },
+  {
     name: 'ticks-from-time-module',
     code: `import time
 start = time.ticks_ms()
@@ -3245,13 +3268,11 @@ except:
     allowGeneric: true,
     regenMustInclude: [
       String.raw`except OSError:
-    pass
-    # rien
+    pass  # rien
 `,
       String.raw`except asyncio.TimeoutError:`,
       String.raw`if n:
-    pass
-    # rien
+    pass  # rien
 `,
       String.raw`except OSError:
     pass
@@ -4565,6 +4586,148 @@ print(le_plus_grand())
     forbiddenTypes: ['untranslatable_block', 'untranslatable_expression', 'math_on_list', 'call_expression_editable'],
     regenMustInclude: ['c = max(a, b)\n', 'c = max(a, b, 1)\n', 'c = min(14, int(a * b))\n', 'x = max(3 + a, min(125 - a, b))\n',
       'd = max(min(a, 100), 0)\n', 'max(a, b) - min(a, b)', 'return max(a, b)\n'],
+  },
+  // steamicc/interfaces#66: no import that nothing uses (machine for the start and forever blocks, math for round)
+  {
+    name: 'round-and-forever-import-nothing',
+    code: `x = round(2.5)
+while True:
+    print(x)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = round(2.5)
+
+while True:
+    print(str(x))
+`,
+  },
+  // steamicc/interfaces#70: Blockly compares the names without their case: the conversion failed
+  {
+    name: 'variables-that-differ-only-by-case',
+    code: `HISTORY = 40
+history = []
+history.append(HISTORY)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `HISTORY = 40
+history = []
+history.append(HISTORY)
+`,
+  },
+  {
+    name: 'parameters-that-differ-only-by-case',
+    code: `def f(N, n):
+    return N + n
+M = 3
+for m in range(M):
+    print(m)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(N, n):
+    return N + n
+
+M = 3
+for m in range(M):
+    print(m)
+`,
+  },
+  // steamicc/interfaces#97: format(), the quotes of a printed text, the docstring and the imports of several names
+  {
+    name: 'format-quotes-docstring-and-imports-are-kept',
+    code: `"""Doc of the program."""
+import machine, os
+from micropython import (
+    const,
+    native,
+)
+v = 1.234
+s = "{:.1f}".format(v)
+t = "{} {}".format(f(v), v + 1)
+print("{:.1f}".format(v))
+u = "a" if v else "{:.1f}".format(v)
+j = ('{}' * 2).format(v, s)
+print("it's \\"q\\"")
+def g():
+    print("x{}".format(1))
+g()
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `"""Doc of the program."""
+import machine, os
+from micropython import (
+    const,
+    native,
+)
+
+def g():
+    print('x' + str(1))
+
+v = 1.234
+s = '{:.1f}'.format(v)
+t = str(f(v)) + ' ' + str(v + 1)
+print('{:.1f}'.format(v))
+u = 'a' if v else '{:.1f}'.format(v)
+j = ('{}' * 2).format(v, s)
+print('it\\'s "q"')
+g()
+`,
+  },
+  // steamicc/interfaces#245: the generator of a tuple, the start of a sum, and the parameters of a function
+  {
+    name: 'tuple-sum-and-max-keep-every-argument',
+    code: `a = 1
+b = 2
+m = max(a, b, 1)
+n = min(14, a)
+t = tuple(x for x in [1, 2])
+l = tuple([1, 2])
+s = sum([1, 2], 10)
+mm = max([a, b])
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `a = 1
+b = 2
+m = max(a, b, 1)
+n = min(14, a)
+t = tuple(x for x in [1, 2])
+l = tuple([1, 2])
+s = sum([1, 2], 10)
+mm = max([a, b])
+`,
+  },
+  {
+    name: 'star-and-keyword-parameters-are-kept',
+    code: `def f(*a, **k):
+    print(a)
+def g(x, *a, y=2, **k):
+    return x
+def h(x: int, y: float = 1.5) -> int:
+    return x
+def i(x, /, y, *, z):
+    return x
+f(1, 2, b=3)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(*a, **k):
+    print(a)
+
+def g(x, *a, y=2, **k):
+    return x
+
+def h(x: int, y: float = 1.5) -> int:
+    return x
+
+def i(x, /, y, *, z):
+    return x
+
+f(1, 2, b=3)
+`,
   },
   {
     // steamicc/interfaces#253: the generator renames the names of its reserved list.
@@ -6275,6 +6438,30 @@ valeurs = [lire_entrée(i) for i in range(2)]
 print(str(valeurs))
 `,
   },
+  // steamicc/interfaces#216: the screen is used by blocks and by a line kept as code: begin() is written once
+  {
+    name: 'screen-of-blocks-and-raw-code-begins-once',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+
+steami_screen.title('A')
+steami_screen.show()
+x, y = steami_screen.width, steami_screen.height
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    regenExact: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+
+steami_screen.title('A')
+steami_screen.show()
+x, y = steami_screen.width, steami_screen.height
+`,
+  },
   // steamicc/interfaces#343: a method named like a block that takes its name by its last part (`sleep`) was cut after
   // the dot and read as the bare call: the pause block, its argument lost, a load error and the rest of the program lost
   {
@@ -6514,6 +6701,146 @@ print(1)
     expectTypes: [],
     allowGeneric: true,
     regenOrder: ['"""Program."""\n', 'import os\n', 'from machine import Pin\n', 'print(str(1))\n'],
+  },
+  // steamicc/interfaces#347: `x = 2.0` was written `x = 2`, an integer
+  {
+    name: 'floats-with-a-whole-value-stay-floats',
+    code: `x = 2.0
+y = 1e3
+z = -3.0
+q = 2.5
+n = 2
+w = f(1.0, k=2.0)
+if x == 2.0:
+    n = (x + 1.0) / 4.0
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = 2.0
+y = 1e3
+z = -3.0
+q = 2.5
+n = 2
+w = f(1.0, k=2.0)
+if x == 2.0:
+    n = (x + 1.0) / 4.0
+`,
+  },
+  // steamicc/interfaces#347: a comment at the end of a line went to the next line, the one of a header was lost
+  {
+    name: 'comments-at-the-end-of-a-line-stay-there',
+    code: `def f(a):  # eighth
+    return a  # ninth
+
+x = 1  # first
+if x:  # second
+    print(str(x))  # third
+elif f(2):  # elif
+    pass  # nothing
+else:  # fourth
+    # own line in a body
+    print(str(2))
+# own line
+while x < 3:  # sixth
+    x = x + 1  # seventh
+try:  # try
+    f(1)
+except OSError:  # except
+    x = 2  # last
+f(1)  # tenth
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(a):  # eighth
+    return a  # ninth
+
+x = 1  # first
+if x:  # second
+    print(str(x))  # third
+elif f(2):  # elif
+    pass  # nothing
+else:  # fourth
+    # own line in a body
+    print(str(2))
+# own line
+while x < 3:  # sixth
+    x = x + 1  # seventh
+try:  # try
+    f(1)
+except OSError:  # except
+    x = 2  # last
+f(1)  # tenth
+`,
+  },
+  {
+    name: 'comments-after-an-import-a-global-and-an-instance',
+    code: `from machine import Pin  # the pin
+
+def g(b):  # head
+    global a  # glob
+    a = b
+
+p = Pin('P0', Pin.OUT)  # led
+a = 1
+
+while True:  # loop
+    p.on()  # on
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from machine import Pin  # the pin
+
+def g(b):  # head
+    global a  # glob
+    a = b
+
+p = Pin('P0', Pin.OUT)  # led
+a = 1
+
+while True:  # loop
+    p.on()  # on
+`,
+  },
+  // steamicc/interfaces#347: the docstring after the coding line was written after the imports
+  {
+    name: 'docstring-after-the-coding-line-stays-first',
+    code: `# -*- coding: utf-8 -*-
+"""Doc."""
+import os
+
+x = 1
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `# -*- coding: utf-8 -*-
+"""Doc."""
+import os
+
+x = 1
+`,
+  },
+  // steamicc/interfaces#347: a renamed variable read on a raw line that binds this name in a comprehension or a lambda
+  {
+    name: 'renamed-variable-beside-a-comprehension-of-the-same-name',
+    code: `sum = 4
+a, b = [sum for sum in range(3)], sum
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `sum = 4
+a, b = [sum for sum in range(3)], sum
+`,
+  },
+  {
+    name: 'renamed-variable-beside-a-lambda-of-the-same-name',
+    code: `sum = 4
+a, b = (lambda sum: sum + 1), sum
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `sum = 4
+a, b = (lambda sum: sum + 1), sum
+`,
   },
   // steamicc/interfaces#343: a comment inside the brackets of an expression: the operand after it was lost
   // (`x = 1 + # inside`), or the comment itself
@@ -7543,6 +7870,11 @@ try {
       name: 'a scroll after a clear and a show does not change the show of the clear',
       xml: seq(clear, show, stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`)),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\n"],
+    },
+    {
+      name: 'clear, title, scroll and text: each drawing outside the band is shown, the scroll adds none',
+      xml: seq(clear, title('A'), stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`), title('B')),
+      include: ["steami_screen.clear()\nsteami_screen.title('A')\nsteami_screen.show()\nsteami_screen.scroll('a')\nsteami_screen.title('B')\nsteami_screen.show()\n"],
     },
     // « exécuter le code python » (io_steami_exec): the text is written as a Python text, whatever it holds.
     {

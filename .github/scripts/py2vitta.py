@@ -1804,7 +1804,7 @@ def _whole_float(node: ast.expr) -> ast.expr | None:
 def _write_whole_floats_as_blocks_do(tree: ast.Module) -> None:
     """`x = 0.0` -> `x = float(0)` (steamicc/interfaces#153).
 
-    The number block writes 0 for 0.0, an int: `str(x)` and value(x) would then
+    The projects write 0 for 0.0, an int: `str(x)` and value(x) would then
     show 0 instead of 0.0. float(0) is the block « convertir … en flottant » around
     0, the same float. Only the value of an assignment to a name: the blocks
     write `/ 180.0` in their trigonometry and other literals elsewhere."""
@@ -3964,244 +3964,8 @@ def stable_xml(xml: str) -> str:
     return xml
 
 
-NODE_CDP_RUNNER = r'''
-import {readFile, writeFile} from 'node:fs/promises';
-import {setTimeout as delay} from 'node:timers/promises';
-
-const jobs = JSON.parse(await readFile(process.argv[2], 'utf8'));
-const pageUrl = new URL(process.env.STEAMI_URL);
-const devtoolsUrl = new URL(process.env.CHROME_DEVTOOLS_URL);
-pageUrl.searchParams.set('mode', 'mixed');
-pageUrl.searchParams.delete('simu');
-
-async function until(desc, pred, timeout = 25000) {
-  const end = Date.now() + timeout;
-  do {
-    try {
-      const val = await pred();
-      if (val) return val;
-    } catch {}
-    await delay(120);
-  } while (Date.now() < end);
-  throw new Error(desc + ' timed out');
-}
-
-await until('Chrome DevTools ready', async () => {
-  const r = await fetch(new URL('/json/version', devtoolsUrl), {signal: AbortSignal.timeout(1000)});
-  return r.ok;
-});
-
-const tabUrl = new URL('/json/new', devtoolsUrl);
-tabUrl.search = 'about:blank';
-const tab = await (await fetch(tabUrl, {method: 'PUT', signal: AbortSignal.timeout(5000)})).json();
-const socket = new WebSocket(tab.webSocketDebuggerUrl);
-const pending = new Map();
-let nextId = 0;
-socket.addEventListener('message', ev => {
-  const msg = JSON.parse(ev.data);
-  pending.get(msg.id)?.(msg);
-});
-await new Promise((resolve, reject) => {
-  const t = setTimeout(() => reject(new Error('WebSocket timeout')), 5000);
-  socket.addEventListener('open', () => {clearTimeout(t); resolve();}, {once: true});
-  socket.addEventListener('error', () => {clearTimeout(t); reject(new Error('WebSocket error'));}, {once: true});
-});
-
-function req(method, params = {}) {
-  const id = ++nextId;
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => {pending.delete(id); reject(new Error(method + ' timeout'));}, 25000);
-    pending.set(id, msg => {
-      clearTimeout(t);
-      pending.delete(id);
-      if (msg.error) reject(new Error(msg.error.message));
-      else resolve(msg.result);
-    });
-    socket.send(JSON.stringify({id, method, params}));
-  });
-}
-
-async function evalJs(expression) {
-  const res = await req('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
-  if (res.exceptionDetails) {
-    throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text);
-  }
-  return res.result.value;
-}
-
-try {
-  await req('Page.enable');
-  await req('Page.navigate', {url: pageUrl.toString()});
-  await until('Vittascience STeaMi ready', () => evalJs(`
-    Boolean(window.Blockly && Blockly.getMainWorkspace && Blockly.getMainWorkspace() && window.Python2Blocks && typeof CodeManager !== 'undefined')
-  `));
-  await evalJs('window.Python2Blocks.initParser()');
-
-  // Two phases, because the project header must carry the stable XML, which
-  // Python builds (see stable_xml): "convert" turns code into blocks, "verify"
-  // reloads the finished project file the way Vittascience opens it.
-  const phase = process.argv[3];
-  const results = [];
-  for (const job of jobs) {
-   // One failing job must not abort the batch (results are printed at the end).
-   try {
-    if (phase === 'verify') {
-      // Verify round-trip reload via Vittascience's own project header parser!
-      results.push(await evalJs(`(() => {
-        const content = ${JSON.stringify(job.projectFile)};
-        const headerRegExp = /"{3}([\\s\\S]*?)"{3}/;
-        const header = content.match(headerRegExp)[1].trim();
-        const blocksMatch = header.match(/Blocks:\\s*([\\s\\S]*?<\\/xml>)/);
-        const xml = blocksMatch ? blocksMatch[1].trim() : '';
-        const codeText = content.replace(headerRegExp, '').trim() + '\\n';
-        const ws = Blockly.getMainWorkspace();
-        ws.clear();
-        try {
-          CodeManager.getSharedInstance()._xmlToWorkspace(xml);
-          const codeBlock = Blockly.Python.workspaceToCode(ws);
-          // Line-based comparison: whitespace inside string literals matters (a
-          // fully whitespace-insensitive check hid indentation leaking into a
-          // triple-quoted subtitle). Trailing spaces and blank lines are ignored.
-          const norm = (s) => s.split('\\n').map((l) => l.replace(/\\s+$/, '')).filter((l) => l !== '').join('\\n');
-          const normA = norm(codeBlock);
-          const normB = norm(codeText);
-          const synced = normA === normB;
-          let diffHint = null;
-          if (!synced) {
-            let i = 0;
-            while (i < normA.length && i < normB.length && normA[i] === normB[i]) i++;
-            diffHint = 'at ' + i + ': reload=' + JSON.stringify(normA.slice(Math.max(0, i - 20), i + 40)) +
-              ' vs saved=' + JSON.stringify(normB.slice(Math.max(0, i - 20), i + 40));
-          }
-          return {
-            parsedXml: Boolean(xml),
-            reloadedBlocks: ws.getAllBlocks(false).length,
-            synced,
-            diffHint,
-          };
-        } catch (e) {
-          return { parsedXml: Boolean(xml), reloadedBlocks: 0, synced: false, error: String(e) };
-        }
-      })()`));
-      continue;
-    }
-    const conv = await evalJs(`(() => {
-      const p2b = window.Python2Blocks;
-      const ws = Blockly.getMainWorkspace();
-      const cm = CodeManager.getSharedInstance();
-      ws.clear();
-      p2b.storedDisabledBlocks = [];
-      p2b.code = ${JSON.stringify(job.normalizedCode)};
-      const injectErrors = [];
-      const origErr = console.error;
-      console.error = (...args) => {
-        injectErrors.push(args.map(a => (a && a.stack) ? a.stack : String(a)).join(' '));
-        origErr.apply(console, args);
-      };
-      try {
-        p2b.injectBlocks();
-      } finally {
-        console.error = origErr;
-      }
-      // Lay out top-level blocks into clean non-overlapping columns using real bounding boxes.
-      const topBlocks = ws.getTopBlocks(true);
-      if (topBlocks.length > 1) {
-        const primary = [];
-        const secondary = [];
-        for (const b of topBlocks) {
-          if (b.type === 'on_start' || b.type === 'forever') {
-            primary.push(b);
-          } else {
-            secondary.push(b);
-          }
-        }
-        // The start block, then the forever blocks in source order (#146). code2blocks
-        // creates the forever blocks in source order, and ws.getTopBlocks(false) keeps the
-        // creation order. ws.getTopBlocks(true) sorts by position: organizePrototypeBlocks
-        // only moves the first forever block, so the others would come before it.
-        const created = ws.getTopBlocks(false);
-        const rank = (b) => (b.type === 'on_start' ? -1 : created.indexOf(b));
-        primary.sort((a, b) => rank(a) - rank(b));
-        let yLeft = 20;
-        let maxLeftWidth = 0;
-        for (const b of primary) {
-          b.render?.();
-          const rect = b.getBoundingRectangle();
-          const width = rect ? (rect.right - rect.left) : b.getHeightWidth().width;
-          const height = rect ? (rect.bottom - rect.top) : b.getHeightWidth().height;
-          const pos = b.getRelativeToSurfaceXY();
-          b.moveBy(20 - pos.x, yLeft - pos.y);
-          maxLeftWidth = Math.max(maxLeftWidth, width);
-          yLeft += Math.ceil(height) + 60;
-        }
-        const xRight = primary.length ? Math.round(20 + maxLeftWidth + 80) : 20;
-        let yRight = 20;
-        for (const b of secondary) {
-          b.render?.();
-          const rect = b.getBoundingRectangle();
-          const height = rect ? (rect.bottom - rect.top) : b.getHeightWidth().height;
-          const pos = b.getRelativeToSurfaceXY();
-          b.moveBy(xRight - pos.x, yRight - pos.y);
-          yRight += Math.ceil(height) + 60;
-        }
-        // The code is generated in the order of ws.getTopBlocks(true): by y + x * sin(3°)
-        // of each block's bounding box. The forever blocks go down until they come after
-        // the last function, so the order is always: start block, functions, forever
-        // blocks, the order py2vitta's normalizer gives the objects (#145).
-        const scan = Math.sin(3 * Math.PI / 180);
-        const key = (b) => {
-          const rect = b.getBoundingRectangle();
-          return rect.top + scan * rect.left;
-        };
-        const forevers = primary.filter((b) => b.type === 'forever');
-        if (forevers.length && secondary.length) {
-          const last = Math.max(...secondary.map(key));
-          if (key(forevers[0]) <= last) {
-            const shift = Math.ceil(last - key(forevers[0])) + 20;
-            for (const b of forevers) b.moveBy(0, shift);
-          }
-        }
-      }
-      const allBlocks = ws.getAllBlocks(false);
-      const generic = allBlocks
-        .filter(b => /^(call_expression|untranslatable_)/.test(b.type))
-        .map(b => b.type + ': ' + (b.getFieldValue('NAME') || b.getFieldValue('CODE') || ''));
-      const xml = cm._workspaceToXml();
-      let regenCode = '';
-      let regenError = injectErrors.length && allBlocks.length === 0 ? injectErrors.join(' | ') : null;
-      try {
-        // Reload from serialized XML so generated code matches the exact order Vittascience produces on open.
-        ws.clear();
-        cm._xmlToWorkspace(xml);
-        regenCode = Blockly.Python.workspaceToCode(ws);
-      } catch (e) {
-        regenError = String(e);
-        regenCode = ${JSON.stringify(job.normalizedCode)};
-      }
-      return {
-        blockCount: allBlocks.length,
-        generic,
-        xml,
-        regenCode,
-        regenError,
-        injectErrors,
-      };
-    })()`);
-
-    results.push(conv);
-   } catch (e) {
-    const message = String(e && e.message || e);
-    results.push(phase === 'verify'
-      ? {parsedXml: false, reloadedBlocks: 0, synced: false, error: message}
-      : {error: 'conversion failed: ' + message});
-   }
-  }
-  console.log(JSON.stringify(results, null, 2));
-} finally {
-  socket.close();
-  await fetch(new URL('/json/close/' + tab.id, devtoolsUrl), {signal: AbortSignal.timeout(5000)}).catch(() => {});
-}
-'''
+# What runs in the editor page: the blocks of a program, and the reload of a saved project.
+PAGE_SCRIPT = Path(__file__).resolve().with_name("py2vitta-page.mjs")
 
 
 def run_runner_phase(command: list[str], env: dict, phase: str, attempts: int = 2) -> list[dict]:
@@ -4307,6 +4071,7 @@ def convert_files(
                 "mode": mode,
                 "toolbox": toolbox,
                 "normalizedCode": normalized,
+                "asWritten": as_written,
                 "dropped": normalizer.dropped,
             }
         )
@@ -4320,9 +4085,7 @@ def convert_files(
     with tempfile.TemporaryDirectory(prefix="py2vitta-", ignore_cleanup_errors=True) as tmp_str:
         tmp = Path(tmp_str)
         jobs_file = tmp / "jobs.json"
-        runner_file = tmp / "runner.mjs"
         jobs_file.write_text(json.dumps(jobs), encoding="utf-8")
-        runner_file.write_text(NODE_CDP_RUNNER, encoding="utf-8")
 
         http_log = (tmp / "http.log").open("w", encoding="utf-8")
         chrome_log = (tmp / "chrome.log").open("w", encoding="utf-8")
@@ -4364,7 +4127,7 @@ def convert_files(
             def run_phase(phase: str, phase_jobs: list[dict]) -> list[dict]:
                 jobs_file.write_text(json.dumps(phase_jobs), encoding="utf-8")
                 try:
-                    return run_runner_phase(["node", str(runner_file), str(jobs_file), phase], env, phase)
+                    return run_runner_phase(["node", str(PAGE_SCRIPT), str(jobs_file), phase], env, phase)
                 except RuntimeError:
                     http_log.close()
                     chrome_log.close()
