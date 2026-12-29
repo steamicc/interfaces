@@ -20,82 +20,11 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
+import {editorUrl, openTab, until} from './lib/steami-page.mjs';
 
 const {values: options} = parseArgs({options: {checkout: {type: 'boolean', default: false}}});
-const page = new URL(process.env.STEAMI_URL ?? 'http://127.0.0.1:8000/steami/');
-const devtools = new URL(process.env.CHROME_DEVTOOLS_URL ?? 'http://127.0.0.1:9222');
-for (const url of [page, devtools]) {
-  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-    throw new Error('The blocks-to-python test requires local HTTP services');
-  }
-}
-
-// intercept: {pattern, status, body} served instead of the requests matching pattern
-async function openTab(url, {intercept = null} = {}) {
-  const created = new URL('/json/new', devtools);
-  created.search = 'about:blank';
-  const response = await fetch(created, {method: 'PUT', signal: AbortSignal.timeout(5000)});
-  if (!response.ok) throw new Error('Cannot create Chrome tab: ' + response.status);
-  const tab = await response.json();
-  const socket = new WebSocket(tab.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener('open', resolve, {once: true});
-    socket.addEventListener('error', () => reject(new Error('Chrome websocket failed')), {once: true});
-  });
-  const pending = new Map();
-  let lastId = 0;
-  socket.addEventListener('message', event => {
-    const message = JSON.parse(event.data);
-    if (message.method === 'Fetch.requestPaused') {
-      send('Fetch.fulfillRequest', {
-        requestId: message.params.requestId, responseCode: intercept.status,
-        responseHeaders: [{name: 'Content-Type', value: 'text/javascript'}],
-        body: Buffer.from(intercept.body ?? '', 'utf8').toString('base64'),
-      }).catch((error) => console.error('intercepted request not answered:', error.message));
-    }
-    pending.get(message.id)?.(message);
-  });
-  async function send(method, params) {
-    const id = ++lastId;
-    const message = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(method + ' timed out')), 12000);
-      pending.set(id, reply => {
-        clearTimeout(timer);
-        pending.delete(id);
-        resolve(reply);
-      });
-      socket.send(JSON.stringify({id, method, params}));
-    });
-    if (message.error) throw new Error(message.error.message);
-    return message.result;
-  }
-  async function evaluate(expression) {
-    const result = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
-    if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    }
-    return result.result.value;
-  }
-  async function close() {
-    socket.close();
-    await fetch(new URL('/json/close/' + tab.id, devtools), {signal: AbortSignal.timeout(5000)});
-  }
-  if (intercept) await send('Fetch.enable', {patterns: [{urlPattern: intercept.pattern}]});
-  // wide enough for the toolbox, the flyout and the workspace side by side
-  await send('Emulation.setDeviceMetricsOverride', {width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false});
-  await send('Page.navigate', {url});
-  return {send, evaluate, close};
-}
-
-async function until(description, predicate, timeout = 60000) {
-  const end = Date.now() + timeout;
-  do {
-    const value = await predicate().catch(() => undefined);
-    if (value) return value;
-    await delay(200);
-  } while (Date.now() < end);
-  throw new Error(description + ' timed out');
-}
+// Wide enough for the toolbox, the flyout and the workspace side by side
+const VIEWPORT = {width: 1600, height: 1000};
 
 // Real mouse input: Blockly sees the same pointer events, focus changes and
 // drags as with a user's mouse.
@@ -237,8 +166,8 @@ const helpers = `window.__blocksTest = {
   },
 };`;
 
-async function openInterface(options, url = page.href) {
-  const tab = await openTab(url, options);
+async function openInterface(options, url = editorUrl()) {
+  const tab = await openTab(url, {viewport: VIEWPORT, ...options});
   await until('interface loading', () => tab.evaluate(`(() => {
     const loader = document.querySelector('#index-loader');
     return typeof Main !== 'undefined' && Boolean(Main.getCodeEditor()?.container)
@@ -364,9 +293,7 @@ function pythonErrors(programs) {
 }
 
 async function checkToolbox(revision) {
-  const url = new URL(page);
-  url.searchParams.set('board', revision);
-  const tab = await openInterface({}, url.href);
+  const tab = await openInterface({}, editorUrl({board: revision}));
   try {
     const label = 'toolbox ' + revision + ': ';
     // the toolbox may still be filled when the page is ready: read it again until it stops changing
