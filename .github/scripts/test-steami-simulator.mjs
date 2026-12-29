@@ -378,6 +378,36 @@ async function testFileErrors(revision, result) {
   }
 }
 
+// collections, and __import__() called by the program (steamicc/interfaces#388).
+async function testImports(revision, result) {
+  await testProgram(revision, result, 'imports', [
+    'from collections import OrderedDict, deque, namedtuple',
+    'Point = namedtuple("Point", ("x", "y"))',
+    'p = Point(1, 2)',
+    'assert (p.x, p.y, p[0], len(p)) == (1, 2, 1, 2)',
+    'last = deque((), 2)',
+    'for n in range(3):',
+    '    last.append(n)',
+    'assert (len(last), last.popleft(), last.popleft()) == (2, 1, 2)',
+    'assert list(OrderedDict([("b", 1), ("a", 2)])) == ["b", "a"]',
+    'import keyword',
+    'assert keyword.iskeyword("while") and not keyword.iskeyword("steami")',
+    'import math',
+    'assert __import__("math") is math',
+    'assert __import__("math", None, None, ("pi",)).pi == math.pi',
+    'assert __import__("math", {}, {}, ["pi"], 0).pi == math.pi',
+    'assert __import__("steami").Steami.release()',
+    'assert __import__("annexe").DOUBLE(4) == 8',
+    'for bad, expected in (("no_such_module", ImportError), (3, TypeError), ("", ValueError)):',
+    '    try:',
+    '        __import__(bad)',
+    '    except expected:',
+    '        pass',
+    '    else:',
+    '        raise AssertionError(bad)',
+  ], {'annexe.py': 'def DOUBLE(n):\n    return n * 2\n'});
+}
+
 async function testRandomBits(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -2164,6 +2194,7 @@ if (programMode) {
     await testRunIsolation(revision, isolationResult);
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
+      ['Import de collections et appel de __import__()', testImports],
       ['random.getrandbits comme sur la carte', testRandomBits],
       ['Fonctions appelées dans une compréhension de dictionnaire ou d’ensemble', testComprehensions],
       ['Bibliothèque jacdac sans module branché', testJacdac],
