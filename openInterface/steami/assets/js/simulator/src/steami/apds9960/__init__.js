@@ -29,7 +29,7 @@ const $builtinmodule = function () {
     };
 
     function readOptical(channel, fallback = 0) {
-        if (Simulator.Mosaic.steamiRelease === "V1c") {
+        if (!Simulator.Mosaic.hasSteamiChip("APDS9960")) {
             throw new Sk.builtin.OSError("[Errno 19] ENODEV");
         }
         const id = "steami-optical-" + channel;
@@ -57,7 +57,7 @@ const $builtinmodule = function () {
         register($loc, "__init__", ["self", "i2c", "address", "valid_id"], function (self, i2c, address) {
             Sk.builtin.pyCheckArgsLen("__init__", arguments.length, 2, 4);
             const addr = js(address);
-            if (Simulator.Mosaic.steamiRelease === "V1c" || addr !== 0x39) {
+            if (!Simulator.Mosaic.hasSteamiChip("APDS9960") || addr !== 0x39) {
                 throw new Sk.builtin.OSError("[Errno 19] ENODEV");
             }
             self.i2c = i2c;
@@ -181,7 +181,7 @@ const $builtinmodule = function () {
         });
 
         register($loc, "is_gesture_available", ["self"], self => {
-            if (Simulator.Mosaic.steamiRelease === "V1c") {
+            if (!Simulator.Mosaic.hasSteamiChip("APDS9960")) {
                 throw new Sk.builtin.OSError("[Errno 19] ENODEV");
             }
             return py(Boolean(self.powered && self.gesture_enabled
@@ -191,7 +191,7 @@ const $builtinmodule = function () {
 
         // The gesture waits in the simulator: there is nothing to wait for.
         register($loc, "gesture", ["self", "timeout_ms"], self => {
-            if (Simulator.Mosaic.steamiRelease === "V1c") {
+            if (!Simulator.Mosaic.hasSteamiChip("APDS9960")) {
                 throw new Sk.builtin.OSError("[Errno 19] ENODEV");
             }
             if (!self.powered || !self.gesture_enabled) {

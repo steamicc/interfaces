@@ -2,7 +2,7 @@
 
 from math import log
 from time import ticks_diff, ticks_ms
-from steami import Humidity, Pressure, Steami, Temperature
+from steami import Humidity, Pressure, Temperature, _has_chip
 from bme280.const import FILTER_16, FILTER_OFF, OSRS_SKIP, OSRS_X16
 from bme280.exceptions import BME280NotFound
 
@@ -12,7 +12,7 @@ class BME280:
 
     def __init__(self, i2c, address=0x76):
         bus = getattr(i2c, "_bus", 1)
-        internal_ok = bus == 1 and Steami.release_name() == "V1c" and address == 0x76
+        internal_ok = bus == 1 and _has_chip("BME280") and address == 0x76
         external_ok = bus == 3 and address in (0x76, 0x77)
         if not (internal_ok or external_ok):
             raise BME280NotFound("BME280 not found at address 0x%02X" % address)
