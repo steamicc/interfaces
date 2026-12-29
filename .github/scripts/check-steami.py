@@ -26,6 +26,8 @@ FLASHER = "/openInterface/steami/assets/js/serial/SteamiUsbFlasher.js"
 LIBRARY_LIST = "/openInterface/steami/assets/js/constants/main/libraries.js"
 LIBRARIES = "/openInterface/steami/assets/js/serial/SteamiLibraries.js"
 CONNECTION = "/openInterface/steami/assets/js/serial/SteamiInterfaceConnection.js"
+API = "/openInterface/steami/assets/js/constants/steami_api.js"
+AUTOCOMPLETE = "/openInterface/steami/assets/js/autocomplete/tree.js"
 COMMUNICATION = ("definitions", "generators")
 JQUERY_BOUND = ("serial-send",)
 
@@ -82,7 +84,7 @@ def check_entry_point(path):
             f"{path.relative_to(ROOT)}: no inline onclick on #{', #'.join(entry.inline_onclick)}, InterfaceInit binds it"
         )
 
-    required = (INIT, DAPLINK, VERSION, FLASHER, LIBRARY_LIST, LIBRARIES, CONNECTION)
+    required = (INIT, API, DAPLINK, VERSION, FLASHER, LIBRARY_LIST, LIBRARIES, CONNECTION)
     required += tuple(
         f"/openInterface/steami/assets/js/blocks/{kind}/specific/communication.js"
         for kind in COMMUNICATION
@@ -97,6 +99,8 @@ def check_entry_point(path):
         raise SystemExit(f"{path.relative_to(ROOT)}: incorrect firmware script order")
     if not entry.scripts.index(LIBRARY_LIST) < entry.scripts.index(LIBRARIES) < entry.scripts.index(CONNECTION):
         raise SystemExit(f"{path.relative_to(ROOT)}: incorrect library script order")
+    if not entry.scripts.index(API) < entry.scripts.index(AUTOCOMPLETE):
+        raise SystemExit(f"{path.relative_to(ROOT)}: the catalogue must load before the autocompletion")
     if entry.scripts.index(DAPLINK) > entry.scripts.index(FLASHER):
         raise SystemExit(f"{path.relative_to(ROOT)}: DAPLink must load before the flasher")
 

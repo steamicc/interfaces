@@ -45,8 +45,8 @@ DUMP_TREE = """
 const fs = require("fs");
 const vm = require("vm");
 const context = {};
-vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8")
-    + "\\n;this.__trees = getSpecificCompleterTrees();", context);
+const source = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8")).join("\\n");
+vm.runInNewContext(source + "\\n;this.__trees = getSpecificCompleterTrees();", context);
 // A function left in an entry (a description, say) would vanish from JSON.
 process.stdout.write(JSON.stringify(context.__trees,
     (key, value) => typeof value === "function" ? "<function>" : value));
@@ -70,7 +70,7 @@ def load_catalogue(api=API, model=BOARD_MODEL):
 
 
 def load_tree(path):
-    out = subprocess.run(["node", "-e", DUMP_TREE, str(path)], check=True, capture_output=True, text=True)
+    out = subprocess.run(["node", "-e", DUMP_TREE, str(API), str(path)], check=True, capture_output=True, text=True)
     return json.loads(out.stdout)
 
 
