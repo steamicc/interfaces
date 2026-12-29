@@ -186,3 +186,15 @@ Object.assign(FUNCTIONS, {
     DEF_TEXT_CAESAR_CIPHER: FUNCTIONS_STEAMI.CAESAR_CIPHER,
     DEF_TEXT_CAESAR_CIPHER_BRUTE_FORCE: FUNCTIONS_STEAMI.CAESAR_CIPHER_BRUTE_FORCE,
 });
+
+// The common cipher and decipher blocks import math, which their helpers do not use: only the generation of the keys
+// needs it, for the primality test (steamicc/interfaces#234).
+for (const [name, helper, emptyKey] of [["cipher", "CIPHER", "(3233, 17)"], ["decipher", "DECIPHER", "(3233, 2753)"]]) {
+    Blockly.Python[`math_RSA_${name}_message`] = function (block) {
+        Blockly.Python.addFunction("mod_pow", FUNCTIONS.DEF_MATH_MOD_POW);
+        Blockly.Python.addFunction(`RSA_${name}_message`, FUNCTIONS[`DEF_MATH_RSA_${helper}_MESSAGE`]);
+        const message = Blockly.Python.valueToCode(block, "MESSAGE", Blockly.Python.ORDER_NONE) || "''";
+        const key = Blockly.Python.valueToCode(block, "KEY", Blockly.Python.ORDER_NONE) || emptyKey;
+        return [`math_RSA_${name}_message(${message}, ${key})`, Blockly.Python.ORDER_FUNCTION_CALL];
+    };
+}
