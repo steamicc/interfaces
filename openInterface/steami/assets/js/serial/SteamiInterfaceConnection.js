@@ -145,8 +145,8 @@
 		conn._firmwareUpdateDeferred = false;
 		conn._steamiProgressBar = null;
 		// Held while an upload, the REPL opening or the file panel opening prepares the
-		// board (probes, version check, /flash), so that two of them never hook the REPL
-		// output at the same time. Cleared on disconnection in case a flow never ends.
+		// board (probes, version check, /flash), so that two of them never send commands
+		// at the same time. Cleared on disconnection in case a flow never ends.
 		conn._steamiLock = null;
 		conn._relaunchGetter = false;
 
@@ -240,15 +240,11 @@
 
 			const repl = this.repl;
 			let bannerSeen = false;
-			const origPrint = repl._printResponseOnConsole;
-			if (typeof origPrint === 'function') {
-				repl._printResponseOnConsole = function (response) {
-					if (firmwareVersion && firmwareVersion.isMicroPythonBanner(response)) {
-						bannerSeen = true;
-					}
-					return origPrint.call(this, response);
-				};
-			}
+			const stopWatching = repl.watchOutput((text) => {
+				if (firmwareVersion && firmwareVersion.isMicroPythonBanner(text)) {
+					bannerSeen = true;
+				}
+			});
 
 			const sendInterrupt = async () => {
 				if (!this.serial?.isConnected || !this.repl) return;
@@ -288,9 +284,7 @@
 				console.error(e);
 				return { status: this.serial?.isConnected ? 'busy' : 'disconnected' };
 			} finally {
-				if (typeof origPrint === 'function') {
-					repl._printResponseOnConsole = origPrint;
-				}
+				stopWatching();
 			}
 		};
 
@@ -303,43 +297,12 @@
 				return { ok: false, version: null };
 			}
 
-			const repl = this.repl;
-			let parsed = { found: false, version: null };
-			const origPrint = repl._printResponseOnConsole;
-			if (typeof origPrint === 'function') {
-				repl._printResponseOnConsole = function (response) {
-					const str = String(response || '');
-					if (str.includes('steami.version')) {
-						this.isCommand = false;
-						return;
-					}
-					if (str.includes(firmwareVersion.VERSION_MARKER)) {
-						const result = firmwareVersion.parseVersionOutput(str);
-						if (result.found) {
-							parsed = result;
-						}
-						return;
-					}
-					return origPrint.call(this, response);
-				};
-			}
-
 			try {
-				await repl.write(VERSION_PROBE_CMD + repl.END_MPY_CMD);
-				const done = await this._waitUntil(
-					() => !this.serial?.isConnected || (parsed.found && this.repl?.isOpen),
-					timings.versionTimeoutMs
-				);
-				if (!done || !parsed.found) {
-					return { ok: false, version: null };
-				}
-				return { ok: true, version: parsed.version };
+				const { ok, lines } = await this.repl.exec(VERSION_PROBE_CMD, { timeoutMs: timings.versionTimeoutMs });
+				const { found, version } = firmwareVersion.parseVersionOutput(lines.join('\n'));
+				return ok && found ? { ok: true, version } : { ok: false, version: null };
 			} catch (e) {
 				return { ok: false, version: null };
-			} finally {
-				if (typeof origPrint === 'function') {
-					repl._printResponseOnConsole = origPrint;
-				}
 			}
 		};
 
@@ -363,15 +326,12 @@
 			}
 			const repl = this.repl;
 			let rawBanners = 0;
-			const origPrint = repl._printResponseOnConsole;
-			if (typeof origPrint === 'function') {
-				repl._printResponseOnConsole = function (response) {
-					if (String(response || '').includes(RAW_REPL_BANNER)) {
-						rawBanners += 1;
-					}
-					this.isCommand = false;
-				};
-			}
+			const stopWatching = repl.watchOutput((text) => {
+				if (text.includes(RAW_REPL_BANNER)) {
+					rawBanners += 1;
+				}
+				return true;
+			});
 			const connected = () => this.serial?.isConnected;
 			try {
 				await repl.write('\x03');
@@ -396,9 +356,7 @@
 				console.error(e);
 				return { status: 'failed' };
 			} finally {
-				if (typeof origPrint === 'function') {
-					repl._printResponseOnConsole = origPrint;
-				}
+				stopWatching();
 			}
 		};
 
@@ -434,45 +392,13 @@
 				return { ok: false, error: 'REPL not open' };
 			}
 
-			const repl = this.repl;
-			let result = null;
-			const origPrint = repl._printResponseOnConsole;
-			if (typeof origPrint === 'function') {
-				repl._printResponseOnConsole = function (response) {
-					const str = String(response || '');
-					if (str.includes(FS_MARKER)) {
-						const match = str.match(new RegExp(FS_MARKER + ' (OK|ERR)(?: (.*))?'));
-						if (match) {
-							result = match[1] === 'OK'
-								? { ok: true, error: null }
-								: { ok: false, error: (match[2] || '').trim() };
-						} else {
-							// Echo of the command itself
-							this.isCommand = false;
-						}
-						return;
-					}
-					return origPrint.call(this, response);
-				};
-			}
-
 			try {
-				const cmd = checkMainWritable ? FS_PREPARE_CMD : FS_CHDIR_CMD;
-				await repl.write(cmd + repl.END_MPY_CMD);
-				const done = await this._waitUntil(
-					() => !this.serial?.isConnected || (result !== null && this.repl?.isOpen),
-					timings.fsCheckTimeoutMs
-				);
-				if (!done || !result) {
-					return { ok: false, error: 'no answer from the board' };
-				}
-				return result;
+				const { ok, lines } = await this.repl.exec(checkMainWritable ? FS_PREPARE_CMD : FS_CHDIR_CMD, { timeoutMs: timings.fsCheckTimeoutMs });
+				const answer = ok && lines.join('\n').match(new RegExp(FS_MARKER + ' (OK|ERR)(?: (.*))?'));
+				if (!answer) return { ok: false, error: 'no answer from the board' };
+				return answer[1] === 'OK' ? { ok: true, error: null } : { ok: false, error: (answer[2] || '').trim() };
 			} catch (e) {
 				return { ok: false, error: String(e && e.message || e) };
-			} finally {
-				if (typeof origPrint === 'function') {
-					repl._printResponseOnConsole = origPrint;
-				}
 			}
 		};
 
@@ -537,16 +463,16 @@
 			};
 			const command = (text) => run(() => repl.write(text + repl.END_MPY_CMD), text);
 
-			const origPrint = repl._printResponseOnConsole;
+			let stopWatching = null;
 			const origDelay = repl.readingDelay;
 			let progressBar = null;
 			try {
 				// Kept out of the console: about a hundred commands
-				repl._printResponseOnConsole = function (response) {
-					const received = steamiLibraries.parseAnswer(String(response || ''));
+				stopWatching = repl.watchOutput((text) => {
+					const received = steamiLibraries.parseAnswer(text);
 					if (received?.number === number) answer = received;
-					this.isCommand = false;
-				};
+					return true;
+				});
 				repl.readingDelay = Math.min(origDelay, LIBRARY_READING_DELAY_MS);
 				await run(() => repl.sendPasteCommand(steamiLibraries.HELPER));
 				if (ask) {
@@ -610,7 +536,7 @@
 				}
 				return false;
 			} finally {
-				repl._printResponseOnConsole = origPrint;
+				stopWatching?.();
 				repl.readingDelay = origDelay;
 				progressBar?.hideProgressBar();
 			}

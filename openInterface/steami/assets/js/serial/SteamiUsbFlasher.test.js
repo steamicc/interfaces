@@ -11,6 +11,7 @@ const vm = require('vm');
 const firmwareVersionHelper = require('./SteamiFirmwareVersion.js');
 const flasher = require('./SteamiUsbFlasher.js');
 const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
+const { plugFakeBoard } = require('./fakeSteamiBoard.js');
 
 const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
 const readFirmwareConstant = (name) => {
@@ -410,63 +411,11 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 	const closedModals = [];
 	const consoleMessages = [];
 	const progressUpdates = [];
-	let currentMode = mode;
-
-	const fakeReplFactory = () => {
-		const repl = {
-			END_MPY_CMD: '\r\n',
-			isOpen: false,
-			isRawOpen: false,
-			isLoopClosed: false,
-			isCommand: false,
-			buffer: '',
-			Queue: { reset() {} },
-			progressBar: {
-				displayProgressBar(d) {
-					events.push(`progress.show:${d}`);
-				},
-				updateProgressBar(p) {
-					progressUpdates.push(p);
-				},
-				hideProgressBar() {
-					events.push('progress.hide');
-				}
-			},
-			setRepl(v) {
-				this.isOpen = v;
-			},
-			_printResponseOnConsole(resp) {
-				events.push(`repl.print:${resp}`);
-			},
-			async write(cmd) {
-				events.push(`repl.write:${JSON.stringify(cmd)}`);
-				if (cmd.includes('\x03')) {
-					if (currentMode === 'up-to-date' || currentMode === 'outdated' || currentMode === 'dev') {
-						this.isOpen = true;
-					} else if (currentMode === 'busy') {
-						this._printResponseOnConsole('MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55\r\n');
-					}
-				} else if (cmd.includes('__STEAMI_FS__')) {
-					// Answer of the /flash preparation command sent before an upload
-					this.isCommand = true;
-					this._printResponseOnConsole(cmd);
-					this.isOpen = false;
-					if (fsMode === 'ok') {
-						this._printResponseOnConsole('__STEAMI_FS__ OK\r\n');
-					} else if (fsMode === 'error') {
-						this._printResponseOnConsole("__STEAMI_FS__ ERR OSError(19,)\r\n");
-					}
-					this.isOpen = true;
-				} else if (cmd.includes('steami.version')) {
-					this.isCommand = true;
-					this._printResponseOnConsole(cmd);
-					this.isOpen = false;
-					this._printResponseOnConsole(`__STEAMI_V__ ${version === null ? 'None' : version}\r\n`);
-					this.isOpen = true;
-				}
-			}
-		};
-		return repl;
+	const state = { mode, version, fsMode, resetMode: 'ok', writeError: null };
+	const progressBar = {
+		displayProgressBar(d) { events.push(`progress.show:${d}`); },
+		updateProgressBar(p) { progressUpdates.push(p); },
+		hideProgressBar() { events.push('progress.hide'); }
 	};
 
 	const conn = {
@@ -478,12 +427,12 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 			port: null,
 			async close() {
 				events.push('serial.close');
-				this.isConnected = false;
-				this.port = null;
+				this.reset();
 			},
 			reset() {
 				this.isConnected = false;
 				this.port = null;
+				this.hasToClose = false;
 			}
 		},
 		repl: null,
@@ -494,7 +443,7 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 			events.push('connectBoard');
 			this.serial.isConnected = true;
 			this.serial.port = { fake: true };
-			this.repl = fakeReplFactory();
+			plugFakeBoard(this, { state, events, progressBar });
 		},
 		async uploadPython() {
 			events.push('baseUploadPython');
@@ -530,8 +479,8 @@ function createMockConnection({ mode = 'up-to-date', version = firmwareVersion, 
 			onProgress?.(0.5);
 			onProgress?.(1.0);
 			// After flashing, the board now runs up-to-date MicroPython!
-			currentMode = 'up-to-date';
-			version = firmwareVersion;
+			state.mode = 'up-to-date';
+			state.version = firmwareVersion;
 		}
 	};
 
@@ -615,8 +564,8 @@ async function testConnectionFlows() {
 			assert.ok(errors[0].msg.includes('OSError(19,)'));
 		}
 		assert.strictEqual(ctx.consoleMessages.some((m) => m.color === 'success'), false);
-		// The REPL print hook is restored
-		assert.strictEqual(ctx.conn.repl._printResponseOnConsole.name, '_printResponseOnConsole');
+		// The output of the board reaches the console again
+		assert.strictEqual(ctx.conn.repl._outputWatchers.size, 0);
 	}
 
 	// 2. Missing firmware -> opens modal -> user clicks Install -> flashes via WebUSB -> reconnects & resumes upload
