@@ -6296,6 +6296,30 @@ valeurs = [lire_entrée(i) for i in range(2)]
 print(str(valeurs))
 `,
   },
+  // steamicc/interfaces#216: the screen is used by blocks and by a line kept as code: begin() is written once
+  {
+    name: 'screen-of-blocks-and-raw-code-begins-once',
+    code: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+
+steami_screen.title('A')
+steami_screen.show()
+x, y = steami_screen.width, steami_screen.height
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    regenExact: `from steami import Screen
+
+steami_screen = Screen()
+steami_screen.begin()
+
+steami_screen.title('A')
+steami_screen.show()
+x, y = steami_screen.width, steami_screen.height
+`,
+  },
   // steamicc/interfaces#343: a method named like a block that takes its name by its last part (`sleep`) was cut after
   // the dot and read as the bare call: the pause block, its argument lost, a load error and the rest of the program lost
   {
@@ -7704,6 +7728,11 @@ try {
       name: 'a scroll after a clear and a show does not change the show of the clear',
       xml: seq(clear, show, stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`)),
       include: ["steami_screen.clear()\nsteami_screen.show()\nsteami_screen.scroll('a')\n"],
+    },
+    {
+      name: 'clear, title, scroll and text: each drawing outside the band is shown, the scroll adds none',
+      xml: seq(clear, title('A'), stmt('display_steami_scrollText', `<value name="TEXT">${textXml('a')}</value>`), title('B')),
+      include: ["steami_screen.clear()\nsteami_screen.title('A')\nsteami_screen.show()\nsteami_screen.scroll('a')\nsteami_screen.title('B')\nsteami_screen.show()\n"],
     },
     // « exécuter le code python » (io_steami_exec): the text is written as a Python text, whatever it holds.
     {
