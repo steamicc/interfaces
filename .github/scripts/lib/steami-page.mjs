@@ -128,7 +128,7 @@ export async function openEditor(params = {mode: 'mixed'}, options = {}) {
   const tab = await openTab(editorUrl(params), options);
   try {
     await until('STeaMi editor', () => tab.evaluate(() => Boolean(window.Blockly?.getMainWorkspace?.()
-      && typeof CodeManager !== 'undefined' && window.Python2Blocks && Blockly.VittaScreenshot?.workspaceSvg)), 30000);
+      && typeof CodeManager !== 'undefined' && window.Python2Blocks && window.SteamiRoundTrip && Blockly.VittaScreenshot?.workspaceSvg)), 30000);
     await tab.evaluate(() => window.Python2Blocks.initParser());
   } catch (error) {
     await tab.close();

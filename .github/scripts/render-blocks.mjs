@@ -54,10 +54,8 @@ try {
     try {
       const xml = blocksXml(await readFile(file, 'utf8'), file);
       const svg = await tab.evaluate(async (project) => {
-        const cm = CodeManager.getSharedInstance();
         const ws = Blockly.getMainWorkspace();
-        ws.clear();
-        cm._xmlToWorkspace(project);
+        SteamiRoundTrip.openBlocks(project);
         ws.cleanUp();
         // let the renderer finish (block sizes depend on the text measures)
         await new Promise(resolve => setTimeout(resolve, 300));

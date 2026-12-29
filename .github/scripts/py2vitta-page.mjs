@@ -8,120 +8,35 @@ import {openEditor} from './lib/steami-page.mjs';
 const [jobsFile, phase] = process.argv.slice(2);
 const jobs = JSON.parse(await readFile(jobsFile, 'utf8'));
 
-// Page side, sent as text: turns a program into blocks, lays them out and gives back their XML and their Python.
+// Page side, sent as text: turns a program into blocks and gives back their XML and their Python.
 // The projects keep the whole floats as integers (f(2.0) becomes f(2)), as they always were; asWritten (--raw) shows
 // what the editor writes (steamicc/interfaces#347).
 function convert(source, asWritten) {
-  const p2b = window.Python2Blocks;
-  const ws = Blockly.getMainWorkspace();
-  const cm = CodeManager.getSharedInstance();
-  ws.clear();
-  p2b.storedDisabledBlocks = [];
-  p2b.steamiWholeFloatsAsIntegers = !asWritten;
-  p2b.code = source;
-  const injectErrors = [];
-  const origErr = console.error;
-  console.error = (...args) => {
-    injectErrors.push(args.map(a => (a && a.stack) ? a.stack : String(a)).join(' '));
-    origErr.apply(console, args);
-  };
-  try {
-    p2b.injectBlocks();
-  } finally {
-    console.error = origErr;
-  }
-  // Lay out top-level blocks into clean non-overlapping columns using real bounding boxes.
-  const topBlocks = ws.getTopBlocks(true);
-  if (topBlocks.length > 1) {
-    const primary = [];
-    const secondary = [];
-    for (const b of topBlocks) {
-      if (b.type === 'on_start' || b.type === 'forever') {
-        primary.push(b);
-      } else {
-        secondary.push(b);
-      }
-    }
-    // The start block, then the forever blocks in source order (#146). code2blocks
-    // creates the forever blocks in source order, and ws.getTopBlocks(false) keeps the
-    // creation order. ws.getTopBlocks(true) sorts by position: organizePrototypeBlocks
-    // only moves the first forever block, so the others would come before it.
-    const created = ws.getTopBlocks(false);
-    const rank = (b) => (b.type === 'on_start' ? -1 : created.indexOf(b));
-    primary.sort((a, b) => rank(a) - rank(b));
-    let yLeft = 20;
-    let maxLeftWidth = 0;
-    for (const b of primary) {
-      b.render?.();
-      const rect = b.getBoundingRectangle();
-      const width = rect ? (rect.right - rect.left) : b.getHeightWidth().width;
-      const height = rect ? (rect.bottom - rect.top) : b.getHeightWidth().height;
-      const pos = b.getRelativeToSurfaceXY();
-      b.moveBy(20 - pos.x, yLeft - pos.y);
-      maxLeftWidth = Math.max(maxLeftWidth, width);
-      yLeft += Math.ceil(height) + 60;
-    }
-    const xRight = primary.length ? Math.round(20 + maxLeftWidth + 80) : 20;
-    let yRight = 20;
-    for (const b of secondary) {
-      b.render?.();
-      const rect = b.getBoundingRectangle();
-      const height = rect ? (rect.bottom - rect.top) : b.getHeightWidth().height;
-      const pos = b.getRelativeToSurfaceXY();
-      b.moveBy(xRight - pos.x, yRight - pos.y);
-      yRight += Math.ceil(height) + 60;
-    }
-    // The code is generated in the order of ws.getTopBlocks(true): by y + x * sin(3°)
-    // of each block's bounding box. The forever blocks go down until they come after
-    // the last function, so the order is always: start block, functions, forever
-    // blocks, the order py2vitta's normalizer gives the objects (#145).
-    const scan = Math.sin(3 * Math.PI / 180);
-    const key = (b) => {
-      const rect = b.getBoundingRectangle();
-      return rect.top + scan * rect.left;
-    };
-    const forevers = primary.filter((b) => b.type === 'forever');
-    if (forevers.length && secondary.length) {
-      const last = Math.max(...secondary.map(key));
-      if (key(forevers[0]) <= last) {
-        const shift = Math.ceil(last - key(forevers[0])) + 20;
-        for (const b of forevers) b.moveBy(0, shift);
-      }
-    }
-  }
-  const allBlocks = ws.getAllBlocks(false);
-  const generic = allBlocks
-    .filter(b => /^(call_expression|untranslatable_)/.test(b.type))
-    .map(b => b.type + ': ' + (b.getFieldValue('NAME') || b.getFieldValue('CODE') || ''));
-  const xml = cm._workspaceToXml();
+  const {xml, blockTypes, untranslated, warnings} = SteamiRoundTrip.toBlocks(source, {columns: true, wholeFloatsAsIntegers: !asWritten});
   let regenCode = '';
-  let regenError = injectErrors.length && allBlocks.length === 0 ? injectErrors.join(' | ') : null;
+  let regenError = warnings.length && blockTypes.length === 0 ? warnings.join(' | ') : null;
   try {
     // Reload from serialized XML so generated code matches the exact order Vittascience produces on open.
-    ws.clear();
-    cm._xmlToWorkspace(xml);
-    regenCode = Blockly.Python.workspaceToCode(ws);
+    regenCode = SteamiRoundTrip.toPython(xml).code;
   } catch (e) {
     regenError = String(e);
     regenCode = source;
   }
   return {
-    blockCount: allBlocks.length,
-    generic,
+    blockCount: blockTypes.length,
+    generic: untranslated,
     xml,
     regenCode,
     regenError,
-    injectErrors,
+    injectErrors: warnings,
   };
 }
 
 // Page side: the Python of a saved project, and how many blocks it has.
 function reload(xml) {
-  const ws = Blockly.getMainWorkspace();
-  ws.clear();
   try {
-    CodeManager.getSharedInstance()._xmlToWorkspace(xml);
-    return {code: Blockly.Python.workspaceToCode(ws), blocks: ws.getAllBlocks(false).length};
+    const {code, blockTypes} = SteamiRoundTrip.toPython(xml);
+    return {code, blocks: blockTypes.length};
   } catch (e) {
     return {error: String(e)};
   }
