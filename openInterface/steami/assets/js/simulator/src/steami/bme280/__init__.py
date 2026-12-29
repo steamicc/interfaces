@@ -24,6 +24,7 @@ class BME280:
         self._period = None
         self._sample = None
         self._sample_time = 0
+        self._skipped = [False, False, False]
 
     def set_temp_offset(self, offset_c):
         self._temp_gain = 1.0
@@ -43,9 +44,14 @@ class BME280:
 
     def set_oversampling(self, temperature=None, pressure=None, humidity=None):
         # The controls supply compensated readings rather than raw ADC samples.
-        for value in (temperature, pressure, humidity):
+        values = (temperature, pressure, humidity)
+        for value in values:
             if value is not None and value not in range(OSRS_SKIP, OSRS_X16 + 1):
                 raise ValueError("Invalid BME280 oversampling setting")
+        for index, value in enumerate(values):
+            if value is not None:
+                self._skipped[index] = value == OSRS_SKIP
+        self._sample = None
 
     def set_iir_filter(self, coefficient):
         if coefficient not in range(FILTER_OFF, FILTER_16 + 1):
@@ -53,7 +59,10 @@ class BME280:
 
     def read_one_shot(self):
         self._sample_time = ticks_ms()
-        self._sample = (self._temperature.read() * self._temp_gain + self._temp_offset), self._pressure.read(), self._humidity.read()
+        sample = (self._temperature.read() * self._temp_gain + self._temp_offset, self._pressure.read(), self._humidity.read())
+        # As the driver: a disabled channel is nan, and all of them without the temperature.
+        self._sample = tuple([float("nan") if self._skipped[0] or skipped else value
+                              for value, skipped in zip(sample, self._skipped)])
         return self._sample
 
     def read(self):

@@ -59,6 +59,7 @@ const $builtinmodule = function () {
             self.address = address;
             self.powered = true;
             self.rangeStatus = 255;
+            self.budgetMs = 100;
             return oneShot(self);
         }, [integer(0x29)]);
         method("set_continuous", ["budget_ms", "period_ms", "mode"], (self, budget, period, mode) => {
@@ -75,13 +76,18 @@ const $builtinmodule = function () {
                 throw new Sk.builtin.ValueError("period_ms must be budget_ms to 1000");
             }
             stop(self);
-            self.periodMs = periodMs;
-            self.maxMm = range === "short" ? shortMaxMm : Infinity;
-            return start(self);
+            // As the driver: the measure under way ends before the new settings.
+            return Sk.misceval.chain(Simulator.sleep_ms(self.budgetMs + 10, 0), () => {
+                self.budgetMs = budgetMs;
+                self.periodMs = periodMs;
+                self.maxMm = range === "short" ? shortMaxMm : Infinity;
+                return start(self);
+            });
         }, [integer(100), none, new Sk.builtin.str("long")]);
         method("device_id", [], self => integer(self.powered ? 0xEACC : 0));
         method("reset", [], self => {
             self.powered = true;
+            self.budgetMs = 100;
             return oneShot(self);
         });
         method("power_off", [], self => {
