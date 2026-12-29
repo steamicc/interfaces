@@ -581,7 +581,7 @@ test('a board that stops answering after the soft reset is restarted by a serial
 
 test('a board already stuck is restarted before the firmware dialog or the Reset message', async () => {
 	for (const mode of ['hung', 'busy']) {
-		for (const [action, done] of [['uploadPython', 'baseUploadPython'], ['openRepl', 'baseOpenRepl:true'], ['toggleFileSystem', 'fs.refresh']]) {
+		for (const [action, done] of [['uploadPython', 'baseUploadPython'], ['openRepl', 'baseOpenRepl:false'], ['toggleFileSystem', 'fs.refresh']]) {
 			const ctx = await connected({ mode, breakMode: 'restarts' });
 			await ctx.conn[action]();
 			assert.strictEqual(count(ctx.events, 'board.break:true'), 1, mode);
@@ -591,6 +591,14 @@ test('a board already stuck is restarted before the firmware dialog or the Reset
 			assertConsoleGivenBack(ctx);
 		}
 	}
+});
+
+test('"Later" on an outdated firmware, after a restart, opens the REPL without running main.py', async () => {
+	const ctx = await connected({ mode: 'hung', version: 'v0.29.0', breakMode: 'restarts' });
+	await ctx.conn.openRepl();
+	assert.ok(ctx.events.includes('modal.open:modal-steami-firmware'));
+	await ctx.dom.elements['steami-firmware-continue-btn'].onclick();
+	assert.deepStrictEqual(ctx.events.filter((e) => e.startsWith('baseOpenRepl')), ['baseOpenRepl:false']);
 });
 
 test('a break that changes nothing, or that the port refuses, is tried once and keeps the message of before', async () => {

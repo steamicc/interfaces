@@ -152,6 +152,7 @@
 		// at the same time. Cleared on disconnection in case a flow never ends.
 		conn._steamiLock = null;
 		conn._relaunchGetter = false;
+		conn._boardRestarts = 0;
 
 		conn._getProgressBar = function () {
 			if (this.repl && this.repl.progressBar) {
@@ -395,6 +396,7 @@
 				repl.isPasteMode = false;
 				repl.buffer = '';
 				this._forgetBoardState();
+				this._boardRestarts++;
 				await sleep(timings.bootWaitMs);
 				stopWatching();
 				return (await this.probeRepl()).status;
@@ -938,6 +940,8 @@
 				const restarted = await this.restartBoard();
 				// A board seen with MicroPython once has it: never offer to install it because it is silent now
 				if (restarted && !(status === 'busy' && restarted === 'missing')) status = restarted;
+				// main.py may be what stopped the board: the REPL opens without running it again
+				if (restarted) resume.runningMain = false;
 			}
 			if (status === 'disconnected') {
 				return false;
@@ -1087,9 +1091,10 @@
 			if (this._isFlashingFirmware || this._steamiLock) return false;
 			if (this.serial?.isConnected && this.repl && !this.repl.isOpen && !this.repl.isRawOpen) {
 				return this._runExclusive(async () => {
+					const restarts = this._boardRestarts;
 					const ready = await this.ensureMicropythonReady({ resumeRepl: true, runningMain });
 					if (!ready) return false;
-					await baseOpenRepl(runningMain);
+					await baseOpenRepl(runningMain && this._boardRestarts === restarts);
 					return true;
 				});
 			}
