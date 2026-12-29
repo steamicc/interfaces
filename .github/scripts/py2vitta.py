@@ -1804,7 +1804,7 @@ def _whole_float(node: ast.expr) -> ast.expr | None:
 def _write_whole_floats_as_blocks_do(tree: ast.Module) -> None:
     """`x = 0.0` -> `x = float(0)` (steamicc/interfaces#153).
 
-    The number block writes 0 for 0.0, an int: `str(x)` and value(x) would then
+    The projects write 0 for 0.0, an int: `str(x)` and value(x) would then
     show 0 instead of 0.0. float(0) is the block « convertir … en flottant » around
     0, the same float. Only the value of an assignment to a name: the blocks
     write `/ 180.0` in their trigonometry and other literals elsewhere."""
@@ -4071,6 +4071,7 @@ def convert_files(
                 "mode": mode,
                 "toolbox": toolbox,
                 "normalizedCode": normalized,
+                "asWritten": as_written,
                 "dropped": normalizer.dropped,
             }
         )

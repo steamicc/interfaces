@@ -3268,13 +3268,11 @@ except:
     allowGeneric: true,
     regenMustInclude: [
       String.raw`except OSError:
-    pass
-    # rien
+    pass  # rien
 `,
       String.raw`except asyncio.TimeoutError:`,
       String.raw`if n:
-    pass
-    # rien
+    pass  # rien
 `,
       String.raw`except OSError:
     pass
@@ -6537,6 +6535,146 @@ print(1)
     expectTypes: [],
     allowGeneric: true,
     regenOrder: ['"""Program."""\n', 'import os\n', 'from machine import Pin\n', 'print(str(1))\n'],
+  },
+  // steamicc/interfaces#347: `x = 2.0` was written `x = 2`, an integer
+  {
+    name: 'floats-with-a-whole-value-stay-floats',
+    code: `x = 2.0
+y = 1e3
+z = -3.0
+q = 2.5
+n = 2
+w = f(1.0, k=2.0)
+if x == 2.0:
+    n = (x + 1.0) / 4.0
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `x = 2.0
+y = 1e3
+z = -3.0
+q = 2.5
+n = 2
+w = f(1.0, k=2.0)
+if x == 2.0:
+    n = (x + 1.0) / 4.0
+`,
+  },
+  // steamicc/interfaces#347: a comment at the end of a line went to the next line, the one of a header was lost
+  {
+    name: 'comments-at-the-end-of-a-line-stay-there',
+    code: `def f(a):  # eighth
+    return a  # ninth
+
+x = 1  # first
+if x:  # second
+    print(str(x))  # third
+elif f(2):  # elif
+    pass  # nothing
+else:  # fourth
+    # own line in a body
+    print(str(2))
+# own line
+while x < 3:  # sixth
+    x = x + 1  # seventh
+try:  # try
+    f(1)
+except OSError:  # except
+    x = 2  # last
+f(1)  # tenth
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `def f(a):  # eighth
+    return a  # ninth
+
+x = 1  # first
+if x:  # second
+    print(str(x))  # third
+elif f(2):  # elif
+    pass  # nothing
+else:  # fourth
+    # own line in a body
+    print(str(2))
+# own line
+while x < 3:  # sixth
+    x = x + 1  # seventh
+try:  # try
+    f(1)
+except OSError:  # except
+    x = 2  # last
+f(1)  # tenth
+`,
+  },
+  {
+    name: 'comments-after-an-import-a-global-and-an-instance',
+    code: `from machine import Pin  # the pin
+
+def g(b):  # head
+    global a  # glob
+    a = b
+
+p = Pin('P0', Pin.OUT)  # led
+a = 1
+
+while True:  # loop
+    p.on()  # on
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `from machine import Pin  # the pin
+
+def g(b):  # head
+    global a  # glob
+    a = b
+
+p = Pin('P0', Pin.OUT)  # led
+a = 1
+
+while True:  # loop
+    p.on()  # on
+`,
+  },
+  // steamicc/interfaces#347: the docstring after the coding line was written after the imports
+  {
+    name: 'docstring-after-the-coding-line-stays-first',
+    code: `# -*- coding: utf-8 -*-
+"""Doc."""
+import os
+
+x = 1
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `# -*- coding: utf-8 -*-
+"""Doc."""
+import os
+
+x = 1
+`,
+  },
+  // steamicc/interfaces#347: a renamed variable read on a raw line that binds this name in a comprehension or a lambda
+  {
+    name: 'renamed-variable-beside-a-comprehension-of-the-same-name',
+    code: `sum = 4
+a, b = [sum for sum in range(3)], sum
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `sum = 4
+a, b = [sum for sum in range(3)], sum
+`,
+  },
+  {
+    name: 'renamed-variable-beside-a-lambda-of-the-same-name',
+    code: `sum = 4
+a, b = (lambda sum: sum + 1), sum
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenExact: `sum = 4
+a, b = (lambda sum: sum + 1), sum
+`,
   },
   // steamicc/interfaces#343: a comment inside the brackets of an expression: the operand after it was lost
   // (`x = 1 + # inside`), or the comment itself
