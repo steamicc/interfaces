@@ -6,15 +6,20 @@ const $builtinmodule = function () {
     const integer = value => new Sk.builtin.int_(value);
     const channels = ["pad-p28", "pad-p29", "pad-p24", "pad-p25",
         "right-button", "down-button", "left-button", "up-button"];
-    const pins = channels.map(() => ({direction: 1, pullup: 1, latch: 1, polarity: 0}));
+    // As the chip after a reset
+    const initial = () => ({direction: 1, pullup: 0, latch: 0, polarity: 0});
+    const pins = channels.map(initial);
 
-    function pinIndex(pin) {
+    function pinIndex(pin, message = "gpx must be 0 to 7") {
         const index = Sk.ffi.remapToJs(pin);
         if (!Number.isInteger(index) || !pins[index]) {
-            throw new Sk.builtin.ValueError("GPIO must be between 0 and 7");
+            throw new Sk.builtin.ValueError(message);
         }
         return index;
     }
+
+    // As the driver: some methods ignore a pin that does not exist.
+    const isAbove = pin => Sk.ffi.remapToJs(pin) > 7;
 
     function register(locals, name, args, implementation, defaults = []) {
         implementation.co_varnames = args;
@@ -26,6 +31,15 @@ const $builtinmodule = function () {
         pins[index].direction = Sk.ffi.remapToJs(direction);
         pins[index].pullup = Number(Sk.misceval.isTrue(pullup));
         pins[index].polarity = Number(Sk.misceval.isTrue(polarity));
+        drive(index);
+    }
+
+    // Shows on the pad the level of an output.
+    function drive(index) {
+        const id = "steami-" + channels[index];
+        if (index < 4 && pins[index].direction === 0 && document.getElementById(id + "_slider")) {
+            Simulator.setSliderValue(id, pins[index].latch);
+        }
     }
 
     function read(index) {
@@ -41,13 +55,11 @@ const $builtinmodule = function () {
         return integer(level ^ polarity);
     }
 
+    // As the driver: the level of an input does not change.
     function write(index, value) {
-        const pin = pins[index];
-        pin.latch = Number(Sk.misceval.isTrue(value));
-        const id = "steami-" + channels[index];
-        if (index < 4 && pin.direction === 0 && document.getElementById(id + "_slider")) {
-            Simulator.setSliderValue(id, pin.latch);
-        }
+        if (pins[index].direction !== 0) return none;
+        pins[index].latch = Number(Sk.misceval.isTrue(value));
+        drive(index);
         return none;
     }
 
@@ -97,6 +109,11 @@ const $builtinmodule = function () {
             self.i2c_addr = address;
             self.reset_pin = resetPin;
             self.interrupt_pin = interruptPin;
+            // The constructor resets the chip.
+            pins.forEach((pin, index) => {
+                Object.assign(pin, initial());
+                watch(index, 0);
+            });
             return none;
         }, [none, integer(0x20), none, none]);
         register(locals, "setup", ["self", "gpx", "direction", "pullup", "polarity"],
@@ -104,8 +121,10 @@ const $builtinmodule = function () {
                 setup(pinIndex(pin), direction, pullup, polarity);
                 return none;
             }, [integer(0), integer(0)]);
-        register(locals, "get_level", ["self", "btn_pin"], (_self, pin) => read(pinIndex(pin)));
-        register(locals, "set_level", ["self", "btn_pin", "level"], (_self, pin, level) => write(pinIndex(pin), level));
+        register(locals, "get_level", ["self", "btn_pin"], (_self, pin) =>
+            isAbove(pin) ? integer(0) : read(pinIndex(pin)));
+        register(locals, "set_level", ["self", "btn_pin", "level"], (_self, pin, level) =>
+            isAbove(pin) ? none : write(pinIndex(pin), level));
         for (const [name, edges] of [["falling", 1], ["rising", 2], ["change", 3]]) {
             register(locals, "interrupt_on_" + name, ["self", "pin", "callback"], (_, pin, callback) => {
                 watch(pinIndex(pin), edges, callback === none ? null : level =>
@@ -114,7 +133,7 @@ const $builtinmodule = function () {
             });
         }
         register(locals, "disable_interrupt", ["self", "pin"], (_self, pin) => {
-            watch(pinIndex(pin), 0);
+            if (!isAbove(pin)) watch(pinIndex(pin), 0);
             return none;
         });
         register(locals, "get_intf", ["self"], () => integer(interruptFlags));
@@ -145,12 +164,13 @@ const $builtinmodule = function () {
             const pin = pins[self.index];
             if (Sk.ffi.remapToJs(mode) !== -1) pin.direction = Sk.ffi.remapToJs(mode);
             if (Sk.ffi.remapToJs(pull) !== -1) pin.pullup = Number(Sk.misceval.isTrue(pull));
-            if (value !== none && pin.direction === 0) write(self.index, value);
+            drive(self.index);
+            if (value !== none) write(self.index, value);
             return none;
         };
         register(locals, "__init__", ["self", "mcp", "pin_number", "mode", "pull", "value"],
             (self, _mcp, pin, mode, pull, value) => {
-                self.index = pinIndex(pin);
+                self.index = pinIndex(pin, "Le numéro de pin doit être entre 0 et 7");
                 return init(self, mode, pull, value);
             }, [integer(-1), integer(-1), none]);
         register(locals, "init", ["self", "mode", "pull", "value"], init, [integer(-1), integer(-1), none]);

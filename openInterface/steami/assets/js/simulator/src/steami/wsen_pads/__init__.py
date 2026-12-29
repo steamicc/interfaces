@@ -1,7 +1,7 @@
 """WSEN-PADS readings from the STeaMi pressure and temperature controls."""
 
 from steami import Pressure, Steami, Temperature
-from wsen_pads.const import ODR_1_HZ, ODR_200_HZ
+from wsen_pads.const import ODR_1_HZ, ODR_100_HZ, ODR_200_HZ
 from wsen_pads.exceptions import WSENPADSDeviceNotFound
 
 
@@ -42,4 +42,6 @@ class WSEN_PADS:
     def set_continuous(self, odr=ODR_1_HZ, low_noise=False, low_pass=False,
                        low_pass_strong=False):
         if odr not in range(ODR_1_HZ, ODR_200_HZ + 1):
-            raise ValueError("Invalid ODR for continuous mode")
+            raise ValueError("Invalid ODR value")
+        if low_noise and odr in (ODR_100_HZ, ODR_200_HZ):
+            raise ValueError("Low-noise mode is not available at 100 Hz or 200 Hz")

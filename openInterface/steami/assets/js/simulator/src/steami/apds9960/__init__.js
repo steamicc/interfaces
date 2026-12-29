@@ -83,11 +83,10 @@ const $builtinmodule = function () {
         register($loc, "proximity_ready", ["self"], () => py(true));
 
         register($loc, "enable_light_sensor", ["self", "interrupts"], self => {
-            self.ambient_light_gain = 1;
             self.powered = true;
             self.light_enabled = true;
             return none;
-        }, [py(true)]);
+        }, [py(false)]);
 
         register($loc, "disable_light_sensor", ["self"], self => {
             self.light_enabled = false;
@@ -153,12 +152,10 @@ const $builtinmodule = function () {
         register($loc, "get_ambient_light_gain", ["self"], self => py(self.ambient_light_gain));
 
         register($loc, "enable_proximity_sensor", ["self", "interrupts"], self => {
-            self.proximity_gain = 2;
-            self.led_drive = 0;
             self.powered = true;
             self.proximity_enabled = true;
             return none;
-        }, [py(true)]);
+        }, [py(false)]);
 
         register($loc, "disable_proximity_sensor", ["self"], self => {
             self.proximity_enabled = false;
@@ -176,7 +173,7 @@ const $builtinmodule = function () {
             self.proximity_enabled = true;
             self.gesture_enabled = true;
             return none;
-        }, [py(true)]);
+        }, [py(false)]);
 
         register($loc, "disable_gesture_sensor", ["self"], self => {
             self.gesture_enabled = false;
@@ -192,7 +189,8 @@ const $builtinmodule = function () {
                 && Simulator.Mosaic.pendingSteamiGesture !== "NONE"));
         });
 
-        register($loc, "gesture", ["self"], self => {
+        // The gesture waits in the simulator: there is nothing to wait for.
+        register($loc, "gesture", ["self", "timeout_ms"], self => {
             if (Simulator.Mosaic.steamiRelease === "V1c") {
                 throw new Sk.builtin.OSError("[Errno 19] ENODEV");
             }
@@ -201,7 +199,7 @@ const $builtinmodule = function () {
             }
             const name = Simulator.Mosaic.takeSteamiGesture();
             return gestureMap[name] || apds9960.APDS9960_DIR_NONE;
-        });
+        }, [none]);
 
     }, "uAPDS9960", []);
 
