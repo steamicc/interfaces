@@ -1,7 +1,7 @@
 // Written by .github/scripts/bundle-steami-libraries.py: do not edit.
 // Libraries that are not in the bundled firmware, sent to the board when a program
 // imports them (SteamiLibraries.js). Their files are in assets/lib/<name>/.
-const STEAMI_LIBRARIES_VERSION = "v0.93.20";
+const STEAMI_LIBRARIES_VERSION = "v0.93.23";
 const STEAMI_LIBRARIES = [
     {
         "name": "jacdac",
@@ -125,8 +125,8 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "apds9960/device.mpy",
-                "size": 10488,
-                "sha256": "fa6a102af1a557181cfc40b2d6698af392c8aa5ab97995c5248dc5f914dae917"
+                "size": 10570,
+                "sha256": "e2096e89086ef5c32e392ff931d0b9131b80d565e94771504c4420915f8c409d"
             },
             {
                 "name": "apds9960/exceptions.mpy",
@@ -177,8 +177,8 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "wsen_pads/device.mpy",
-                "size": 3665,
-                "sha256": "7f392b50cc5e7a06e547e666bee015cbb5892efa27ea911c74b52898e5c0aaf6"
+                "size": 3663,
+                "sha256": "2763fde42eff9dc8d38287561b811f2ba4d8715b275da25ce3c767772ea23af9"
             },
             {
                 "name": "wsen_pads/exceptions.mpy",

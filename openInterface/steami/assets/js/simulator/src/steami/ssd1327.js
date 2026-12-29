@@ -22,30 +22,8 @@ function ssd1327_mod(module, import_modules) {
     module.__name__ = new Sk.builtin.str("ssd1327");
 
     // commands
-    module.SET_COL_ADDR = new Sk.builtin.int_(0x15)
-    module.SET_SCROLL_DEACTIVATE = new Sk.builtin.int_(0x2E)
-    module.SET_ROW_ADDR = new Sk.builtin.int_(0x75)
-    module.SET_CONTRAST = new Sk.builtin.int_(0x81)
     module.SET_SEG_REMAP = new Sk.builtin.int_(0xA0)
-    module.SET_DISP_START_LINE = new Sk.builtin.int_(0xA1)
     module.SET_DISP_OFFSET = new Sk.builtin.int_(0xA2)
-    module.SET_DISP_MODE = new Sk.builtin.int_(0xA4)  // 0xA4 normal, 0xA5 all on, 0xA6 all off, 0xA7 when inverted
-    module.SET_MUX_RATIO = new Sk.builtin.int_(0xA8)
-    module.SET_FN_SELECT_A = new Sk.builtin.int_(0xAB)
-    module.SET_DISP = new Sk.builtin.int_(0xAE)  // 0xAE power off, 0xAF power on
-    module.SET_PHASE_LEN = new Sk.builtin.int_(0xB1)
-    module.SET_DISP_CLK_DIV = new Sk.builtin.int_(0xB3)
-    module.SET_SECOND_PRECHARGE = new Sk.builtin.int_(0xB6)
-    module.SET_GRAYSCALE_TABLE = new Sk.builtin.int_(0xB8)
-    module.SET_GRAYSCALE_LINEAR = new Sk.builtin.int_(0xB9)
-    module.SET_PRECHARGE = new Sk.builtin.int_(0xBC)
-    module.SET_VCOM_DESEL = new Sk.builtin.int_(0xBE)
-    module.SET_FN_SELECT_B = new Sk.builtin.int_(0xD5)
-    module.SET_COMMAND_LOCK = new Sk.builtin.int_(0xFD)
-
-    // registers
-    module.REG_CMD = new Sk.builtin.int_(0x80)
-    module.REG_DATA = new Sk.builtin.int_(0x40)
 
     const framebuf = import_modules.framebuf;
 

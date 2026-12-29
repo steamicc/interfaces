@@ -91,28 +91,8 @@ function getSpecificCompleterTrees() {
         }),
         {
             value: "const", meta: "ssd1327", kind: "submodule", content: [
-                { value: "SET_COL_ADDR", description: "SSD1327_SET_COL_ADDR", returns: "int" },
-                { value: "SET_SCROLL_DEACTIVATE", description: "SSD1327_SET_SCROLL_DEACTIVATE", returns: "int" },
-                { value: "SET_ROW_ADDR", description: "SSD1327_SET_ROW_ADDR", returns: "int" },
-                { value: "SET_CONTRAST", description: "SSD1327_SET_CONTRAST", returns: "int" },
                 { value: "SET_SEG_REMAP", description: "SSD1327_SET_SEG_REMAP", returns: "int" },
-                { value: "SET_DISP_START_LINE", description: "SSD1327_SET_DISP_START_LINE", returns: "int" },
-                { value: "SET_DISP_OFFSET", description: "SSD1327_SET_DISP_OFFSET", returns: "int" },
-                { value: "SET_DISP_MODE", description: "SSD1327_SET_DISP_MODE", returns: "int" },
-                { value: "SET_MUX_RATIO", description: "SSD1327_SET_MUX_RATIO", returns: "int" },
-                { value: "SET_FN_SELECT_A", description: "SSD1327_SET_FN_SELECT_A", returns: "int" },
-                { value: "SET_DISP", description: "SSD1327_SET_DISP", returns: "int" },
-                { value: "SET_PHASE_LEN", description: "SSD1327_SET_PHASE_LEN", returns: "int" },
-                { value: "SET_DISP_CLK_DIV", description: "SSD1327_SET_DISP_CLK_DIV", returns: "int" },
-                { value: "SET_SECOND_PRECHARGE", description: "SSD1327_SET_SECOND_PRECHARGE", returns: "int" },
-                { value: "SET_GRAYSCALE_TABLE", description: "SSD1327_SET_GRAYSCALE_TABLE", returns: "int" },
-                { value: "SET_GRAYSCALE_LINEAR", description: "SSD1327_SET_GRAYSCALE_LINEAR", returns: "int" },
-                { value: "SET_PRECHARGE", description: "SSD1327_SET_PRECHARGE", returns: "int" },
-                { value: "SET_VCOM_DESEL", description: "SSD1327_SET_VCOM_DESEL", returns: "int" },
-                { value: "SET_FN_SELECT_B", description: "SSD1327_SET_FN_SELECT_B", returns: "int" },
-                { value: "SET_COMMAND_LOCK", description: "SSD1327_SET_COMMAND_LOCK", returns: "int" },
-                { value: "REG_CMD", description: "SSD1327_REG_CMD", returns: "int" },
-                { value: "REG_DATA", description: "SSD1327_REG_DATA", returns: "int" }
+                { value: "SET_DISP_OFFSET", description: "SSD1327_SET_DISP_OFFSET", returns: "int" }
             ]
         }
     ];
