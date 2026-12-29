@@ -379,6 +379,44 @@ Blockly.Python.addEvent = function (eventTag, code) {
 };
 
 /**
+ * The helper functions of the common blocks are written with two spaces per level: written with INDENT, like the rest
+ * of the program (steamicc/interfaces#290).
+ * @param {string} code Code of a helper.
+ * @return {string} The same code, with the indentation of the program.
+ */
+Blockly.Python.indentHelper = function (code) {
+  // the spaces of a text on several lines (triple quotes) are a part of the text
+  if (!/^ +\S/m.test(code) || /'''|"""/.test(code)) return code;
+  const levels = [0];
+  let depth = 0; // brackets left open by the lines before
+  let shift = 0;
+  return code.split('\n').map((line) => {
+    if (!line.trim()) return line;
+    const spaces = line.search(/\S/);
+    const statement = depth === 0;
+    const bare = line.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '').replace(/#.*/, '');
+    depth += (bare.match(/[([{]/g) || []).length - (bare.match(/[)\]}]/g) || []).length;
+    if (statement) {
+      while (spaces < levels[levels.length - 1]) levels.pop();
+      if (spaces > levels[levels.length - 1]) levels.push(spaces);
+      shift = Blockly.Python.INDENT.length * (levels.length - 1) - spaces;
+    }
+    // the next lines of a statement in brackets keep their alignment with its first line; one level is INDENT too
+    const base = levels[levels.length - 1];
+    const extra = !statement && spaces - base === 2 ? Blockly.Python.INDENT.length - 2 : 0;
+    return ' '.repeat(Math.max(0, spaces + shift + extra)) + line.trimStart();
+  }).join('\n');
+};
+if (INTERFACE_NAME === 'steami') {
+  for (const name of ['addFunction', 'addPowerOn', 'addPowerOnEvent', 'addEvent', 'addClass']) {
+    const add = Blockly.Python[name];
+    Blockly.Python[name] = function (tag, code, ...rest) {
+      return add.call(this, tag, Blockly.Python.indentHelper(code), ...rest);
+    };
+  }
+}
+
+/**
  * Naked values are top-level blocks with outputs that aren't plugged into
  * anything.
  * @param {string} line Line of generated code.

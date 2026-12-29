@@ -215,10 +215,10 @@ Blockly.Python.communication_FizziqBT = function (block) {
     return dataToSend + "=" + value + NEWLINE
         + "utime.sleep_ms(1000)" + NEWLINE
         + "try:" + NEWLINE
-        + "  uart.write('" + measure + " : ' + str(" + dataToSend + ") + '\\n')" + NEWLINE
-        + "  utime.sleep_ms(555)" + NEWLINE
+        + Blockly.Python.INDENT + "uart.write('" + measure + " : ' + str(" + dataToSend + ") + '\\n')" + NEWLINE
+        + Blockly.Python.INDENT + "utime.sleep_ms(555)" + NEWLINE
         + "except:" + NEWLINE
-        + "  print('ESP32 not connected to any device')" + NEWLINE;
+        + Blockly.Python.INDENT + "print('ESP32 not connected to any device')" + NEWLINE;
 };
 
 // RTC (integrated)

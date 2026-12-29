@@ -21,7 +21,7 @@
 //   ... compare --update-frozen   rewrites the frozen golden (review the diff before committing it)
 import {readFileSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
-import {NO_EQUIVALENT, expectedPython, inPage, revisionUrl} from './steami-golden.mjs';
+import {NO_EQUIVALENT, expectedPython, fourSpaces, inPage, revisionUrl} from './steami-golden.mjs';
 
 const {positionals, values: options} = parseArgs({
   allowPositionals: true,
@@ -278,6 +278,11 @@ const errors = current.filter((entry) => entry.error !== undefined).map((entry) 
 for (const entry of errors) {
   if (Object.hasOwn(NO_GENERATOR, entry.block)) notes.push(`no generator, excluded (${NO_GENERATOR[entry.block]}): ${entry.block}`);
   else failures.push(entry);
+}
+// every block writes its Python with 4 spaces per level, the helper functions of the common blocks too
+for (const entry of current) {
+  if (entry.python === undefined || entry.python === fourSpaces(entry.python)) continue;
+  failures.push({block: entry.type, fields: entry.fields, source: entry.source, error: 'not indented with 4 spaces per level', expected: fourSpaces(entry.python), actual: entry.python});
 }
 
 const summary = {referenceBlocks: reference.length, samePython: same, renamedByMigration: renamed, newInBeta: fresh.length, failures: failures.length};
