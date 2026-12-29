@@ -52,11 +52,11 @@ class ISM330DL:
     def motion(self):
         x, y, z = self.gyroscope_dps()
         if abs(z) > max(abs(x), abs(y)):
-            value, positive, negative = z, "TURNING RIGHT", "TURNING LEFT"
+            value, positive, negative = z, "TURNING_RIGHT", "TURNING_LEFT"
         elif abs(x) > abs(y):
-            value, positive, negative = x, "TILTING LEFT", "TILTING RIGHT"
+            value, positive, negative = x, "TILTING_LEFT", "TILTING_RIGHT"
         else:
-            value, positive, negative = y, "TILTING DOWN", "TILTING UP"
+            value, positive, negative = y, "TILTING_DOWN", "TILTING_UP"
         if abs(value) <= 10:
             return "STABLE", 0
         return (positive if value > 0 else negative), abs(value)
