@@ -8192,6 +8192,7 @@
         "flashSuccess": "MicroPython {{version}} wurde erfolgreich installiert! Warten auf den Neustart der Platine...",
         "postFlashNoReply": "MicroPython antwortet nach der Installation nicht: Drücken Sie die Reset-Taste der STeaMi und versuchen Sie es erneut.",
         "boardBusy": "Die STeaMi-Platine antwortet nicht: Möglicherweise wird sie von einem anderen Werkzeug oder einem laufenden Programm belegt. Drücken Sie Reset und versuchen Sie es erneut.",
+        "boardRestarting": "Die STeaMi-Platine antwortet nicht: Sie wird neu gestartet...",
         "uploadFsError": "Das Programm kann nicht in den Ordner /flash der STeaMi-Platine geschrieben werden ({{error}}). Drücken Sie Reset und versuchen Sie es erneut.",
         "libraryInstalling": "Die Bibliothek {{libraries}} wird auf der Platine installiert...",
         "libraryInstalled": "Bibliothek {{libraries}} auf der Platine installiert ({{duration}} s).",

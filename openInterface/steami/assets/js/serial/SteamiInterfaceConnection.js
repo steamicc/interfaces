@@ -23,6 +23,8 @@
 	const POLL_INTERVAL_MS = 50;
 	const RAW_REPL_TIMEOUT_MS = 1500;
 	const SOFT_RESET_TIMEOUT_MS = 6000;
+	// The DAPLink restarts the board on a serial break of 1 s: 0.3 s is not enough
+	const BREAK_MS = 1000;
 	const RAW_REPL_BANNER = 'raw REPL; CTRL-B to exit';
 
 	const FS_MARKER = '__STEAMI_FS__';
@@ -131,7 +133,8 @@
 			pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
 			interruptDelayMs: deps.interruptDelayMs ?? 100,
 			rawReplTimeoutMs: deps.rawReplTimeoutMs ?? RAW_REPL_TIMEOUT_MS,
-			softResetTimeoutMs: deps.softResetTimeoutMs ?? SOFT_RESET_TIMEOUT_MS
+			softResetTimeoutMs: deps.softResetTimeoutMs ?? SOFT_RESET_TIMEOUT_MS,
+			breakMs: deps.breakMs ?? BREAK_MS
 		};
 
 		const baseUploadPython = conn.uploadPython.bind(conn);
@@ -149,6 +152,7 @@
 		// at the same time. Cleared on disconnection in case a flow never ends.
 		conn._steamiLock = null;
 		conn._relaunchGetter = false;
+		conn._boardRestarts = 0;
 
 		conn._getProgressBar = function () {
 			if (this.repl && this.repl.progressBar) {
@@ -361,7 +365,51 @@
 		};
 
 		/**
-		 * After a soft reset: drop what the page knew about the board's RAM.
+		 * Restart a board that answers neither Ctrl-C nor the raw REPL, e.g. after a fatal MemoryError: a serial break
+		 * makes the DAPLink reset it, as the Reset button does, without WebUSB nor erasing anything
+		 * (steamicc/interfaces#96). The previous main.py starts again: the probe interrupts it.
+		 * Returns the status of the probe, or null when the port cannot send a break.
+		 */
+		conn.restartBoard = async function () {
+			const port = this.serial?.isConnected ? this.serial.port : null;
+			if (typeof port?.setSignals !== 'function') return null;
+			this._writeConsole(
+				translate(
+					'modals.steamiFirmware.console.boardRestarting',
+					'The STeaMi board is not responding: restarting it...'
+				),
+				'neutral'
+			);
+			// What main.py prints before the interrupt stays out of the console
+			const stopWatching = this.repl.watchOutput(() => true);
+			try {
+				await port.setSignals({ break: true });
+				try {
+					await sleep(timings.breakMs);
+				} finally {
+					await port.setSignals({ break: false });
+				}
+				const repl = this.repl;
+				if (!repl) return 'disconnected';
+				repl.setRepl(false);
+				repl.isRawOpen = false;
+				repl.isPasteMode = false;
+				repl.buffer = '';
+				this._forgetBoardState();
+				this._boardRestarts++;
+				await sleep(timings.bootWaitMs);
+				stopWatching();
+				return (await this.probeRepl()).status;
+			} catch (e) {
+				console.error(e);
+				return this.serial?.isConnected ? null : 'disconnected';
+			} finally {
+				stopWatching();
+			}
+		};
+
+		/**
+		 * After a reset: drop what the page knew about the board's RAM.
 		 */
 		conn._forgetBoardState = function () {
 			const repl = this.repl;
@@ -887,11 +935,18 @@
 				return false;
 			}
 			const resume = resumeOptions(resumeFrom(options));
-			const probe = await this.probeRepl();
-			if (probe.status === 'disconnected') {
+			let { status } = await this.probeRepl();
+			if (status === 'busy' || status === 'missing') {
+				const restarted = await this.restartBoard();
+				// A board seen with MicroPython once has it: never offer to install it because it is silent now
+				if (restarted && !(status === 'busy' && restarted === 'missing')) status = restarted;
+				// main.py may be what stopped the board: the REPL opens without running it again
+				if (restarted) resume.runningMain = false;
+			}
+			if (status === 'disconnected') {
 				return false;
 			}
-			if (probe.status === 'busy') {
+			if (status === 'busy') {
 				this._writeConsole(
 					translate(
 						'modals.steamiFirmware.console.boardBusy',
@@ -901,7 +956,7 @@
 				);
 				return false;
 			}
-			if (probe.status === 'missing') {
+			if (status === 'missing') {
 				this.openFirmwareModal({ reason: 'absent', ...resume });
 				return false;
 			}
@@ -943,8 +998,12 @@
 			const reset = await this.softResetBoard();
 			if (reset.status === 'failed') {
 				// The board may still answer a plain interrupt; never offer the firmware here
-				const probe = await this.probeRepl();
-				if (probe.status !== 'ready') {
+				let { status } = await this.probeRepl();
+				if (status !== 'ready' && await this.restartBoard() === 'ready') {
+					// main.py ran again until the interrupt: free its memory
+					status = (await this.softResetBoard()).status === 'failed' ? 'busy' : 'ready';
+				}
+				if (status !== 'ready') {
 					this._writeConsole(
 						translate(
 							'modals.steamiFirmware.console.boardBusy',
@@ -1032,9 +1091,10 @@
 			if (this._isFlashingFirmware || this._steamiLock) return false;
 			if (this.serial?.isConnected && this.repl && !this.repl.isOpen && !this.repl.isRawOpen) {
 				return this._runExclusive(async () => {
+					const restarts = this._boardRestarts;
 					const ready = await this.ensureMicropythonReady({ resumeRepl: true, runningMain });
 					if (!ready) return false;
-					await baseOpenRepl(runningMain);
+					await baseOpenRepl(runningMain && this._boardRestarts === restarts);
 					return true;
 				});
 			}
