@@ -33,3 +33,23 @@ class BQ27441:
 
     def temperature(self):
         return self._battery.temperature()
+
+    def device_id(self):
+        return 0x0421
+
+    def power_on(self):
+        # The controls have no physical power state.
+        pass
+
+    def power_off(self):
+        pass
+
+    # The default thresholds of the gauge
+    def soc_flag(self):
+        return self.state_of_charge() <= 10
+
+    def socf_flag(self):
+        return self.state_of_charge() <= 2
+
+    def sealed(self):
+        return False
