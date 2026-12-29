@@ -498,9 +498,15 @@
 			if (repl?._steamiV1ab) needed.push(...drivers);
 			if (!needed.length && !ask) return true;
 
-			const names = [...needed, ...(ask ? drivers : [])].map(({ name }) => name).join(', ');
+			// What the messages name: the libraries to install once they are known. Before, the
+			// ones that may be, with the drivers as long as the board has not said its revision.
+			let installed = null;
+			const names = () => (installed || [
+				...needed.map(({ name }) => name),
+				...(ask && repl._steamiV1ab === undefined ? drivers.map(({ name }) => name) : [])
+			]).join(', ');
 			const warn = (key, fallback, vars = {}) => this._writeConsole(
-				translate(`modals.steamiFirmware.console.${key}`, fallback, { libraries: names, ...vars }),
+				translate(`modals.steamiFirmware.console.${key}`, fallback, { libraries: names(), ...vars }),
 				'warning'
 			);
 			let answer = null;
@@ -553,10 +559,11 @@
 					}
 				}
 				if (missing.length) {
+					installed = [...new Set(missing.map(({ library }) => library))];
 					const message = translate(
 						'modals.steamiFirmware.console.libraryInstalling',
 						'Installing the library {{libraries}} on the board...',
-						{ libraries: names }
+						{ libraries: names() }
 					);
 					this._writeConsole(message, 'neutral');
 					progressBar = this._getProgressBar();
