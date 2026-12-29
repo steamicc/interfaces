@@ -411,6 +411,14 @@ test('a V1b with a program that imports a library gets both', { timeout: 20000 }
 	assert.deepStrictEqual(ctx.files(), { ...LIBRARY_FILES, ...DRIVER_FILES });
 });
 
+test('the message names what is installed, not the drivers of another board', { timeout: 20000 }, async (t) => {
+	for (const [revision, names] of [['v1c', 'demo'], ['v1b', 'demo, wsen_pads']]) {
+		const ctx = await connect(t, { libraries: WITH_DRIVER(), boardOptions: { revision } });
+		assert.strictEqual(await ctx.conn.installLibraries(), true);
+		assert.deepStrictEqual(ctx.messages.map((m) => m.msg), [`Installing the library ${names} on the board...`], revision);
+	}
+});
+
 test('an older firmware, or a board without steami, installs no driver', { timeout: 20000 }, async (t) => {
 	for (const revision of ['old', '']) {
 		const ctx = await connect(t, { code: 'import time\n', libraries: WITH_DRIVER(), boardOptions: { revision } });
