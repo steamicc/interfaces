@@ -1,7 +1,7 @@
 // Written by .github/scripts/bundle-steami-libraries.py: do not edit.
 // Libraries that are not in the bundled firmware, sent to the board when a program
 // imports them (SteamiLibraries.js). Their files are in assets/lib/<name>/.
-const STEAMI_LIBRARIES_VERSION = "v0.93.19";
+const STEAMI_LIBRARIES_VERSION = "v0.93.20";
 const STEAMI_LIBRARIES = [
     {
         "name": "jacdac",
