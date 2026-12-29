@@ -898,6 +898,29 @@ i = l[:-1]
     regenMustExclude: [String.raw`NaN`],
   },
   {
+    // The block lost any list that is not a name, a text or a call, and a bound that is a call (steamicc/interfaces#63).
+    name: 'slices-of-an-expression',
+    code: `import utime
+a = [utime.ticks_ms(), 2][0]
+b = [f(1), g(2) + 1][1:]
+c = [f(1), 2][::-1]
+d = (1, 2, 3)[1:]
+e = l[0][1:]
+h = (l + l)[1:3]
+i = o.data[1:]
+j = {'a': [f(1)]}['a'][1:]
+k = l[f(1):]
+m = l[1:]
+n = f(3)[1:]
+`,
+    expectTypes: ['lists_getSublist'],
+    allowGeneric: true,
+    countTypes: {lists_getSublist: 2},
+    regenOrder: ['a = [utime.ticks_ms(), 2][0]\n', 'b = [f(1), g(2) + 1][1:]\n', 'c = [f(1), 2][::-1]\n', 'd = (1, 2, 3)[1:]\n',
+      'e = l[0][1:]\n', 'h = (l + l)[1:3]\n', 'i = o.data[1:]\n', "j = {'a': [f(1)]}['a'][1:]\n", 'k = l[f(1):]\n', 'm = l[1:]\n',
+      'n = f(3)[1:]\n'],
+  },
+  {
     name: 'ticks-from-time-module',
     code: `import time
 start = time.ticks_ms()
