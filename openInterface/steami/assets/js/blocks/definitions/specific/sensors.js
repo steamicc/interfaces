@@ -217,11 +217,12 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
 
 // Classes of the library using a chip of the board, after the name of this chip (V1a and V1b, see steami_chip_name for the V1c)
 const STEAMI_SENSORS_OPTIONS = ['SENSOR', [
-    ['WSEN_HIDS', 'Temperature'], ['WSEN_HIDS', 'Humidity'], ['WSEN_PADS', 'Pressure'], ['VL53L1X', 'Distance'], ['VL53L1X', 'Proximity'],
-    ['APDS9960', 'Light'], ['APDS9960', 'Color'], ['APDS9960', 'Gesture'], ['ISM330DL', 'Accelerometer'], ['ISM330DL', 'Gyroscope'],
-    ['LIS2MDL', 'Magnetometer'], ['LIS2MDL', 'Compass'], ['IMP34DT05', 'Microphone'], ['BQ27441', 'Battery'], ['MCP23009E', 'Buttons']
-].map(([chip, sensor]) => [`${chip} - %{BKY_STEAMI_${sensor.toUpperCase()}}`, sensor])
+    'Temperature', 'Humidity', 'Pressure', 'Distance', 'Proximity', 'Light', 'Color', 'Gesture', 'Accelerometer', 'Gyroscope',
+    'Magnetometer', 'Compass', 'Microphone', 'Battery', 'Buttons'
+].map(sensor => [`${STEAMI_BOARD_MODEL.functions[sensor.toUpperCase()].v1ab[0]} - %{BKY_STEAMI_${sensor.toUpperCase()}}`, sensor])
     .concat([['%{BKY_STEAMI_SCREEN}', 'Screen'], ['%{BKY_STEAMI_USB_FILE}', 'UsbFile']])];
+// chips as the library names them (Chip.WSEN_HIDS is 'WSEN-HIDS')
+const STEAMI_CHIP_VALUES = (...names) => names.map(name => STEAMI_API.constants.Chip[name]).map(chip => [chip, chip]);
 // sensors with 3 axes, after the name of their chip
 const STEAMI_AXES_SENSORS = STEAMI_SENSORS_OPTIONS[1].filter(([, sensor]) => ['Accelerometer', 'Gyroscope', 'Magnetometer'].includes(sensor));
 
@@ -263,11 +264,11 @@ Blockly.Constants.defineSteamiBlocks('sensors_blocks', {
     sensors_steami_getStatus: { args: [STEAMI_SENSORS_OPTIONS], output: 'String', extensions: ['steami_chip_name'] },
     sensors_steami_getSensorInfo: { args: [STEAMI_SENSORS_OPTIONS, ['INFO', ['chip', 'error']]], output: 'String', extensions: ['steami_chip_name'] },
     sensors_steami_getChipStatus: {
-        args: [['CHIP', ['WSEN-HIDS', 'WSEN-PADS', 'APDS-9960', 'VL53L1X', 'ISM330DL', 'LIS2MDL', 'BQ27441', 'MCP23009E', 'BME280'].map(chip => [chip, chip])]],
+        args: [['CHIP', STEAMI_CHIP_VALUES('WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL', 'LIS2MDL', 'BQ27441', 'MCP23009E', 'BME280')]],
         output: 'String',
         extensions: ['steami_chip_default']
     },
-    sensors_steami_isCalibrated: { args: [['CHIP', ['ISM330DL', 'LIS2MDL', 'WSEN-HIDS', 'WSEN-PADS', 'BME280', 'IMP34DT05'].map(chip => [chip, chip])]], output: 'Boolean' },
+    sensors_steami_isCalibrated: { args: [['CHIP', STEAMI_CHIP_VALUES('ISM330DL', 'LIS2MDL', 'WSEN_HIDS', 'WSEN_PADS', 'BME280', 'IMP34DT05')]], output: 'Boolean' },
     sensors_steami_isCalibrationStored: { args: [['SENSOR', [['ISM330DL', 'accelerometer'], ['LIS2MDL', 'magnetometer'], ['WSEN-HIDS', 'wsen_hids'], ['WSEN-PADS', 'wsen_pads'], ['BME280', 'bme280'], ['IMP34DT05', 'microphone']]]], output: 'Boolean' }
 });
 

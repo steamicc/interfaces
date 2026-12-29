@@ -175,9 +175,9 @@ const STEAMI_API = {
         },
         Function: {
             TEMPERATURE: "temperature", HUMIDITY: "humidity", PRESSURE: "pressure", DISTANCE: "distance",
-            ACCELEROMETER: "accelerometer", GYROSCOPE: "gyroscope", MAGNETOMETER: "magnetometer", COMPASS: "compass",
-            LIGHT: "light", PROXIMITY: "proximity", COLOR: "color", GESTURE: "gesture", BATTERY: "battery",
-            BUTTONS: "buttons", PADS: "pads", USB_FILE: "usb_file", SCREEN: "screen", MICROPHONE: "microphone"
+            PROXIMITY: "proximity", LIGHT: "light", COLOR: "color", GESTURE: "gesture", ACCELEROMETER: "accelerometer",
+            GYROSCOPE: "gyroscope", MAGNETOMETER: "magnetometer", COMPASS: "compass", MICROPHONE: "microphone",
+            BATTERY: "battery", BUTTONS: "buttons", PADS: "pads", USB_FILE: "usb_file", SCREEN: "screen"
         },
         Status: {
             OK: "ok", NOT_STARTED: "not started", NOT_RESPONDING: "not responding",
@@ -187,8 +187,9 @@ const STEAMI_API = {
     },
     // Texts that the methods accept: the names of Buttons, the faces of Screen.face().
     buttons: ["A", "B", "MENU", "UP", "DOWN", "LEFT", "RIGHT"],
+    // in the order of the menu of the blocks, as the functions above
     faces: [
-        "happy", "sad", "surprised", "sleeping", "angry", "love", "skull", "neutral", "wink", "joy", "silly", "confused",
-        "cool", "yes", "no", "heart"
+        "happy", "sad", "surprised", "sleeping", "angry", "love", "neutral", "wink", "joy", "silly", "confused", "cool",
+        "skull", "yes", "no", "heart"
     ]
 };
