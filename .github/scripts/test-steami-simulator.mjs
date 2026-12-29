@@ -1569,7 +1569,13 @@ async function testRadioMessages(revision, result) {
       'refused("send_value None", lambda: radio.send_value("t", None))',
       'refused("send_value list", lambda: radio.send_value("t", [1]))',
       'refused("send_value name NUL", lambda: radio.send_value("a\\x00b", 1))',
+      'refused("send_value name NUL and a bool", lambda: radio.send_value("a\\x00b", True))',
       'refused("send_value name not a text", lambda: radio.send_value(3, 1))',
+      // the length of a float is the one of "%g": -0 has 2 characters, 1e+20 has 5
+      'radio.send_value("n" * 125, -0.0)',
+      'refused("send_value -0.0 too long", lambda: radio.send_value("n" * 126, -0.0))',
+      'radio.send_value("n" * 122, 1e20)',
+      'refused("send_value 1e20 too long", lambda: radio.send_value("n" * 123, 1e20))',
       'check("key", key_from_text("(3233, 17)") == (3233, 17))',
       'check("key variants", key_from_text("[3233,17]") == (3233, 17)',
       '      and key_from_text(" 3233   17 ") == (3233, 17) and key_from_text("(3233,17)") == (3233, 17))',
@@ -1633,6 +1639,7 @@ async function testScreenScroll(revision, result) {
       'screen = Screen()',
       'screen.clear()',
       'screen.rect(0, 0, 128, 8, (255, 255, 255), True)',
+      'screen.show()',
       'print("start")',
       'screen.scroll("MMMMMMMM", 20)',
       'print("scrolled")',
@@ -1644,11 +1651,11 @@ async function testScreenScroll(revision, result) {
       '    check("scroll refuses a number", False)',
       'except TypeError:',
       '    check("scroll refuses a number", True)',
-      'try:',
-      '    screen.scroll(None)',
-      '    check("scroll refuses None", False)',
-      'except TypeError:',
-      '    check("scroll refuses None", True)',
+      // as in the library: "if not text: return"
+      'check("scroll ignores None", screen.scroll(None) is None and screen.scroll(0) is None)',
+      // only the band is shown: this drawing waits for show()
+      'screen.rect(0, 0, 4, 4, (0, 0, 255), True)',
+      'screen.scroll("c", 0)',
       'print("done")',
       '',
     ].join('\n'));
@@ -1681,7 +1688,7 @@ async function testScreenScroll(revision, result) {
     const end = await evaluate(band);
     if (end.lit) throw new Error('The band is not black after the scroll: ' + end.lit + ' lit pixels');
     if (!(end.corner[0] > 200 && end.corner[1] > 200)) {
-      throw new Error('The rest of the frame was not kept: ' + JSON.stringify(end.corner));
+      throw new Error('The rest of the screen changed without show(): ' + JSON.stringify(end.corner));
     }
   } catch (error) {
     const failure = revision + '-defilement-echec.png';

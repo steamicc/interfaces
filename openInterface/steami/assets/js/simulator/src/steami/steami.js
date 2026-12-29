@@ -1453,8 +1453,10 @@ const $builtinmodule = function () {
             return none;
         }, [py("CENTER"), white, py(1)]);
         // The library's scroll(): the rows of the middle band are cleared to black and the text slides in from the
-        // right, 2 px per frame, 8 px per character, one frame shown per step; blocking, the band stays black.
+        // right, 2 px per frame, 8 px per character, one frame shown per step; blocking, the band stays black. Only the
+        // rows of the band are shown, and a value that is false (None, 0) draws nothing, as in the library.
         define(members, "scroll", ["self", "text", "delay_ms", "color"], (_, value, delay, ink) => {
+            if (!Sk.misceval.isTrue(value)) return none;
             if (!(value instanceof Sk.builtin.str)) {
                 throw new Sk.builtin.TypeError("object of type '" + Sk.abstr.typeName(value) + "' has no len()");
             }
@@ -1486,7 +1488,7 @@ const $builtinmodule = function () {
                     text(part, 0, 0, ink2, "left", height, Math.max(1, ctx.measureText(part).width));
                     ctx.restore();
                 }
-                showFrame();
+                showFrame(false, false, top, height);
             };
             const run = (i) => {
                 drawFrame(i);
