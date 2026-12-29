@@ -43,12 +43,13 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
     }
 ]); // END JSON EXTRACT (Do not delete this comment.)
 
-const STEAMI_CHIP_OPTIONS = ['BME280', 'WSEN_HIDS', 'WSEN_PADS', 'APDS9960', 'VL53L1X', 'ISM330DL', 'LIS2MDL', 'BQ27441', 'MCP23009E', 'SSD1327', 'GC9A01', 'IMP34DT05', 'DAPLINK'];
-const STEAMI_STATUS_OPTIONS = ['OK', 'NOT_STARTED', 'NOT_RESPONDING', 'NOT_ON_THIS_BOARD', 'UNKNOWN_BOARD', 'NO_MEMORY'];
-const STEAMI_BUTTONS_OPTIONS = ['SWITCH', [['A', 'A'], ['B', 'B'], ['Menu', 'MENU'], 'UP', 'DOWN', 'LEFT', 'RIGHT']];
+// The names come from the catalogue of the library (constants/steami_api.js), in its order
+const STEAMI_CHIP_OPTIONS = Object.keys(STEAMI_API.constants.Chip);
+const STEAMI_STATUS_OPTIONS = Object.keys(STEAMI_API.constants.Status);
+const STEAMI_BUTTONS_OPTIONS = ['SWITCH', STEAMI_API.buttons.map(name => ({ A: ['A', 'A'], B: ['B', 'B'], MENU: ['Menu', 'MENU'] })[name] ?? name)];
 // variable of the pin blocks, named like the sketch of the design: `led` for an output, `contact` for an input
 const STEAMI_PIN_VARIABLE = (variable) => ({ type: 'field_variable', name: 'VAR', variable });
-const STEAMI_PADS_OPTIONS = ['PAD', ['P24', 'P25', 'P28', 'P29'].map(pad => [pad, pad])];
+const STEAMI_PADS_OPTIONS = ['PAD', Object.keys(STEAMI_API.pads).map(pad => pad.replace('PAD_', '')).map(pad => [pad, pad])];
 
 Blockly.Constants.defineSteamiBlocks('io_blocks', {
     // buttons
@@ -73,7 +74,7 @@ Blockly.Constants.defineSteamiBlocks('io_blocks', {
     io_steami_getBoardInfo: { args: [['INFO', ['release_name()', 'revision()', 'origin()', 'board_name()']]], output: 'String' },
     io_steami_isV1c: { output: 'Boolean' },
     io_steami_hasFunction: {
-        args: [['FUNCTION', ['temperature', 'humidity', 'pressure', 'distance', 'proximity', 'light', 'color', 'gesture', 'accelerometer', 'gyroscope', 'magnetometer', 'compass', 'microphone', 'battery', 'buttons', 'pads', 'usb_file', 'screen']]],
+        args: [['FUNCTION', Object.values(STEAMI_API.constants.Function)]],
         output: 'Boolean'
     },
     io_steami_scanI2C: { args: [['BUS', ['internal', 'external']]], output: 'Array' },
