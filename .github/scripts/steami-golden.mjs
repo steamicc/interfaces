@@ -42,6 +42,9 @@ export const NO_EQUIVALENT = [
 // The Python that differs in the writing only, not in what it does, for the blocks that the beta shapes differently
 // (type of the reference block -> function(python of the reference) giving the Python of this editor)
 const EQUIVALENT = {
+  // the helpers of the cipher and decipher blocks do not use math (steamicc/interfaces#234)
+  math_RSA_cipher_message: (python) => python.replace(/^import math\n+/, ''),
+  math_RSA_decipher_message: (python) => python.replace(/^import math\n+/, ''),
   // the beta cannot tell calibrate() from calibrate(12): both are the 12 seconds of the library
   sensors_steami_calibrateDuration: (python) => python.replace('.calibrate(12)', '.calibrate()').replace('.calibrate(12, save=True)', '.calibrate(save=True)'),
   // the beta takes the threshold of is_loud() from an input, empty or not: the default 70 is not written
