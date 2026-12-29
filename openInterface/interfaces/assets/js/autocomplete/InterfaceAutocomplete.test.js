@@ -7,9 +7,11 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../../../..');
 const context = vm.createContext({ console, structuredClone, INTERFACE_NAME: 'steami' });
-// same files as the js-autocomplete part of steami/prodBody.html
-for (const file of ['steami/assets/js/autocomplete/tree.js', 'interfaces/assets/js/autocomplete/stm32/tree.js',
-  'interfaces/assets/js/autocomplete/mpy/tree.js', 'interfaces/assets/js/autocomplete/InterfaceAutocomplete.js']) {
+// the scripts of the js-autocomplete part of the page, in their order, then the completer
+const page = fs.readFileSync(path.join(root, 'steami/prodBody.html'), 'utf8');
+const trees = [...page.match(/<!-- build:js-autocomplete\s*-->([^]*?)<!-- endbuild -->/)[1].matchAll(/src="\/openInterface\/([^"]+)"/g)].map((match) => match[1]);
+assert.ok(trees.length >= 3, 'scripts of the completion trees not found in prodBody.html');
+for (const file of [...trees, 'interfaces/assets/js/autocomplete/InterfaceAutocomplete.js']) {
   vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file });
 }
 const completer = vm.runInContext(`(() => {
