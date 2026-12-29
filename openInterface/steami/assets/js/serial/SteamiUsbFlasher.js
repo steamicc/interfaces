@@ -30,6 +30,8 @@
 	const DAP_INFO_VERSION = [0x00, 0x04];
 	const RESYNC_MAX_READS = 8;
 	const RESYNC_TIMEOUT_MS = 500;
+	// ID_DAP_MSD_Close: closes the write stream of the DAPLink.
+	const DAPLINK_CLOSE_STREAM = 0x8b;
 
 	/**
 	 * Convert an Intel HEX string into a contiguous binary Uint8Array.
@@ -245,6 +247,33 @@
 	}
 
 	/**
+	 * Flash, and once more if a previous flash cut by a closed tab left the write stream
+	 * of the DAPLink open: it then refuses to open another one (interfaces#273).
+	 * DAP.js gives "Flash error" when the stream cannot be opened as when it cannot be
+	 * closed; when it cannot be opened, no data has been sent. Never close a stream that
+	 * may not be open: the DAPLink asserts and leaves an ASSERT.TXT on its volume.
+	 *
+	 * @param {object} dap DAPjs.DAPLink instance, connected
+	 * @param {ArrayBuffer} buffer
+	 * @param {function} hasSentData Whether the current flash has sent data
+	 */
+	async function flashClosingOpenStream(dap, buffer, hasSentData) {
+		try {
+			await dap.flash(buffer);
+		} catch (err) {
+			if (hasSentData() || !err || err.message !== 'Flash error') throw err;
+			try {
+				// Its answer does not matter: the stream is closed even if the cut
+				// program is reported as incomplete.
+				await dap.send(DAPLINK_CLOSE_STREAM);
+			} catch (closeError) {
+				throw err;
+			}
+			await dap.flash(buffer);
+		}
+	}
+
+	/**
 	 * Flash a raw binary firmware buffer onto a STeaMi USBDevice via DAP.js.
 	 * Always releases the USB interface in finally.
 	 *
@@ -271,7 +300,9 @@
 		await resyncDaplink(new dapLib.WebUSB(device), resyncOptions);
 
 		const dap = new dapLib.DAPLink(new dapLib.WebUSB(device));
+		let dataSent = false;
 		const progressHandler = (progress) => {
+			dataSent = true;
 			if (typeof onProgress === 'function' && typeof progress === 'number') {
 				onProgress(Math.max(0, Math.min(1, progress)));
 			}
@@ -281,7 +312,7 @@
 		}
 		try {
 			await dap.connect();
-			await dap.flash(buffer);
+			await flashClosingOpenStream(dap, buffer, () => dataSent);
 		} finally {
 			if (dapLib.DAPLink && dapLib.DAPLink.EVENT_PROGRESS && typeof dap.removeListener === 'function') {
 				dap.removeListener(dapLib.DAPLink.EVENT_PROGRESS, progressHandler);

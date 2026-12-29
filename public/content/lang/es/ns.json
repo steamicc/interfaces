@@ -8194,6 +8194,7 @@
         "boardBusy": "La placa STeaMi no responde: es posible que otra herramienta o un programa en ejecución la esté ocupando. Pulse Reset y vuelva a intentarlo.",
         "uploadFsError": "No se puede escribir el programa en la carpeta /flash de la placa STeaMi ({{error}}). Pulse Reset y vuelva a intentarlo.",
         "libraryInstalling": "Instalando la biblioteca {{libraries}} en la placa...",
+        "libraryInstalled": "Biblioteca {{libraries}} instalada en la placa ({{duration}} s).",
         "libraryDownloadError": "No se puede descargar la biblioteca {{libraries}}: compruebe la conexión a Internet, recargue la página y vuelva a intentarlo.",
         "libraryFlashFull": "La memoria de la placa está llena: no se puede instalar la biblioteca {{libraries}}. Borre archivos de la placa y vuelva a intentarlo.",
         "libraryInstallError": "No se puede instalar la biblioteca {{libraries}} en la placa ({{error}}). Pulse Reset y vuelva a intentarlo."

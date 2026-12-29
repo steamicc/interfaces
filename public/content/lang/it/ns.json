@@ -8194,6 +8194,7 @@
         "boardBusy": "La scheda STeaMi non risponde: potrebbe essere occupata da un altro strumento o da un programma in esecuzione. Premere Reset e riprovare.",
         "uploadFsError": "Impossibile scrivere il programma nella cartella /flash della scheda STeaMi ({{error}}). Premere Reset e riprovare.",
         "libraryInstalling": "Installazione della libreria {{libraries}} sulla scheda...",
+        "libraryInstalled": "Libreria {{libraries}} installata sulla scheda ({{duration}} s).",
         "libraryDownloadError": "Impossibile scaricare la libreria {{libraries}}: controllare la connessione a Internet, ricaricare la pagina e riprovare.",
         "libraryFlashFull": "La memoria della scheda è piena: impossibile installare la libreria {{libraries}}. Eliminare dei file dalla scheda e riprovare.",
         "libraryInstallError": "Impossibile installare la libreria {{libraries}} sulla scheda ({{error}}). Premere Reset e riprovare."
