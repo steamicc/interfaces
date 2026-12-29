@@ -1,0 +1,15 @@
+{
+ "collections": "from collections import namedtuple, deque\nV = namedtuple('V', ('x', 'y'))\nprint(V(1, 2).y)",
+ "__import__": "m = __import__('math')\nprint(m.floor(2.5))",
+ "const": "from micropython import const\nX = const(5)\nclass A:\n    Y = const(1 << 7)\nprint(X, A.Y)",
+ "module __getattr__": "from steami import Temperature\nprint(Temperature)",
+ "module __getattr__ by attribute": "import steami\nprint(steami.Temperature)",
+ "submodules": "from steami.temperature import Temperature\nfrom steami.humidity import Humidity\nprint(Temperature().status())",
+ "driver alone": "from machine import I2C\nfrom wsen_hids import WSEN_HIDS\ns = WSEN_HIDS(I2C(1))\nprint(s.device_id(), s.read(), s.read_one_shot())\ns.set_continuous()\nprint(s.data_ready(), s.temperature(), s.humidity())\ns.set_temp_offset(-2)\nprint(s.temperature())\ns.calibrate_temperature(0, 1, 100, 99)\nprint(s.temperature())",
+ "functions": "from steami.temperature import Temperature\nfrom steami.humidity import Humidity\nfrom steami.board import Steami\nt = Temperature()\nh = Humidity()\nprint(t.read(), h.read(), round(h.dew_point(), 3))\nt.set_offset(1.5)\nprint(t.read(), t.chip(), t.status(), t.error() == '', t.is_available())\nprint(Steami.release_name(), Steami.origin(), Steami.has('light'), Steami.wsen_hids().device_id())",
+ "absent chip": "from steami import Light, Steami\nSteami.begin('V1c')\nt = Light()\nprint(t.read(), t.error())",
+ "speed": "from time import ticks_ms\nfrom steami.temperature import Temperature\nfrom machine import I2C\nt = Temperature()\nt.read()\nb = I2C.transfers\ns = ticks_ms()\nfor _ in range(50):\n    t.read()\nprint('ms per read:', (ticks_ms() - s) / 50, 'transfers per read:', (I2C.transfers - b) / 50)",
+ "whole module": "from steami import Humidity, Release, Steami, Temperature, Vector\nprint(Temperature().read(), Humidity().dew_point(), Steami.release() == Release.V1AB)",
+ "chip that stops": "from steami import Temperature\nfrom machine import I2C\nt = Temperature()\nprint(t.read())\nI2C.chips.clear()\nprint(t.read())",
+ "floats": "print(20.0, 1.0 * 20 + 0.0, float('nan'))\nfrom steami import Temperature\nt = Temperature().read()\nprint(type(t), t, '{:.1f}'.format(t))"
+}
