@@ -47,13 +47,14 @@ function createContext({
 	connected = true,
 	readerStarted = true,
 	globalModal = false,
-	resetMode = 'ok'
+	resetMode = 'ok',
+	breakMode = 'ignored'
 } = {}) {
 	const events = [];
 	const consoleMessages = [];
 	const notifications = [];
 	const dom = createFakeDom();
-	const state = { mode, version, fsMode, resetMode, writeError: null, connectError: null, uploadError: null, uploadAborted: false, onConnect: null };
+	const state = { mode, version, fsMode, resetMode, breakMode, breakMs: 10, writeError: null, connectError: null, uploadError: null, uploadAborted: false, onConnect: null };
 
 	const modalApi = {
 		openModal(id) { events.push(`modal.open:${id}`); },
@@ -200,7 +201,8 @@ function createContext({
 		pollIntervalMs: 2,
 		interruptDelayMs: 2,
 		rawReplTimeoutMs: 40,
-		softResetTimeoutMs: 80
+		softResetTimeoutMs: 80,
+		breakMs: 12
 	});
 
 	return { conn, events, consoleMessages, notifications, dom, state, port, modalApi };
@@ -558,6 +560,78 @@ test('a board that stops answering after the soft reset stops the upload without
 	assert.ok(!ctx.events.includes('modal.open:modal-steami-firmware'));
 	assert.strictEqual(warnings(ctx).length, 1);
 	assertConsoleGivenBack(ctx);
+});
+
+test('a board that stops answering after the soft reset is restarted by a serial break, then gets the upload', async () => {
+	const ctx = await connected({ resetMode: 'hang', breakMode: 'restarts' });
+	const ok = await ctx.conn.uploadPython();
+	assert.strictEqual(ok, true);
+	assert.deepStrictEqual(ctx.events.filter((e) => e.startsWith('board.break')), ['board.break:true', 'board.break:false']);
+	const restartAt = ctx.events.indexOf('board.break:false');
+	const interruptAt = indexOfWrite(ctx.events, '\\u0003', restartAt);
+	const resetAt = ctx.events.indexOf('board.softReset');
+	assert.ok(ctx.events.indexOf('board.runMain') > restartAt && interruptAt > restartAt, 'main.py, that the restart runs, is interrupted');
+	assert.ok(resetAt > interruptAt, 'the memory taken by main.py is freed');
+	assert.ok(indexOfWrite(ctx.events, FS_CMD) > resetAt);
+	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 1);
+	assert.ok(!ctx.events.includes('modal.open:modal-steami-firmware'));
+	assert.strictEqual(warnings(ctx).length, 0);
+	assertConsoleGivenBack(ctx);
+});
+
+test('a board already stuck is restarted before the firmware dialog or the Reset message', async () => {
+	for (const mode of ['hung', 'busy']) {
+		for (const [action, done] of [['uploadPython', 'baseUploadPython'], ['openRepl', 'baseOpenRepl:false'], ['toggleFileSystem', 'fs.refresh']]) {
+			const ctx = await connected({ mode, breakMode: 'restarts' });
+			await ctx.conn[action]();
+			assert.strictEqual(count(ctx.events, 'board.break:true'), 1, mode);
+			assert.strictEqual(count(ctx.events, done), 1, `${mode} ${action}`);
+			assert.ok(!ctx.events.includes('modal.open:modal-steami-firmware'), mode);
+			assert.strictEqual(warnings(ctx).length, 0, mode);
+			assertConsoleGivenBack(ctx);
+		}
+	}
+});
+
+test('"Later" on an outdated firmware, after a restart, opens the REPL without running main.py', async () => {
+	const ctx = await connected({ mode: 'hung', version: 'v0.29.0', breakMode: 'restarts' });
+	await ctx.conn.openRepl();
+	assert.ok(ctx.events.includes('modal.open:modal-steami-firmware'));
+	await ctx.dom.elements['steami-firmware-continue-btn'].onclick();
+	assert.deepStrictEqual(ctx.events.filter((e) => e.startsWith('baseOpenRepl')), ['baseOpenRepl:false']);
+});
+
+test('a break that changes nothing, or that the port refuses, is tried once and keeps the message of before', async () => {
+	const original = console.error;
+	console.error = () => {};
+	try {
+		for (const breakMode of ['ignored', 'error']) {
+			const hung = await connected({ resetMode: 'hang', breakMode });
+			assert.strictEqual(await hung.conn.uploadPython(), false);
+			assert.strictEqual(warnings(hung).length, 1);
+			assert.ok(!hung.events.includes('modal.open:modal-steami-firmware'));
+			const busy = await connected({ mode: 'busy', breakMode });
+			await busy.conn.uploadPython();
+			assert.strictEqual(warnings(busy).length, 1);
+			assert.ok(!busy.events.includes('modal.open:modal-steami-firmware'));
+			const missing = await connected({ mode: 'missing', breakMode });
+			await missing.conn.uploadPython();
+			assert.strictEqual(count(missing.events, 'modal.open:modal-steami-firmware'), 1);
+			for (const ctx of [hung, busy, missing]) {
+				assert.strictEqual(count(ctx.events, 'board.break:true'), breakMode === 'ignored' ? 1 : 0);
+				assert.strictEqual(count(ctx.events, 'baseUploadPython'), 0);
+				assertConsoleGivenBack(ctx);
+			}
+		}
+	} finally {
+		console.error = original;
+	}
+});
+
+test('a board that answers never gets a break', async () => {
+	const ctx = await connected({ breakMode: 'restarts' });
+	await ctx.conn.uploadPython();
+	assert.ok(!ctx.events.some((e) => e.startsWith('board.break')));
 });
 
 test('the soft reset starts from an empty REPL line and forgets the helpers the board lost', async () => {
