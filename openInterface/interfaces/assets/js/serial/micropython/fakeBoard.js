@@ -12,7 +12,8 @@
  * @param {function(): boolean} [board.hasRawRepl] Whether Ctrl-A opens the raw REPL
  * @param {function(): (string|null)} [board.softReset] What Ctrl-D prints in the raw REPL, before its banner
  * @param {function(): void} [board.runMain] Called by Ctrl-D at the prompt: the board restarts and runs main.py
- * @returns {object} The serial port, with writes: the characters received by the board
+ * @returns {object} The serial port, with writes: the characters received by the board, and hardReset(): the board
+ *   restarts, even after it stopped answering, and runs main.py
  */
 function fakeBoard(run, board = {}) {
 	const {
@@ -38,6 +39,14 @@ function fakeBoard(run, board = {}) {
 		isDownloading: false,
 		hasToClose: false,
 		writes,
+		hardReset() {
+			paste = null;
+			raw = false;
+			stopped = false;
+			line = '';
+			output.length = 0;
+			runMain();
+		},
 		// Not a reason to keep the process of the tests alive
 		async sleep(ms) { await new Promise((resolve) => setTimeout(resolve, Math.min(ms, 5)).unref()); },
 		async read() { return { value: output.shift(), done: false }; },

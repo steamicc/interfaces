@@ -8192,6 +8192,7 @@
         "flashSuccess": "MicroPython {{version}} installed successfully! Waiting for the board to restart...",
         "postFlashNoReply": "MicroPython did not respond after installation: press the Reset button on the STeaMi and try again.",
         "boardBusy": "The STeaMi board is not responding: another tool or a running program may be holding it. Press Reset and try again.",
+        "boardRestarting": "The STeaMi board is not responding: restarting it...",
         "uploadFsError": "The program cannot be written to the /flash folder of the STeaMi board ({{error}}). Press Reset and try again.",
         "libraryInstalling": "Installing the library {{libraries}} on the board...",
         "libraryInstalled": "Library {{libraries}} installed on the board ({{duration}} s).",

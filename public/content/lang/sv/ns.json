@@ -7167,6 +7167,7 @@
         "flashSuccess": "MicroPython {{version}} har installerats! Väntar på att kortet startar om...",
         "postFlashNoReply": "MicroPython svarar inte efter installationen: tryck på Reset-knappen på STeaMi och försök igen.",
         "boardBusy": "STeaMi-kortet svarar inte: ett annat verktyg eller ett program som körs kan hålla det upptaget. Tryck på Reset och försök igen.",
+        "boardRestarting": "STeaMi-kortet svarar inte: det startas om...",
         "uploadFsError": "Programmet kan inte skrivas till mappen /flash på STeaMi-kortet ({{error}}). Tryck på Reset och försök igen.",
         "libraryInstalling": "Installerar biblioteket {{libraries}} på kortet...",
         "libraryInstalled": "Biblioteket {{libraries}} har installerats på kortet ({{duration}} s).",

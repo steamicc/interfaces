@@ -18,9 +18,11 @@ const REPL_SOURCE = fs.readFileSync(REPL_PATH, 'utf8') + '\nthis.MicropythonRepl
  * - version: steami.version.VERSION, null when the firmware has none;
  * - fsMode: 'ok', 'error' or 'silent', the answer of the /flash preparation;
  * - resetMode: 'ok', 'noraw' (no raw REPL) or 'hang' (silent after the soft reset);
- * - writeError: what the serial port throws.
+ * - writeError: what the serial port throws;
+ * - breakMode: 'ignored', 'restarts' (a break of 1 s restarts the board, which answers again) or 'error'.
  *
- * events receives repl.write:, repl.print: (what reaches the console), board.softReset and board.runMain.
+ * events receives repl.write:, repl.print: (what reaches the console), board.softReset, board.break: (each
+ * change of the break signal) and board.runMain.
  */
 function plugFakeBoard(conn, { state, events, progressBar }) {
 	const answers = () => !['missing', 'busy', 'hung'].includes(state.mode);
@@ -71,6 +73,18 @@ function plugFakeBoard(conn, { state, events, progressBar }) {
 			if (state.writeError) throw state.writeError;
 			events.push(`repl.write:${JSON.stringify(new TextDecoder().decode(bytes))}`);
 			await board.write(bytes);
+		}
+	};
+	let brokenAt = null;
+	conn.serial.port.setSignals = async (signals) => {
+		if (state.breakMode === 'error') throw new Error('NetworkError: Failed to set control signals.');
+		events.push(`board.break:${signals.break}`);
+		if (signals.break) {
+			brokenAt = Date.now();
+		} else if (state.breakMode === 'restarts' && Date.now() - brokenAt >= state.breakMs) {
+			state.mode = 'up-to-date';
+			state.resetMode = 'ok';
+			board.hardReset();
 		}
 	};
 	repl = new sandbox.MicropythonRepl(serial, { progressBar: null, libraries: {} });
