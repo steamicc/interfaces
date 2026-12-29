@@ -5,7 +5,9 @@ takes the .mpy files of the micropython-steami-lib release of that firmware, che
 them against its SHA256SUMS, and writes:
 - openInterface/steami/assets/lib/<library>/<file>.mpy, for the board;
 - the source of these files beside them, <file>.py, for the simulator, whose Python
-  has no nonlocal: see for_simulator();
+  differs a little, see for_simulator();
+- the source of the base of a library that is in the firmware (its manifest.py), for
+  the simulator only: named in "frozen", never sent to the board;
 - openInterface/steami/assets/lib/<driver>/<package>/<file>.mpy, for the drivers of
   the V1a and V1b boards that the firmware no longer holds (the simulator has its
   own copy of them);
@@ -27,6 +29,8 @@ INIT = ASSETS / "js/constants/main/init.js"
 CONSTANTS = ASSETS / "js/constants/main/libraries.js"
 # Folders of lib/ in micropython-steami-lib whose .mpy files are attached to its releases
 LIBRARIES = ("jacdac",)
+# Files of their base that only run on the board: the simulator has its own port (jacdac_port_stm32wb.py)
+BOARD_ONLY = ("jacdac_byteport.py", "jacdac_native.py", "jacdac_port_stm32wb.py")
 # Drivers of the V1a and V1b boards (folder of lib/, package): bundled with the
 # condition "v1ab" once the release of the firmware takes them out of it, which
 # lib/<folder>/.not-frozen says at its tag. Installed on those boards only.
@@ -53,10 +57,37 @@ def download(url):
 
 
 def for_simulator(source):
-    """The names that an inner function declares nonlocal become globals of the module.
+    """The source in the Python of the simulator, which has no nonlocal nor :=.
 
-    Same meaning as long as the outer function runs once and the module has no such name.
+    The names that an inner function declares nonlocal become globals of the module: same
+    meaning as long as the outer function runs once and the module has no such name.
+    "while n := call():" sets n in the loop; "(n := buf[p])", in the condition of a while,
+    is read there then set in the loop: same meaning, as reading an item changes nothing.
+    The port of jacdac, chosen by the name of the platform, is imported by its name, and the
+    __getattr__ that loads its drivers goes (the jacdac.py of the simulator imports them):
+    the __import__ of the simulator wants more arguments.
     """
+    source = re.sub(r"^def __getattr__\(.*\n(?:(?: .*)?\n)*", "", source, flags=re.M)
+    source = re.sub(
+        r'^_port = __import__\("jacdac_port_" \+ .*"stm32wb"\)\)$',
+        "import jacdac_port_stm32wb as _port",
+        source,
+        flags=re.M,
+    )
+    source = re.sub(
+        r"^( *)while (\w+) := (.+):$",
+        r"\1while True:\n\1    \2 = \3\n\1    if not \2:\n\1        break",
+        source,
+        flags=re.M,
+    )
+    source = re.sub(
+        r"^( *)while (.*)\((\w+) := (\w+\[\w+\])\)(.*):$",
+        r"\1while \2\4\5:\n\1    \3 = \4",
+        source,
+        flags=re.M,
+    )
+    if ":=" in source:
+        raise SystemExit(":= written in a form that for_simulator() does not know")
     lines = source.split("\n")
     for index in range(len(lines) - 1, -1, -1):
         found = re.fullmatch(r"( +)nonlocal ([\w, ]+)", lines[index])
@@ -99,6 +130,11 @@ def main():
     for library in LIBRARIES:
         package = json.loads(download(f"{SOURCES}/{version}/lib/{library}/package.json"))
         files = []
+
+        def add_source(source):
+            text = download(f"{SOURCES}/{version}/lib/{library}/{source}").decode()
+            contents[ASSETS / "lib" / library / source] = for_simulator(text).encode()
+
         for name, _ in package["urls"]:
             if not re.fullmatch(r"\w+\.mpy", name):
                 raise SystemExit(f"{library}: unexpected file {name!r}")
@@ -106,11 +142,13 @@ def main():
             if hashlib.sha256(content).hexdigest() != sums[name]:
                 raise SystemExit(f"{name}: not the sha256 of SHA256SUMS")
             contents[ASSETS / "lib" / library / name] = content
-            source = name.replace(".mpy", ".py")
-            text = download(f"{SOURCES}/{version}/lib/{library}/{source}").decode()
-            contents[ASSETS / "lib" / library / source] = for_simulator(text).encode()
+            add_source(name.replace(".mpy", ".py"))
             files.append({"name": name, "size": len(content), "sha256": sums[name]})
-        libraries.append({"name": library, "files": files})
+        manifest = download(f"{SOURCES}/{version}/lib/{library}/manifest.py").decode()
+        frozen = [n for n in re.findall(r'^module\("(\w+\.py)"\)', manifest, re.M) if n not in BOARD_ONLY]
+        for source in frozen:
+            add_source(source)
+        libraries.append({"name": library, "frozen": frozen, "files": files})
 
     for folder, package in DRIVERS:
         if not out_of_firmware(version, folder):

@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Libraries that are not in the STeaMi firmware (jacdac): which ones a program
- * needs, and the scripts that install their .mpy files in /flash/lib. A library
+ * Libraries that are not in the STeaMi firmware, or not whole (the drivers of the
+ * jacdac modules, whose base is in it): which ones a program needs, and the scripts that install their .mpy files in /flash/lib. A library
  * with the condition 'v1ab' is a driver of the V1a and V1b boards, out of the
  * firmware: it goes to those boards only, whatever the program imports, in the
  * folder of its package (wsen_pads/device.mpy). Nothing
@@ -124,13 +124,14 @@
 
 	/**
 	 * Libraries needed by the sources of a project: one of their modules is
-	 * imported, and the project (ownModules) does not have it itself.
+	 * imported, those in the firmware included (jacdac loads its drivers itself),
+	 * and the project (ownModules) does not have it itself.
 	 */
 	function neededLibraries(sources, libraries, ownModules = []) {
 		const imported = new Set(sources.flatMap((source) => [...importedModules(source)]));
 		for (const name of ownModules) imported.delete(name);
-		return libraries.filter(({ condition, files }) => !condition
-			&& files.some(({ name }) => imported.has(name.replace(/\.mpy$/, ''))));
+		return libraries.filter(({ condition, files, frozen = [] }) => !condition
+			&& [...files.map(({ name }) => name), ...frozen].some((name) => imported.has(name.replace(/\.m?py$/, ''))));
 	}
 
 	function writeCommands({ name, sha256 }, bytes) {

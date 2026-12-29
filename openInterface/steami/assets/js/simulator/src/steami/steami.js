@@ -679,7 +679,10 @@ const $builtinmodule = function () {
             return lines;
         }
     };
+    // As the DAPLink chip: these names are refused.
+    const usbNameRefused = /^ |["*+,./:;<=>?[\\\]|]/;
     function renameUsbFile(name, extension) {
+        if (usbNameRefused.test(js(name).slice(0, 8).padEnd(8) + js(extension).slice(0, 3))) return py(false);
         usbName = js(name).toUpperCase().slice(0, 8);
         usbExtension = js(extension).toUpperCase().slice(0, 3);
         Simulator.Mosaic.steamiUsbFile = usbFile;
@@ -718,7 +721,7 @@ const $builtinmodule = function () {
     });
     classFor("_VirtualUsbFile", (members) => {
         define(members, "set_filename", ["self", "name", "ext"], (_, name, ext) => {
-            renameUsbFile(name, ext);
+            if (!js(renameUsbFile(name, ext))) throw new Sk.builtin.OSError("DAPLink filename error: 0x01");
             return none;
         });
         define(members, "get_filename", ["self"], () =>
