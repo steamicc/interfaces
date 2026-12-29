@@ -268,138 +268,27 @@ function getSpecificCompleterTrees() {
     // steami
     // ----------------------------------------------------------------------
 
-    // Methods of steami.handle.Handle, shared by every function class.
-    const handleMethods = {
-        "begin()": "bool", "is_available()": "bool", "status()": "str", "error()": "str", "chip()": "str"
-    };
-    // Function classes: constructor, then methods (signature: return type).
-    const steamiFunctions = {
-        "Temperature()": { "read()": "float", "set_offset(offset_c)": null },
-        "Humidity()": { "read()": "float", "dew_point()": "float" },
-        "Pressure()": { "read()": "float", "altitude(sea_level_hpa=1013.25)": "float" },
-        "Distance()": { "read()": "int", "cm()": "float", "set_fast()": "bool" },
-        "Battery()": {
-            "percent()": "int", "capacity()": "int", "full_capacity()": "int", "voltage()": "float",
-            "current()": "int", "is_charging()": "bool", "health()": "int", "temperature()": "float",
-            "minutes_left()": "int"
-        },
-        "Accelerometer()": {
-            "read()": "Vector", "x()": "float", "y()": "float", "z()": "float", "strength()": "float",
-            "is_shaken(threshold_g=2)": "bool", "is_falling(threshold_g=0.3)": "bool", "orientation()": "str"
-        },
-        "Gyroscope()": { "read()": "Vector", "x()": "float", "y()": "float", "z()": "float" },
-        "Magnetometer()": {
-            "read()": "Vector", "x()": "float", "y()": "float", "z()": "float", "strength()": "float",
-            "calibrate(seconds=12, save=False)": "bool"
-        },
-        "Compass()": {
-            "heading()": "float", "heading_tilt_compensated()": "float", "direction()": "str",
-            "calibrate(seconds=12, save=False)": "bool", "set_declination(deg)": null
-        },
-        "Light()": { "read()": "int" },
-        "Proximity()": { "read()": "int", "is_near(threshold_mm=100)": "bool" },
-        "Color()": { "read()": "tuple", "red()": "int", "green()": "int", "blue()": "int", "rgb()": "tuple" },
-        "Gesture()": { "read(timeout_ms=0)": "str", "name(direction)": "str" },
-        "Buttons()": {
-            "is_pressed(name)": "bool", "was_pressed(name)": "bool", "was_released(name)": "bool",
-            "get_presses(name)": "int", "wait_for_press(timeout_ms=None)": "str"
-        },
-        "Pad(pad)": { "set_input(pullup=True)": null, "set_output()": null, "read()": "int", "write(value)": null },
-        "UsbFile()": { "set_name(name, ext=\"CSV\")": "bool", "write_line(text)": "bool", "is_empty()": "bool", "clear()": "bool" },
-        "Microphone()": {
-            "end()": null, "read()": "float", "dbfs()": "float", "peak()": "int", "is_loud(threshold_db=70)": "bool",
-            "level_ready()": "bool", "set_window(ms)": null, "window()": "int", "set_offset(db)": null,
-            "offset()": "float", "set_volume(v)": "bool", "volume()": "int", "frequency(min_db=50)": "float",
-            "readinto(buf)": "int"
-        },
-        "Radio()": {
-            "name()": "str", "advertise(name=None, value=None, size=2)": null, "set_interval(ms=_INTERVAL_MS)": null,
-            "stop_advertising()": null, "set_group(group)": null, "send(text)": null,
-            "send_value(name, value)": null, "show_activity(screen, on=True)": null, "sending()": "bool",
-            "receive()": "tuple", "sniff(on=True)": null, "receive_frame()": "tuple", "listen(on=True)": null, "scan(duration_ms)": "int",
-            "devices(prefix=\"\")": "list", "rssi(name)": "int", "value(name)": null, "received(name)": "bool",
-            "set_max_age(ms=_MAX_AGE_MS)": null, "end()": null
-        },
-        "Screen()": {
-            "text_height(scale=1)": "int", "text_width(text, scale=1)": "int", "u(v)": "int",
-            "title(text, color=GRAY)": null,
-            "value(val, unit=None, at=\"CENTER\", label=None, color=WHITE, scale=2, y_offset=0)": null,
-            "subtitle(*lines, color=DARK)": null, "bar(val, max_val=100, y_offset=0, color=LIGHT)": null,
-            "gauge(val, min_val=0, max_val=100, color=LIGHT, arc_width=None)": null,
-            "graph(data, min_val=0, max_val=100, color=LIGHT)": null, "menu(items, selected=0, color=WHITE)": null,
-            "compass(heading, color=LIGHT)": null, "watch(hours, minutes, seconds=0, color=LIGHT)": null,
-            "face(expression, compact=False, color=(255, 255, 0))": null, "text(text, at=\"CENTER\", color=WHITE, scale=1)": null,
-            "line(x1, y1, x2, y2, color=WHITE)": null, "circle(x, y, r, color=WHITE, fill=False)": null,
-            "rect(x, y, w, h, color=WHITE, fill=False)": null,
-            "triangle(x0, y0, x1, y1, x2, y2, color=WHITE, fill=False)": null,
-            "arc(cx, cy, r, start_deg, sweep_deg, color=WHITE, width=1)": null, "pixel(x, y, color=WHITE)": null,
-            "clear(color=BLACK)": null, "show()": null, "show_rows(y, h)": null,
-            "scroll(text, delay_ms=80, color=None)": null
-        }
-    };
-    // Constants and properties of the function classes (name: type).
-    const steamiAttributes = {
-        Gesture: { NONE: "str", LEFT: "str", RIGHT: "str", UP: "str", DOWN: "str", NEAR: "str", FAR: "str" },
-        Screen: {
-            CHAR_W: "int", CHAR_H: "int", width: "int", height: "int", center: "tuple", radius: "int",
-            max_chars: "int", k: "int"
-        }
-    };
-    // Classes of constants (steami.const), whose values are texts.
-    const steamiConstants = {
-        Release: ["UNKNOWN", "V1A", "V1B", "V1C", "V1AB"],
-        Chip: [
-            "BME280", "WSEN_HIDS", "WSEN_PADS", "APDS9960", "VL53L1X", "ISM330DL", "LIS2MDL", "BQ27441",
-            "MCP23009E", "SSD1327", "GC9A01", "IMP34DT05", "DAPLINK"
-        ],
-        Function: [
-            "TEMPERATURE", "HUMIDITY", "PRESSURE", "DISTANCE", "ACCELEROMETER", "GYROSCOPE", "MAGNETOMETER",
-            "COMPASS", "LIGHT", "PROXIMITY", "COLOR", "GESTURE", "BATTERY", "BUTTONS", "PADS", "USB_FILE",
-            "SCREEN", "MICROPHONE"
-        ],
-        Status: ["OK", "NOT_STARTED", "NOT_RESPONDING", "NOT_ON_THIS_BOARD", "UNKNOWN_BOARD", "NO_MEMORY"],
-        Origin: ["NONE", "FORCED", "CONFIG", "PROBE"]
-    };
-    // The shared board instance Steami (steami.board._Board).
-    const boardMethods = {
-        "begin(release=None)": "str", "end()": null, "release()": "str", "release_name()": "str",
-        "origin()": "str", "revision()": "int", "is_prototype()": "bool", "schematic_index()": "int",
-        "is_v1c()": "bool", "is_v1ab()": "bool", "has(function)": "bool", "print_info()": null,
-        "set_logger(fn)": null, "last_error()": "str", "report(who, code, detail)": null,
-        "i2c()": "I2C@machine", "config()": null, "claim(chip)": "str", "calibrated(chip)": "bool",
-        "calibrate(chip)": "bool", "display()": null, "bme280()": null, "wsen_hids()": null,
-        "wsen_pads()": null, "apds9960()": null, "vl53l1x()": null, "ism330dl()": null, "lis2mdl()": null,
-        "bq27441()": null, "mcp23009e()": null, "daplink_bridge()": null, "daplink_flash()": null,
-        "imp34dt05()": null
-    };
-
+    // Everything comes from the catalogue of the library, constants/steami_api.js.
+    const attributes = (entries, meta) => Object.entries(entries || {}).map(([name, returns]) => attr(name, returns, meta));
+    const methods = (entries) => Object.entries(entries || {}).map(([signature, returns]) => fn(signature, returns));
     tree.steami = [
-        fn("tone(frequency, duration_ms=0)", null),
-        fn("no_tone()", null),
-        fn("key_from_text(text)", "tuple"),
+        ...methods(STEAMI_API.functions),
         { value: "Steami", meta: "steami", returns: "Steami" },
-        ...["P24", "P25", "P28", "P29"].map((pad) => attr("PAD_" + pad, "int")),
-        ...cls("Vector(x, y, z)", "steami"),
-        ...cls("Led()", "steami")
+        ...Object.keys(STEAMI_API.pads).map((pad) => attr(pad, "int"))
     ];
-    typeTree.Steami = Object.entries(boardMethods).map(([signature, returns]) => fn(signature, returns));
-    typeTree.Vector = ["x", "y", "z"].map((name) => attr(name, "float", "property"));
-    typeTree.Led = [
-        ...["RED", "GREEN", "BLUE"].map((name) => attr(name, "str")),
-        fn("on(color)", null), fn("off(color=None)", null), fn("toggle(color)", null)
-    ];
-    for (const [constructor, methods] of Object.entries(steamiFunctions)) {
-        const name = constructor.slice(0, constructor.indexOf("("));
-        tree.steami.push(...cls(constructor, "steami"));
+    typeTree.Steami = methods(STEAMI_API.board);
+    for (const [name, entry] of Object.entries(STEAMI_API.classes)) {
+        tree.steami.push(...cls(entry.signature, "steami"));
         typeTree[name] = [
-            ...Object.entries(steamiAttributes[name] || {}).map(([value, returns]) => attr(value, returns)),
-            ...Object.entries({ ...handleMethods, ...methods }).map(([signature, returns]) => fn(signature, returns))
+            // The fields of a Vector are read-only
+            ...attributes(entry.attributes, name === "Vector" ? "property" : undefined),
+            ...methods(entry.handle ? { ...STEAMI_API.handle, ...entry.methods } : entry.methods)
         ];
     }
-    for (const [name, values] of Object.entries(steamiConstants)) {
+    for (const [name, values] of Object.entries(STEAMI_API.constants)) {
         // No constructor entry: "returns" lets the editor complete "Release.".
         tree.steami.push({ value: name, meta: "steami", kind: "class", returns: name });
-        typeTree[name] = values.map((value) => attr(value, "str"));
+        typeTree[name] = Object.keys(values).map((value) => attr(value, "str"));
     }
 
     return { tree, typeTree, decorators };
