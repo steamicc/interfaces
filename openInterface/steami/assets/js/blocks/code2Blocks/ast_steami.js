@@ -3437,7 +3437,15 @@ function itemBlock(type, list, position, extra = {}) {
 	if (typeof generic === 'function' && !generic.steamiListIndex) {
 		const listIndex = function (node, ...rest) {
 			const parts = subscriptParts(node);
-			if (!parts || parts.index.type === 'slice') return generic.call(this, node, ...rest);
+			if (!parts) return generic.call(this, node, ...rest);
+			if (parts.index.type === 'slice') {
+				// the shared translation only finds a list that is a name, a text or a call, and bounds without a call: any
+				// other slice lost its list (`[f(1), 2][1:]` gave `[][1:]`, steamicc/interfaces#63)
+				const bounds = parts.index.children.filter((child) => child.type !== ':');
+				const known = ['identifier', 'string', 'call'].includes(parts.list.type)
+					&& bounds.every((bound) => ['integer', 'identifier', 'unary_operator'].includes(bound.type));
+				return known ? generic.call(this, node, ...rest) : this.untranslatableExpression(node);
+			}
 			if (this.toolboxBlocks?.has('dictionaries_get_item') && this.dictionarySubscript(node)) return generic.call(this, node, ...rest);
 			const { list, index } = parts;
 			// a key of a dictionary (string): code, also of a call (the shared
