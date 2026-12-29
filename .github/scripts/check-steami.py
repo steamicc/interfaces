@@ -27,7 +27,10 @@ LIBRARY_LIST = "/openInterface/steami/assets/js/constants/main/libraries.js"
 LIBRARIES = "/openInterface/steami/assets/js/serial/SteamiLibraries.js"
 CONNECTION = "/openInterface/steami/assets/js/serial/SteamiInterfaceConnection.js"
 API = "/openInterface/steami/assets/js/constants/steami_api.js"
+BOARD_MODEL = "/openInterface/steami/assets/js/constants/board_model.js"
+SIMULATOR = "/openInterface/steami/assets/js/simulator/mosaic/definitions.js"
 AUTOCOMPLETE = "/openInterface/steami/assets/js/autocomplete/tree.js"
+ROUND_TRIP = "/openInterface/steami/assets/js/blocks/SteamiRoundTrip.js"
 COMMUNICATION = ("definitions", "generators")
 JQUERY_BOUND = ("serial-send",)
 
@@ -84,7 +87,7 @@ def check_entry_point(path):
             f"{path.relative_to(ROOT)}: no inline onclick on #{', #'.join(entry.inline_onclick)}, InterfaceInit binds it"
         )
 
-    required = (INIT, API, DAPLINK, VERSION, FLASHER, LIBRARY_LIST, LIBRARIES, CONNECTION)
+    required = (INIT, API, BOARD_MODEL, DAPLINK, VERSION, FLASHER, LIBRARY_LIST, LIBRARIES, CONNECTION, ROUND_TRIP)
     required += tuple(
         f"/openInterface/steami/assets/js/blocks/{kind}/specific/communication.js"
         for kind in COMMUNICATION
@@ -101,6 +104,8 @@ def check_entry_point(path):
         raise SystemExit(f"{path.relative_to(ROOT)}: incorrect library script order")
     if not entry.scripts.index(API) < entry.scripts.index(AUTOCOMPLETE):
         raise SystemExit(f"{path.relative_to(ROOT)}: the catalogue must load before the autocompletion")
+    if not max(entry.scripts.index(API), entry.scripts.index(BOARD_MODEL)) < entry.scripts.index(SIMULATOR):
+        raise SystemExit(f"{path.relative_to(ROOT)}: the catalogue must load before the simulator")
     if entry.scripts.index(DAPLINK) > entry.scripts.index(FLASHER):
         raise SystemExit(f"{path.relative_to(ROOT)}: DAPLink must load before the flasher")
 

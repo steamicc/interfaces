@@ -1,7 +1,7 @@
 """WSEN-HIDS readings from the STeaMi temperature and humidity controls."""
 
 from time import ticks_diff, ticks_ms
-from steami import Humidity, Steami, Temperature
+from steami import Humidity, Temperature, _has_chip
 
 
 class WSEN_HIDS:
@@ -11,7 +11,7 @@ class WSEN_HIDS:
 
     def __init__(self, i2c, address=0x5F, check_device=True, enable_bdu=True,
                  avg_t=4, avg_h=4):
-        if Steami.release_name() == "V1c" or address != 0x5F:
+        if not _has_chip("WSEN_HIDS") or address != 0x5F:
             raise OSError("WSEN-HIDS not found at I2C address 0x%02X" % address)
         self._humidity = Humidity()
         self._temperature = Temperature()

@@ -339,7 +339,7 @@ function ssd1327_mod(module, import_modules) {
     }
 
     function render(self) {
-        if (Simulator.Mosaic.steamiRelease === "V1c") return;
+        if (!Simulator.Mosaic.hasSteamiChip("SSD1327")) return;
         const {width, height} = self.surface;
         const pixels = self.image.data;
         for (let index = 0; index < width * height; index++) {

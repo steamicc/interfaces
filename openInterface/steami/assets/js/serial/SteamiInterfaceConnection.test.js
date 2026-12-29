@@ -10,6 +10,7 @@ const vm = require('vm');
 const firmwareVersionHelper = require('./SteamiFirmwareVersion.js');
 const usbFlasher = require('./SteamiUsbFlasher.js');
 const { enhanceSteamiConnection } = require('./SteamiInterfaceConnection.js');
+const { plugFakeBoard } = require('./fakeSteamiBoard.js');
 
 const init = fs.readFileSync(path.resolve(__dirname, '../constants/main/init.js'), 'utf8');
 const firmwareVersion = init.match(/^const STEAMI_FIRMWARE_VERSION = ["']([^"']+)["'];$/m)[1];
@@ -36,7 +37,7 @@ function createFakeDom() {
 }
 
 /**
- * Mock of the shared MicroPython InterfaceConnection, its Serial and its REPL.
+ * Mock of the shared MicroPython InterfaceConnection and its Serial, with the real REPL on a fake board.
  * Every observable step is recorded in `events`, in order.
  */
 function createContext({
@@ -52,7 +53,7 @@ function createContext({
 	const consoleMessages = [];
 	const notifications = [];
 	const dom = createFakeDom();
-	const state = { mode, version, fsMode, resetMode, raw: false, writeError: null, connectError: null, uploadError: null, uploadAborted: false, onConnect: null };
+	const state = { mode, version, fsMode, resetMode, writeError: null, connectError: null, uploadError: null, uploadAborted: false, onConnect: null };
 
 	const modalApi = {
 		openModal(id) { events.push(`modal.open:${id}`); },
@@ -64,77 +65,6 @@ function createContext({
 		updateProgressBar(p) { events.push(`progress.update:${p}`); },
 		hideProgressBar() { events.push('progress.hide'); }
 	};
-
-	function printResponseOnConsole(resp) {
-		events.push(`repl.print:${resp}`);
-	}
-
-	const makeRepl = () => ({
-		END_MPY_CMD: '\r\n',
-		isOpen: false,
-		isRawOpen: false,
-		isLoopClosed: false,
-		isCommand: false,
-		buffer: '',
-		Queue: { reset() {} },
-		progressBar,
-		setRepl(v) { this.isOpen = v; },
-		libDownloaderReady: false,
-		readingStatus: { isError: false, isFirmware13: false },
-		runFile() { events.push('repl.runFile'); },
-		_printResponseOnConsole: printResponseOnConsole,
-		async write(cmd) {
-			if (state.writeError) throw state.writeError;
-			events.push(`repl.write:${JSON.stringify(cmd)}`);
-			await new Promise((resolve) => setTimeout(resolve, 1));
-			if (cmd === '\x01') {
-				// Raw REPL: the shared reader leaves the friendly REPL on its first line
-				if (state.resetMode !== 'noraw') {
-					state.raw = true;
-					this.isOpen = false;
-					this._printResponseOnConsole('raw REPL; CTRL-B to exit\r\n');
-				}
-			} else if (cmd === '\x04') {
-				if (!state.raw) {
-					events.push('board.runMain');
-				} else if (state.resetMode === 'hang') {
-					state.mode = 'hung';
-				} else {
-					events.push('board.softReset');
-					this._printResponseOnConsole('MPY: soft reboot\r\n');
-					this._printResponseOnConsole('raw REPL; CTRL-B to exit\r\n');
-				}
-			} else if (cmd === '\x02' && state.raw) {
-				state.raw = false;
-				if (state.mode !== 'hung') {
-					this._printResponseOnConsole('MicroPython v0.93.18 on 2026-12-29; STEAM32-WB55\r\n');
-					this.isOpen = true;
-				}
-			} else if (cmd.includes('\x03')) {
-				if (['up-to-date', 'outdated', 'dev'].includes(state.mode)) {
-					this.isOpen = true;
-				} else if (state.mode === 'busy') {
-					this._printResponseOnConsole('MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55\r\n');
-				}
-			} else if (cmd.includes('__STEAMI_FS__')) {
-				this.isCommand = true;
-				this._printResponseOnConsole(cmd);
-				this.isOpen = false;
-				if (state.fsMode === 'ok') {
-					this._printResponseOnConsole('__STEAMI_FS__ OK\r\n');
-				} else if (state.fsMode === 'error') {
-					this._printResponseOnConsole('__STEAMI_FS__ ERR OSError(19,)\r\n');
-				}
-				this.isOpen = true;
-			} else if (cmd.includes('steami.version')) {
-				this.isCommand = true;
-				this._printResponseOnConsole(cmd);
-				this.isOpen = false;
-				this._printResponseOnConsole(`__STEAMI_V__ ${state.version}\r\n`);
-				this.isOpen = true;
-			}
-		}
-	});
 
 	const makeFileSystem = () => ({
 		isOpen: false,
@@ -169,6 +99,7 @@ function createContext({
 				this.reader = null;
 				this.readableStreamClosed = null;
 				this.isDownloading = false;
+				this.hasToClose = false;
 			}
 		},
 		repl: null,
@@ -182,7 +113,8 @@ function createContext({
 			this.serial.isConnected = true;
 			this.serial.port = port;
 			this.serial.readableStreamClosed = readerStarted ? Promise.resolve() : null;
-			this.repl = makeRepl();
+			const repl = plugFakeBoard(this, { state, events, progressBar });
+			repl.runFile = () => { events.push('repl.runFile'); };
 			this.FileSystem = makeFileSystem();
 		},
 		// Same variables panel steps as the shared uploadPython()
@@ -271,7 +203,7 @@ function createContext({
 		softResetTimeoutMs: 80
 	});
 
-	return { conn, events, consoleMessages, notifications, dom, state, printResponseOnConsole, port, modalApi };
+	return { conn, events, consoleMessages, notifications, dom, state, port, modalApi };
 }
 
 async function connected(options) {
@@ -284,6 +216,8 @@ async function connected(options) {
 const count = (events, name) => events.filter((e) => e === name).length;
 const indexOfWrite = (events, needle, from = 0) =>
 	events.findIndex((e, i) => i >= from && e.startsWith('repl.write:') && e.includes(needle));
+// No watcher left on the output of the board: everything reaches the console again
+const assertConsoleGivenBack = (ctx) => assert.strictEqual(ctx.conn.repl._outputWatchers.size, 0);
 const warnings = (ctx) => ctx.consoleMessages.filter((m) => m.color === 'warning');
 
 test('the progress bar stays visible while flashing a connected board', async () => {
@@ -412,11 +346,11 @@ test('two uploads started during the probes run once and restore the REPL output
 	const ctx = await connected({ mode: 'up-to-date' });
 	await Promise.all([ctx.conn.uploadPython(), ctx.conn.uploadPython()]);
 	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 1);
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 	// The lock is released: a later upload runs
 	await ctx.conn.uploadPython();
 	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 2);
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 });
 
 test('the REPL button is ignored while an upload prepares the board', async () => {
@@ -428,7 +362,7 @@ test('the REPL button is ignored while an upload prepares the board', async () =
 	await upload;
 	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 1);
 	assert.strictEqual(ctx.events.some((e) => e.startsWith('baseOpenRepl')), false);
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 	await ctx.conn.openRepl();
 	assert.deepStrictEqual(ctx.events.filter((e) => e.startsWith('baseOpenRepl')), ['baseOpenRepl:true']);
 });
@@ -461,7 +395,7 @@ test('the file panel lists /flash without creating main.py', async () => {
 	assert.ok(ctx.events.indexOf('fs.refresh') > fsAt);
 	assert.strictEqual(ctx.conn.FileSystem.isOpen, true);
 	assert.deepStrictEqual(ctx.events.filter((e) => e.startsWith('baseOpenRepl')), ['baseOpenRepl:false']);
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 
 	// Closing goes straight to the shared code
 	const closeAt = ctx.events.length;
@@ -538,7 +472,7 @@ test('a serial write error during the probe never offers to install the firmware
 	assert.strictEqual(result, false);
 	assert.strictEqual(ctx.events.includes('modal.open:modal-steami-firmware'), false);
 	assert.strictEqual(warnings(ctx).length, 1);
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 	assert.strictEqual(ctx.conn._steamiLock, null);
 });
 
@@ -605,7 +539,7 @@ test('an upload soft-resets the board from the raw REPL before writing /flash', 
 	assert.ok(ctx.events.indexOf('baseUploadPython') > fsAt);
 	// The reset output stays out of the console, and the console output is given back
 	assert.ok(!ctx.events.some((e) => e.startsWith('repl.print:') && /soft reboot|raw REPL/.test(e)));
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 });
 
 test('a board that never enters the raw REPL is not reset and still gets the upload', async () => {
@@ -623,7 +557,7 @@ test('a board that stops answering after the soft reset stops the upload without
 	assert.strictEqual(count(ctx.events, 'baseUploadPython'), 0);
 	assert.ok(!ctx.events.includes('modal.open:modal-steami-firmware'));
 	assert.strictEqual(warnings(ctx).length, 1);
-	assert.strictEqual(ctx.conn.repl._printResponseOnConsole, ctx.printResponseOnConsole);
+	assertConsoleGivenBack(ctx);
 });
 
 test('the soft reset starts from an empty REPL line and forgets the helpers the board lost', async () => {

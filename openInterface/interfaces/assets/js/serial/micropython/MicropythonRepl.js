@@ -63,6 +63,7 @@ class MicropythonRepl {
         this._boardStep = null;
         this._lastReceivedAt = 0;
         this._readingActive = false;
+        this._outputWatchers = new Set();
         this._progressHideTimeout = null;
         this.upload_t0 = null;
         this.readingDelay = 50;
@@ -223,6 +224,61 @@ class MicropythonRepl {
             await waitFor(_ => this.commandResponse != null, 20);
             return this.commandResponse;
         }
+    };
+    /**
+     * Give everything that the board prints to a function, as the console would get it: lines, echoes of commands and
+     * prompts. The text stays out of the console when the function returns true.
+     * @public
+     * @param {function(string): (boolean|void)} watcher
+     * @returns {function(): void} what stops it
+     * @memberof MicropythonRepl
+     */
+    watchOutput(watcher) {
+        this._outputWatchers.add(watcher);
+        return () => this._outputWatchers.delete(watcher);
+    };
+    /**
+     * Run one line of Python at the prompt and give what it printed. Nothing is shown in the console. The REPL must be open
+     * (isOpen) and its reading loop running. Rejects when the serial port refuses the command.
+     * reason: 'error' (Python raised, the traceback is in lines), 'timeout' or 'disconnected'.
+     * @public
+     * @param {string} code
+     * @param {{timeoutMs: number}} options
+     * @returns {Promise<{ok: boolean, reason: (string|null), lines: Array<string>}>}
+     * @memberof MicropythonRepl
+     */
+    async exec(code, { timeoutMs = 2000 } = {}) {
+        const PROMPT = '>>> ';
+        if (!this.serial?.isConnected || !this.isOpen) {
+            return { ok: false, reason: 'disconnected', lines: [] };
+        }
+        let echoed = false;
+        let done = false;
+        let output = '';
+        const stop = this.watchOutput((text) => {
+            if (!echoed) {
+                // Before the echo of the command: the end of a previous output
+                echoed = text.includes(code);
+            } else if (!done) {
+                done = text.endsWith(PROMPT);
+                output += done ? text.slice(0, -PROMPT.length) : text;
+            }
+            return true;
+        });
+        try {
+            await this.write(code + this.END_MPY_CMD);
+            const deadline = Date.now() + timeoutMs;
+            while (!done && this.serial?.isConnected && Date.now() < deadline) {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+        } finally {
+            stop();
+        }
+        const lines = output.split(this.END_MPY_CMD).filter((line) => line.trim());
+        const reason = !this.serial?.isConnected ? 'disconnected'
+            : !done ? 'timeout'
+            : lines.some((line) => line.startsWith('Traceback (most recent call last)')) ? 'error' : null;
+        return { ok: reason === null, reason, lines };
     };
     /**
      * Open micropython paste mode and send commands list.
@@ -1090,11 +1146,12 @@ def base64_decode(data):
                                 }
                                 this.setRepl(false);
                                 this.isRawOpen = false;
-                                this._printResponseOnConsole(line + this.END_MPY_CMD);
-                                // Graph mode
-                                this._manageGraphData(line);
-                                // Music mode
-                                InterfaceMonitor.playMusicMessage(line);
+                                if (this._output(line + this.END_MPY_CMD)) {
+                                    // Graph mode
+                                    this._manageGraphData(line);
+                                    // Music mode
+                                    InterfaceMonitor.playMusicMessage(line);
+                                }
                             } else {
                                 if (i == lines.length - 1 && !this.isOpen && !this.isRawOpen) {
                                     this.buffer = this.END_MPY_CMD;
@@ -1116,7 +1173,7 @@ def base64_decode(data):
     _checkFirmwarePresence(line) {
         // UNIHIKER K10: firmware present, file system to format (see UnihikerCommunication.formatK10)
         if (INTERFACE_NAME === 'unihiker' && /The filesystem appears to be corrupted/.test(line)) {
-            this._printResponseOnConsole(line);
+            this._output(line);
             UnihikerCommunication.formatK10(this);
             return true;
         }
@@ -1128,7 +1185,7 @@ def base64_decode(data):
             || line.match(/OSError: \[Errno 1\] EPERM/)) {
             this.serial.hasFirmware = false;
             this.hasFirmware = false;
-            this._printResponseOnConsole(line);
+            this._output(line);
             InterfaceMonitor.writeConsole('</br>' + jsonPath('code.repl.help.flashFirmware') + ' ' + setClickableLink("https://vittascience.com/learn/tutorial.php?id=341", 'Flashing Esp32 firmware'), 'interrupt', true);
             return true;
         }
@@ -1146,12 +1203,12 @@ def base64_decode(data):
             this._boardStep.fail(false);
         }
         if (this.isOpen) {
-            this._printResponseOnConsole(this.END_MPY_CMD);
+            this._output(this.END_MPY_CMD);
         }
         this.isRawOpen = false;
         this.isPasteMode = false;
         this.setRepl(true);
-        this._printResponseOnConsole(line);
+        this._output(line);
         if (this.readingStatus.isFirmware13) {
             InterfaceMonitor.writeConsole(jsonPath('code.serialAPI.firmwareWarning'), 'interrupt');
             InterfaceMonitor.writeConsole(">>> ", 'default', true);
@@ -1180,11 +1237,11 @@ def base64_decode(data):
      */
     async _manageRawRepl(line) {
         if (this.isRawOpen) {
-            this._printResponseOnConsole(this.END_MPY_CMD);
+            this._output(this.END_MPY_CMD);
         }
         this.isRawOpen = true;
         this.rawEmptyCount += 1;
-        this._printResponseOnConsole(line);
+        this._output(line);
         if (this.rawEmptyCount < 3) {
             this.isCommand = true;
         } else {
@@ -1210,7 +1267,7 @@ def base64_decode(data):
         if (this._boardStep) {
             this._boardStep.armed = true;
         }
-        this._printResponseOnConsole(line.replace(/=== \n/g, "=== "));
+        this._output(line.replace(/=== \n/g, "=== "));
         if (!this.readingStatus.isError || line.match(/KeyboardInterrupt/)) {
             if (!this.Queue.isEmpty()) {
                 const cmd = this.Queue.dequeue();
@@ -1312,7 +1369,7 @@ def base64_decode(data):
      */
     _manageReplCommand(line) {
         this.isCommand = true;
-        this._printResponseOnConsole(line + this.END_MPY_CMD);
+        this._output(line + this.END_MPY_CMD);
         if (line.length < 63 && (/machine.(soft_|)reset\(\)/.test(line) || /exec\(open\(\'main\.py\'\).read\(\),( |)globals\(\)/.test(line))) {
             if (/machine.(soft_|)reset\(\)/.test(line) && InterfaceConnection.varPanel.isOpen) {
                 InterfaceConnection.varPanel.reset();
@@ -1498,7 +1555,7 @@ def base64_decode(data):
                 this._singleLibReject?.(new Error(line.replace(this.CMDS.LIB_ERROR, '')));
                 this._singleLibContent = '';
             } else {
-                this._printResponseOnConsole(line);
+                this._output(line);
                 InterfaceMonitor.writeConsole(line, 'warning', true, true);
             }
             return;
@@ -1547,6 +1604,25 @@ def base64_decode(data):
                 }
             }
         }
+    };
+    /**
+     * Everything that the board prints goes through here: to the watchers, then to the console unless one keeps it.
+     * @private
+     * @param {string} response
+     * @returns {boolean} Whether the console got it
+     * @memberof MicropythonRepl
+     */
+    _output(response) {
+        let kept = false;
+        for (const watcher of [...this._outputWatchers]) {
+            if (watcher(response) === true) kept = true;
+        }
+        if (kept) {
+            this.isCommand = false;
+            return false;
+        }
+        this._printResponseOnConsole(response);
+        return true;
     };
     /**
      * Print received data on console.

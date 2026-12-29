@@ -7,38 +7,26 @@ const $builtinmodule = function () {
     const white = py([255, 255, 255]);
     const light = py([187, 187, 187]);
     const black = py([0, 0, 0]);
-    const buttons = ["A", "B", "MENU", "UP", "DOWN", "LEFT", "RIGHT"];
+    // What the library offers and the chips of each release: constants/steami_api.js and constants/board_model.js
+    const {buttons, constants: {Chip: chips, Function: functions, Origin: origins, Release: releases, Status: status}} = STEAMI_API;
+    const model = STEAMI_BOARD_MODEL;
 
     const release = () => Simulator.Mosaic.steamiRelease;
-    const chips = {
-        BME280: "BME280", WSEN_HIDS: "WSEN-HIDS", WSEN_PADS: "WSEN-PADS",
-        APDS9960: "APDS-9960", VL53L1X: "VL53L1X", ISM330DL: "ISM330DL",
-        LIS2MDL: "LIS2MDL", BQ27441: "BQ27441", MCP23009E: "MCP23009E",
-        SSD1327: "SSD1327", GC9A01: "GC9A01", IMP34DT05: "IMP34DT05", DAPLINK: "DAPLink"
+    const hasChip = (key) => Simulator.Mosaic.hasSteamiChip(key);
+    // The chip that serves a function on the simulated release, "" when there is none
+    const chipOf = (name) => {
+        const [key] = model.functions[name][release() === "V1c" ? "v1c" : "v1ab"];
+        return key ? chips[key] : "";
     };
-    const commonI2cChips = ["VL53L1X", "ISM330DL", "LIS2MDL", "BQ27441", "MCP23009E", chips.DAPLINK];
-    const i2cAddresses = {
-        BME280: 0x76, "WSEN-HIDS": 0x5f, "WSEN-PADS": 0x5d, "APDS-9960": 0x39,
-        VL53L1X: 0x29, ISM330DL: 0x6b, LIS2MDL: 0x1e, BQ27441: 0x55, MCP23009E: 0x20, [chips.DAPLINK]: 0x3b
-    };
-    const i2cChips = () => commonI2cChips.concat(release() === "V1c"
-        ? [chips.BME280] : [chips.WSEN_HIDS, chips.WSEN_PADS, chips.APDS9960]);
-    const screenChip = () => release() === "V1c" ? chips.GC9A01 : chips.SSD1327;
-    const opticalChip = () => release() === "V1c" ? "" : chips.APDS9960;
-    const temperatureChip = () => release() === "V1c" ? chips.BME280 : chips.WSEN_HIDS;
-    const pressureChip = () => release() === "V1c" ? chips.BME280 : chips.WSEN_PADS;
-    const status = {
-        OK: "ok", NOT_STARTED: "not started", NOT_RESPONDING: "not responding",
-        NOT_ON_THIS_BOARD: "not on this board", UNKNOWN_BOARD: "unknown board", NO_MEMORY: "no memory"
-    };
+    const i2cKeys = Object.keys(model.chips).filter(key => model.chips[key].address !== null);
+    const i2cChips = () => i2cKeys.filter(hasChip).map(key => chips[key]);
+    const screenChip = () => chipOf("SCREEN");
+    const opticalChip = () => chipOf("LIGHT");
+    const temperatureChip = () => chipOf("TEMPERATURE");
+    const pressureChip = () => chipOf("PRESSURE");
     const claimedChips = new Set();
     const calibratedChips = new Set();
-    const boardDrivers = {
-        ism330dl: chips.ISM330DL, lis2mdl: chips.LIS2MDL, bme280: chips.BME280,
-        wsen_hids: chips.WSEN_HIDS, wsen_pads: chips.WSEN_PADS, vl53l1x: chips.VL53L1X,
-        bq27441: chips.BQ27441, mcp23009e: chips.MCP23009E, apds9960: chips.APDS9960,
-        daplink_bridge: chips.DAPLINK
-    };
+    const boardDrivers = Object.fromEntries(i2cKeys.map(key => [model.chips[key].driver[0], chips[key]]));
     const temperatureDrivers = ["ism330dl", "lis2mdl", "bme280", "wsen_hids", "wsen_pads"];
     const routes = new WeakMap();
     const handleReads = new Set([
@@ -426,7 +414,7 @@ const $builtinmodule = function () {
         define(members, "calibrate", ["self", "seconds", "save"], calibrateMagneticAxes, [py(12), py(false)]);
     });
 
-    const optical = (channel) => release() === "V1c" ? 0 : analog("optical-" + channel);
+    const optical = (channel) => opticalChip() ? analog("optical-" + channel) : 0;
     classFor("Proximity", (members) => {
         defineHandle(members, chips.VL53L1X);
         define(members, "read", ["self"], () => {
@@ -474,24 +462,8 @@ const $builtinmodule = function () {
             py(Simulator.Mosaic.takeSteamiGesture()), [py(0)]);
     });
 
-    const boardFunctions = [
-        "TEMPERATURE", "HUMIDITY", "PRESSURE", "DISTANCE", "PROXIMITY", "ACCELEROMETER", "GYROSCOPE",
-        "MAGNETOMETER", "COMPASS", "LIGHT", "COLOR", "GESTURE", "BATTERY", "BUTTONS", "PADS",
-        "USB_FILE", "SCREEN", "MICROPHONE"
-    ];
-    const opticalFunctions = new Set(["light", "color", "gesture"]);
-    classFor("Function", (members) => {
-        for (const name of boardFunctions) members[name] = py(name.toLowerCase());
-    });
-    classFor("Release", (members) => {
-        for (const name of ["V1a", "V1b", "V1c"]) members[name.toUpperCase()] = py(name);
-        members.UNKNOWN = py("");
-        // Probing cannot tell V1a from V1b.
-        members.V1AB = py("V1a/V1b");
-    });
     for (const [name, constants] of Object.entries({
-        Chip: chips, Status: status,
-        Origin: {NONE: "none", FORCED: "forced", CONFIG: "config", PROBE: "probe"}
+        Chip: chips, Function: functions, Origin: origins, Release: releases, Status: status
     })) {
         classFor(name, members => {
             for (const [key, value] of Object.entries(constants)) members[key] = py(value);
@@ -504,12 +476,13 @@ const $builtinmodule = function () {
         return status.OK;
     }
     define(module, "_i2c_addresses", [], () => py(
-        i2cChips().map(chip => i2cAddresses[chip]).sort((a, b) => a - b)));
+        i2cKeys.filter(hasChip).map(key => model.chips[key].address).sort((a, b) => a - b)));
+    // For the simulated drivers: whether the release has their chip, by its name in the class Chip
+    define(module, "_has_chip", ["chip"], (chip) => py(hasChip(js(chip))));
     function boardConfigCall(name, args = []) {
         return Sk.misceval.chain(Sk.importModule("steami_config", false, true), config =>
             Sk.misceval.callsimOrSuspendArray(config.$d[name], args));
     }
-    const forceableReleases = ["V1a", "V1b", "V1c"];
     const sharedMicrophone = () =>
         Sk.misceval.chain(Sk.importModule("im34dt05", false, true), driver =>
             Sk.misceval.callsimOrSuspendArray(driver.$d._shared_microphone, []));
@@ -517,7 +490,7 @@ const $builtinmodule = function () {
         define(members, "begin", ["self", "release"], (_, value) => {
             const forced = value === none ? "" : js(value);
             if (forced === "") return py(release());
-            if (!forceableReleases.includes(forced)) {
+            if (!model.releases.includes(forced)) {
                 throw new Sk.builtin.ValueError("release must be V1a, V1b or V1c");
             }
             // The program names its board: the simulated board becomes that release.
@@ -552,7 +525,7 @@ const $builtinmodule = function () {
             });
         }
         define(members, "release", ["self"], () => py(release()));
-        define(members, "origin", ["self"], () => py("forced"));
+        define(members, "origin", ["self"], () => py(origins.FORCED));
         define(members, "is_v1c", ["self"], () => py(release() === "V1c"));
         define(members, "is_v1ab", ["self"], () => py(release() !== "V1c"));
         define(members, "claim", ["self", "chip"], (_, chip) => {
@@ -590,9 +563,8 @@ const $builtinmodule = function () {
         });
         define(members, "release_name", ["self"], () => py(release()));
         define(members, "has", ["self", "function"], (_, fn) => {
-            const name = js(fn);
-            return py(typeof name === "string" && boardFunctions.includes(name.toUpperCase())
-                && (release() !== "V1c" || !opticalFunctions.has(name.toLowerCase())));
+            const name = String(js(fn)).toUpperCase();
+            return py(name in functions && chipOf(name) !== "");
         });
         define(members, "end", ["self"], () => {
             // The offset outlives the board only when it came from a stored calibration.
@@ -632,7 +604,8 @@ const $builtinmodule = function () {
         });
     });
 
-    const padNames = ["P28", "P29", "P24", "P25"];
+    // By number on the expander
+    const padNames = Object.entries(STEAMI_API.pads).sort(([, a], [, b]) => a - b).map(([name]) => name.replace("PAD_", ""));
     const pads = padNames.map(() => ({output: false, value: 1}));
     for (const [index, name] of padNames.entries()) module["PAD_" + name] = py(index);
     function drivePad(self, value) {

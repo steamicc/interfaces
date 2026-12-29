@@ -100,7 +100,7 @@ const helpers = `window.__blocksTest = {
     const workspace = Main.getWorkSpace();
     return JSON.stringify({
       editor: Main.getCodeEditor().container.getValue(),
-      generated: CodeManager.getSharedInstance()._generator.workspaceToCode(workspace),
+      generated: Blockly.Python.workspaceToCode(workspace),
       projectManager: typeof projectManager === 'undefined' || !projectManager ? 'none'
         : projectManager.constructor === Object ? 'stub' : projectManager.constructor.name,
       pauses: this.pauses().map((block) => ({

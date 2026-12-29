@@ -48,7 +48,8 @@ export async function until(description, predicate, timeout = 20000) {
 // - errors: the exceptions that the page did not catch;
 // - close().
 export async function openTab(url, {viewport = null, intercept = null, timeout = 30000} = {}) {
-  await until('Chrome DevTools', async () => (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)})).ok);
+  // Chrome may take more than 12 s to start on a busy runner
+  await until('Chrome DevTools', async () => (await fetch(new URL('/json/version', devtools), {signal: AbortSignal.timeout(1000)})).ok, 60000);
   const created = new URL('/json/new', devtools);
   created.search = 'about:blank';
   const response = await fetch(created, {method: 'PUT', signal: AbortSignal.timeout(5000)});
@@ -128,7 +129,7 @@ export async function openEditor(params = {mode: 'mixed'}, options = {}) {
   const tab = await openTab(editorUrl(params), options);
   try {
     await until('STeaMi editor', () => tab.evaluate(() => Boolean(window.Blockly?.getMainWorkspace?.()
-      && typeof CodeManager !== 'undefined' && window.Python2Blocks && Blockly.VittaScreenshot?.workspaceSvg)), 30000);
+      && typeof CodeManager !== 'undefined' && window.Python2Blocks && window.SteamiRoundTrip && Blockly.VittaScreenshot?.workspaceSvg)), 30000);
     await tab.evaluate(() => window.Python2Blocks.initParser());
   } catch (error) {
     await tab.close();
