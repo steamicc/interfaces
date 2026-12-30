@@ -739,7 +739,9 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_setPwm',
                         'io_stopPwm',
                         'io_readPulseIn',
-                        'io_getVoltage'
+                        'io_getVoltage',
+                        'io_steami_readAnalog16',
+                        'io_steami_writePwm16'
                     ]
                 }
             ]

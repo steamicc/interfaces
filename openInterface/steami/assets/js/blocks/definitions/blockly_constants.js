@@ -99,7 +99,7 @@ Blockly.Extensions.register('steami_folded_options', function () {
   const isOption = input => input.name in usual || input.fieldRow.some(field => field.name in usual);
   // An empty input keeps the value of the library. A block that is not a plain value is a choice of the program.
   const hasUsualValue = name => {
-    if (block.getField(name)) return usual[name].includes(block.getFieldValue(name));
+    if (block.getField(name)) return usual[name].includes(String(block.getFieldValue(name)));
     const value = block.getInputTargetBlock(name);
     if (!value) return true;
     const field = { colour_picker: 'COLOUR', math_number: 'NUM', text: 'TEXT' }[value.type];

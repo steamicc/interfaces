@@ -132,6 +132,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             // io - pins
             "io_writeDigitalPin": this.Set.state(),
             "io_writePwm": this.Set.number("VALUE", 50),
+            "io_steami_writePwm16": this.Set.number("VALUE", 32768),
             "io_setPwm": this.Set.number("FREQUENCY", 10),
             "io_getVoltage": this.Set.number("VALUE", 1023),
             // sensors

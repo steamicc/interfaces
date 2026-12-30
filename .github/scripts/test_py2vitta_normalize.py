@@ -1425,6 +1425,28 @@ class JacdacServoTests(unittest.TestCase):
         self.assertIn("jacdac_servo_1 = Servo(output=1)\n", out)
         self.assertIn("    jacdac_servo_1.set_angle(a)\n", out)
 
+    def test_machine_objects_are_named_after_their_pin(self):
+        out = normalize(
+            "from machine import ADC, PWM, Pin\nx = ADC(Pin('P3'))\nled = PWM(Pin('P10'), freq=1000, duty_u16=0)\nled.duty_u16(x.read_u16())\n"
+        )
+        self.assertIn("pwm_p10_1000hz = PWM(Pin('P10'), freq=1000, duty_u16=0)\n", out)
+        self.assertIn("adc_p3 = ADC(Pin('P3'))\n", out)
+        self.assertIn("pwm_p10_1000hz.duty_u16(adc_p3.read_u16())\n", out)
+
+    def test_machine_objects_go_above_the_functions(self):
+        out = normalize("from machine import ADC, Pin\ndef f(a):\n    print(a)\nx = ADC(Pin('P3'))\nf(x.read_u16())\n")
+        self.assertLess(out.index("adc_p3 = ADC"), out.index("def f"))
+
+    def test_other_machine_objects_keep_their_name(self):
+        for lines in (
+            "x = ADC(Pin('P9'))\nprint(x.read_u16())",
+            "x = ADC(Pin('P3'))\nprint(x.read_u16(), x.read_uv())",
+            "x = PWM(Pin('P10'), freq=1000, duty_u16=5)\nx.duty_u16(3)",
+            "x = PWM(Pin('P10'), freq=1000, duty_u16=0)\nx.duty_u16(3)\nx.freq(50)",
+        ):
+            with self.subTest(lines=lines):
+                self.assertIn("x = ", normalize(f"from machine import ADC, PWM, Pin\n{lines}\n"))
+
     def test_other_servos_keep_their_name(self):
         for lines in (
             "servo = Servo(output=3)\nservo.set_angle(90)",

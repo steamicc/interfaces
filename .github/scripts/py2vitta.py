@@ -1605,37 +1605,70 @@ def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
-def _jacdac_servo_output(value: ast.AST) -> int | None:
-    """The output of `Servo(output=1)`, `Servo(output=2)` or `Servo()` (output 1), the servos the block can write."""
-    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "Servo" and not value.args):
-        return None
-    if not value.keywords:
-        return 1
-    keyword = value.keywords[0]
-    if len(value.keywords) != 1 or keyword.arg != "output" or not isinstance(keyword.value, ast.Constant):
-        return None
-    return keyword.value.value if type(keyword.value.value) is int and keyword.value.value in (1, 2) else None
+# The pins of the analog input and PWM blocks (Blockly.Constants.Pins of the editor).
+ANALOG_PINS = {"P0", "P1", "P2", "P3", "P4", "P10"}
+PWM_PINS = {"P7", "P10", "P11"}
 
 
-def _canonicalize_jacdac_servos(tree: ast.Module, taken: set[str]) -> None:
-    """Name `servo = Servo(output=1)` of `from jacdac import Servo` as the block of the servo does (`jacdac_servo_1`).
+def _plain_pin(node: ast.AST, pins: set[str]) -> str | None:
+    """`P3` of `Pin('P3')`, a pin of the list."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "Pin"
+        and len(node.args) == 1
+        and not node.keywords
+        and _is_str_const(node.args[0])
+        and node.args[0].value in pins
+    ):
+        return node.args[0].value
+    return None
+
+
+def _plain_int(node: ast.AST) -> int | None:
+    return node.value if isinstance(node, ast.Constant) and type(node.value) is int else None
+
+
+def _block_object(value: ast.AST) -> tuple[str, str, str] | None:
+    """The object that a block writes itself, for a servo, an analog input or a PWM output that the block can stand for:
+    what it drives (one object for each), its name and its declaration."""
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)):
+        return None
+    keywords = [k.arg for k in value.keywords]
+    if value.func.id == "Servo" and not value.args and keywords in ([], ["output"]):
+        output = _plain_int(value.keywords[0].value) if keywords else 1
+        if output in (1, 2):
+            return f"Servo {output}", f"jacdac_servo_{output}", f"Servo(output={output})"
+    if value.func.id == "ADC" and len(value.args) == 1 and not keywords:
+        pin = _plain_pin(value.args[0], ANALOG_PINS)
+        if pin:
+            return f"ADC {pin}", f"adc_{pin.lower()}", f"ADC(Pin('{pin}'))"
+    if value.func.id == "PWM" and len(value.args) == 1 and keywords == ["freq", "duty_u16"]:
+        pin = _plain_pin(value.args[0], PWM_PINS)
+        frequency, duty = (_plain_int(k.value) for k in value.keywords)
+        if pin and frequency and frequency > 0 and duty == 0:
+            return f"PWM {pin}", f"pwm_{pin.lower()}_{frequency}hz", f"PWM(Pin('{pin}'), freq={frequency}, duty_u16=0)"
+    return None
+
+
+# class of the objects of _block_object() -> its module, the method of its block, and whether the block is a statement
+# (it gives one value) or a value (it gives none)
+BLOCK_OBJECT_CLASSES = {
+    "Servo": ("jacdac", "set_angle", True),
+    "ADC": ("machine", "read_u16", False),
+    "PWM": ("machine", "duty_u16", True),
+}
+
+
+def _canonicalize_block_objects(tree: ast.Module, taken: set[str]) -> None:
+    """Name `servo = Servo(output=1)`, `x = ADC(Pin('P3'))`... as their blocks do (`jacdac_servo_1`, `adc_p3`).
 
     Only an object that the block can stand for, as the conversion checks it: a name bound once, at the top level, that
-    the program uses for `set_angle(angle)` alone, and one object per output. `taken` is updated."""
-    imported = [
-        stmt
-        for stmt in ast.walk(tree)
-        if isinstance(stmt, (ast.Import, ast.ImportFrom)) and any((a.asname or a.name) == "Servo" for a in stmt.names)
-    ]
-    if len(imported) != 1 or imported[0] not in tree.body:
-        return
-    if not isinstance(imported[0], ast.ImportFrom) or imported[0].module != "jacdac" or imported[0].level:
-        return
-    if not any(a.name == "Servo" and a.asname is None for a in imported[0].names):
-        return
+    the program uses for the method of the block alone, and one object per output or pin. `taken` is updated."""
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     uses: dict[str, list[ast.Name]] = {}
     other_bindings: set[str] = set()
+    imports: dict[str, list[ast.stmt]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
             uses.setdefault(node.id, []).append(node)
@@ -1645,42 +1678,55 @@ def _canonicalize_jacdac_servos(tree: ast.Module, taken: set[str]) -> None:
             other_bindings.update(node.names)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             other_bindings.add(node.name)
-    if "Servo" in other_bindings or any(not isinstance(n.ctx, ast.Load) for n in uses.get("Servo", [])):
-        return
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                imports.setdefault(alias.asname or alias.name, []).append(node)
 
-    def sets_angle(name: ast.Name) -> bool:
-        method = parents[name]
-        call = parents[method]
+    def imported_from(module: str, name: str) -> bool:
+        found = imports.get(name, [])
         return (
-            isinstance(method, ast.Attribute)
-            and method.attr == "set_angle"
+            len(found) == 1
+            and found[0] in tree.body
+            and isinstance(found[0], ast.ImportFrom)
+            and found[0].module == module
+            and not found[0].level
+            and any(a.name == name and a.asname is None for a in found[0].names)
+            and name not in other_bindings
+            and all(isinstance(n.ctx, ast.Load) for n in uses.get(name, []))
+        )
+
+    def as_block(name: ast.Name, method: str, is_statement: bool) -> bool:
+        attribute = parents[name]
+        call = parents[attribute]
+        return (
+            isinstance(attribute, ast.Attribute)
+            and attribute.attr == method
             and isinstance(call, ast.Call)
-            and call.func is method
-            and isinstance(parents[call], ast.Expr)
-            and len(call.args) == 1
-            and not isinstance(call.args[0], ast.Starred)
+            and call.func is attribute
+            and isinstance(parents[call], ast.Expr) == is_statement
+            and len(call.args) == int(is_statement)
+            and not any(isinstance(a, ast.Starred) for a in call.args)
             and not call.keywords
         )
 
-    servos: dict[int, list[ast.Assign]] = {}
+    found: dict[str, list[tuple[ast.Assign, str, str]]] = {}
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-            output = _jacdac_servo_output(stmt.value)
-            if output is not None:
-                servos.setdefault(output, []).append(stmt)
-    for output, stmts in servos.items():
-        target = stmts[0].targets[0]
-        old, new = target.id, f"jacdac_servo_{output}"
-        others = [n for n in uses[old] if n is not target]
-        if len(stmts) != 1 or old in other_bindings or not others or not all(sets_angle(n) for n in others):
+            described = _block_object(stmt.value)
+            if described:
+                found.setdefault(described[0], []).append((stmt, *described[1:]))
+    for driven, objects in found.items():
+        stmt, new, declaration = objects[0]
+        module, method, is_statement = BLOCK_OBJECT_CLASSES[driven.split()[0]]
+        old = stmt.targets[0].id
+        others = [n for n in uses[old] if n is not stmt.targets[0]]
+        if len(objects) != 1 or old in other_bindings or not others or (old != new and new in taken):
             continue
-        if old != new and new in taken:
+        if not imported_from(module, driven.split()[0]) or (module == "machine" and not imported_from("machine", "Pin")):
             continue
-        stmts[0].value = ast.Call(
-            func=ast.Name(id="Servo", ctx=ast.Load()),
-            args=[],
-            keywords=[ast.keyword(arg="output", value=ast.Constant(value=output))],
-        )
+        if not all(as_block(n, method, is_statement) for n in others):
+            continue
+        stmt.value = ast.parse(declaration, mode="eval").body
         _RenameName(old, new).visit(tree)
         taken.discard(old)
         taken.add(new)
@@ -2256,12 +2302,12 @@ def _is_block_pwm_declaration(stmt: ast.stmt) -> bool:
     )
 
 
-def _is_block_jacdac_servo(stmt: ast.stmt) -> bool:
-    """`jacdac_servo_1 = Servo(output=1)`, the object the block of the Jacdac servo writes for one output of the module."""
+def _is_block_object_declaration(stmt: ast.stmt) -> bool:
+    """`jacdac_servo_1 = Servo(output=1)`, `adc_p3 = ADC(Pin('P3'))`...: the object that a block writes for an output or a pin."""
     if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)):
         return False
-    prefix, _, output = stmt.targets[0].id.rpartition("_")
-    return prefix == "jacdac_servo" and output in ("1", "2") and ast.unparse(stmt.value) == f"Servo(output={output})"
+    described = _block_object(stmt.value)
+    return described is not None and described[1:] == (stmt.targets[0].id, ast.unparse(stmt.value))
 
 
 def _is_block_init(
@@ -2269,12 +2315,13 @@ def _is_block_init(
     steami_vars: set[str],
     import_info: tuple[set[str], bool, bool],
 ) -> bool:
-    """A statement the blocks write in their initializations: a STeaMi object, a pin, a PWM object or a Jacdac servo."""
+    """A statement the blocks write in their initializations: a STeaMi object, a pin, a PWM object, or the object of a servo
+    or of an analog input."""
     return (
         _is_steami_block_object(stmt, steami_vars, import_info)
         or _is_block_pin_declaration(stmt)
         or _is_block_pwm_declaration(stmt)
-        or _is_block_jacdac_servo(stmt)
+        or _is_block_object_declaration(stmt)
     )
 
 
@@ -2692,7 +2739,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         _qualify_tick_imports(tree)
         _canonicalize_steami_names(tree, self._all_names)
         _canonicalize_machine_pins(tree, self._all_names)
-        _canonicalize_jacdac_servos(tree, self._all_names)
+        _canonicalize_block_objects(tree, self._all_names)
         _canonicalize_screen_colours(tree)
 
         # First pass: collect genuine, single-instance, un-rebound STeaMi variables (#175)
