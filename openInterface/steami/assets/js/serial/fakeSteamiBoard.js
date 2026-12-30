@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { fakeBoard } = require('../../../../interfaces/assets/js/serial/micropython/fakeBoard.js');
+const { fakeBoard, BANNER } = require('../../../../interfaces/assets/js/serial/micropython/fakeBoard.js');
 
 const REPL_PATH = path.resolve(__dirname, '../../../../interfaces/assets/js/serial/micropython/MicropythonRepl.js');
 const REPL_SOURCE = fs.readFileSync(REPL_PATH, 'utf8') + '\nthis.MicropythonRepl = MicropythonRepl;';
@@ -25,18 +25,28 @@ const REPL_SOURCE = fs.readFileSync(REPL_PATH, 'utf8') + '\nthis.MicropythonRepl
  * change of the break signal) and board.runMain.
  */
 function plugFakeBoard(conn, { state, events, progressBar }) {
+	// main.py runs from a restart until Ctrl-C
+	let mainRuns = false;
 	const answers = () => !['missing', 'busy', 'hung'].includes(state.mode);
 	const board = fakeBoard(() => '', {
 		runLine(line) {
 			if (line.includes('__STEAMI_FS__')) {
 				return { ok: '__STEAMI_FS__ OK\r\n', error: '__STEAMI_FS__ ERR OSError(19,)\r\n' }[state.fsMode] ?? '';
 			}
+			if (line === 'raise ValueError(1)') {
+				return 'Traceback (most recent call last):\r\n  File "<stdin>", line 1, in <module>\r\nValueError: 1\r\n';
+			}
 			return line.includes('steami.version') ? `__STEAMI_V__ ${state.version === null ? 'None' : state.version}\r\n` : '';
 		},
 		interrupt() {
 			if (state.mode === 'busy') return 'MicroPython v1.29.0 on 2026-12-01; STEAM32-WB55\r\n';
+			if (answers() && mainRuns) {
+				mainRuns = false;
+				return '\r\nTraceback (most recent call last):\r\n  File "main.py", line 3, in <module>\r\nKeyboardInterrupt: \r\n' + BANNER + '>>> ';
+			}
 			return answers() ? '\r\n>>> ' : '';
 		},
+		hasPrompt: () => answers() && !mainRuns,
 		hasRawRepl: () => answers() && state.resetMode !== 'noraw',
 		softReset() {
 			if (state.resetMode === 'hang') {
@@ -46,7 +56,10 @@ function plugFakeBoard(conn, { state, events, progressBar }) {
 			events.push('board.softReset');
 			return 'MPY: soft reboot\r\n';
 		},
-		runMain() { events.push('board.runMain'); }
+		runMain() {
+			mainRuns = true;
+			events.push('board.runMain');
+		}
 	});
 
 	const sandbox = {
