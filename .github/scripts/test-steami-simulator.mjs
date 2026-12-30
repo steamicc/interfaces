@@ -1468,6 +1468,97 @@ async function testFaces(revision, result) {
   }
 }
 
+// What Screen.menu() of the library draws, in pixels: see the fixture.
+const MENUS = JSON.parse(await readFile(new URL('fixtures/steami-simulator/menu.json', import.meta.url), 'utf8')).cases;
+
+async function screenPixels(evaluate) {
+  const {width, data} = await evaluate(`(() => {
+    const screen = document.querySelector(".canvas-steami-screen");
+    const {data} = screen.getContext("2d").getImageData(0, 0, screen.width, screen.height);
+    let bytes = "";
+    for (const byte of data) bytes += String.fromCharCode(byte);
+    return {width: screen.width, data: btoa(bytes)};
+  })()`);
+  const bytes = Buffer.from(data, 'base64');
+  return {width, at: (x, y) => [...bytes.subarray(4 * (y * width + x), 4 * (y * width + x) + 3)]};
+}
+
+// The font of the browser is not the one of the board: a text may start, end or sit up to half a cell away.
+function menuDifferences({width, at}, {bar, texts}) {
+  const slack = 4;
+  const differs = (pixel, ground) => pixel.some((level, channel) => Math.abs(level - ground[channel]) > 30);
+  const inside = (x, y, [left, top, right, bottom], margin = 0) =>
+    x >= left - margin && x <= right + margin && y >= top - margin && y <= bottom + margin;
+  const found = texts.map(() => [Infinity, Infinity, -Infinity, -Infinity]);
+  const differences = [];
+  let stray = 0;
+  for (let y = 0; y < width; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!differs(at(x, y), inside(x, y, bar) ? [102, 102, 102] : [0, 0, 0])) continue;
+      const box = found[texts.findIndex(text => inside(x, y, text, slack))];
+      if (!box) stray++;
+      else box.splice(0, 4, Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y));
+    }
+  }
+  if (stray) differences.push(stray + ' pixels lit away from the bar and the texts of the library');
+  texts.forEach((text, index) => {
+    if (text.some((edge, side) => Math.abs(edge - found[index][side]) > slack)) {
+      differences.push('text ' + (index + 1) + ' at ' + found[index].join() + ' instead of ' + text.join());
+    }
+  });
+  return differences;
+}
+
+async function testMenu(revision, result) {
+  const browser = await newBrowserTab();
+  const {evaluate} = browser;
+  try {
+    const names = Object.keys(MENUS);
+    await startProgram(browser, revision, [
+      'from time import sleep_ms',
+      'from steami import Screen',
+      'screen = Screen()',
+      ...names.flatMap(name => {
+        const {items, selected, color} = MENUS[name];
+        return [
+          'screen.clear()',
+          `screen.menu(${JSON.stringify(items)}, ${selected}${color ? `, color=(${color.join(', ')})` : ''})`,
+          'screen.show()',
+          `print("shown ${name}")`,
+          'sleep_ms(1500)',
+        ];
+      }),
+      'print("shown all")',
+      '',
+    ].join('\n'));
+    const seen = new Set();
+    const failures = [];
+    await until('every menu shown', async () => {
+      const console = await evaluate('document.querySelector("#console").innerText');
+      const name = console.match(/shown .+/g)?.at(-1)?.trim().slice(6);
+      if (!name || seen.has(name)) return false;
+      seen.add(name);
+      if (name === 'all') return true;
+      const screen = await screenPixels(evaluate);
+      const capture = `${revision}-menu-${name.replaceAll(' ', '-')}.png`;
+      const image = await evaluate('document.querySelector(".canvas-steami-screen").toDataURL("image/png")');
+      await writeFile(join(reportDir, capture), Buffer.from(image.split(',')[1], 'base64'));
+      result.captures.push(capture);
+      failures.push(...menuDifferences(screen, MENUS[name][screen.width]).map(difference => `${name}: ${difference}`));
+      return false;
+    }, 60000);
+    const missing = names.filter(name => !seen.has(name));
+    if (missing.length) failures.push('not seen: ' + missing.join(', '));
+    if (failures.length) throw new Error(failures.join(' ; '));
+  } catch (error) {
+    const failure = revision + '-menu-echec.png';
+    await saveScreenshot(browser, failure).then(() => result.captures.push(failure), () => {});
+    result.error = error.message;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function testRadioMessages(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -2204,6 +2295,7 @@ if (programMode) {
       ['aioble sans voisin, et struct', testAioble],
       ['API identique à micropython-steami-lib', testLibraryApi],
       ['Les seize visages de Screen.face, comme la bibliothèque', testFaces],
+      ['Menu de Screen.menu : lignes, flèche et surbrillance comme la bibliothèque', testMenu],
       ['steami.Radio entre deux éditeurs par multiEditor', testRadioBetweenEditors],
       ['Messages radio du kit et key_from_text, sans effet sur une carte seule', testRadioMessages],
       ['Texte défilant de Screen.scroll au milieu de l’écran', testScreenScroll],

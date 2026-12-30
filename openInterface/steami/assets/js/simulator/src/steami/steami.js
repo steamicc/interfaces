@@ -1179,6 +1179,26 @@ const $builtinmodule = function () {
         ctx.fillText(String(value), x, y, maxWidth);
     }
 
+    // Text in the cells of the library: 8 px per character, 16 px high on the 240 px screen and 8 px on the 128 px one.
+    function cellText(value, x, y, ink, factor = 1) {
+        const ctx = context();
+        const height = (panelSize() === 240 ? 16 : 8) * factor;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.font = height + "px monospace";
+        ctx.scale(8 * factor / ctx.measureText("M").width, 1);
+        text(value, 0, 0, ink, "left", height, Math.max(1, ctx.measureText(value).width));
+        ctx.restore();
+    }
+
+    // First and last column of the round screen on every row from top to bottom.
+    function chord(top, bottom) {
+        const center = screenCenter();
+        const distance = Math.max(Math.abs(top - center), Math.abs(bottom - center));
+        const half = Math.trunc(Math.sqrt(Math.max(0, center ** 2 - distance ** 2)));
+        return [center - half, center + half];
+    }
+
     function fraction(value, min, max) {
         return max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) || 0 : 0;
     }
@@ -1416,13 +1436,7 @@ const $builtinmodule = function () {
                     : position.includes("S") ? panelSize() - inset - height
                     : center - height / 2;
             }
-            const ctx = context();
-            ctx.save();
-            ctx.translate(x, y);
-            ctx.font = height + "px monospace";
-            ctx.scale(8 * factor / ctx.measureText("M").width, 1);
-            text(content, 0, 0, color(ink), "left", height, Math.max(1, ctx.measureText(content).width));
-            ctx.restore();
+            cellText(content, x, y, color(ink), factor);
             return none;
         }, [py("CENTER"), white, py(1)]);
         // The library's scroll(): the rows of the middle band are cleared to black and the text slides in from the
@@ -1454,12 +1468,7 @@ const $builtinmodule = function () {
                 const last = Math.min(content.length, Math.floor((size - x + advance - 1) / advance));
                 if (first < last) {
                     const part = content.slice(first, last).join("");
-                    ctx.save();
-                    ctx.translate(x + first * advance, top);
-                    ctx.font = height + "px monospace";
-                    ctx.scale(advance / ctx.measureText("M").width, 1);
-                    text(part, 0, 0, ink2, "left", height, Math.max(1, ctx.measureText(part).width));
-                    ctx.restore();
+                    cellText(part, x + first * advance, top, ink2);
                 }
                 showFrame(false, false, top, height);
             };
@@ -1675,22 +1684,62 @@ const $builtinmodule = function () {
             return none;
         }, [py(0), py(100), py([187, 187, 187])]);
 
+        // The library's menu(), v0.97.1: a row every 14 px of the 128 grid, each item centred on the screen, or placed
+        // after the marker and cut at the edge of the round screen when it is too wide.
         define(members, "menu", ["self", "items", "selected", "color"], (_, items, selected, ink) => {
             const labels = js(items);
             const active = js(selected);
-            const visible = Math.min(labels.length, panelSize() === 240 ? 5 : 6);
+            const size = panelSize();
+            const large = size === 240;
+            const center = screenCenter();
+            const cell = 8 * glyphFactor();
+            const rowTop = row => pixels(35 + 14 * row);
+            const rowChord = row => chord(rowTop(row), rowTop(row) + cell - 1);
+            let visible = Math.min(labels.length, Math.floor((size - 40) / 14));
+            if (large) {
+                // the rows that hold the marker and ten characters
+                visible = 0;
+                while (visible < labels.length && rowTop(visible) + cell <= size) {
+                    const [left, right] = rowChord(visible);
+                    if (right - left + 1 < 12 * 8) break;
+                    visible++;
+                }
+            }
+            // Longest start of an item that fits: the 240 px screen looks at the rows that the letters ink.
+            const fitted = (label, y, left, right) => {
+                const letters = [...String(label)];
+                if (!large) return [letters.slice(0, Math.floor((right - left + 1) / 8)).join(""), right];
+                for (; letters.length; letters.pop()) {
+                    const bottom = /[gjpqyçÇÿ_]/.test(letters.join("")) ? 14 : 11;
+                    const [start, end] = chord(y + 2, y + bottom);
+                    if (letters.length * 8 <= end - 2 - Math.max(start + 2, left) + 1) return [letters.join(""), end - 2];
+                }
+                return ["", right];
+            };
+            // On the grey screen, an ink too close to the grey of the bar is made lighter.
+            const activeInk = () => {
+                const shown = color(ink);
+                const level = Number(shown.match(/\d+/)[0]) / 17;
+                return large || level >= 10 ? shown : color(py(10));
+            };
             const start = Math.max(0, Math.min(active - Math.floor(visible / 2), labels.length - visible));
             const ctx = context();
             for (let row = 0; row < visible; row++) {
                 const index = start + row;
-                const y = pixels(34 + row * 13);
-                const isSelected = index === active;
-                if (isSelected) {
-                    ctx.fillStyle = "#444";
-                    ctx.fillRect(pixels(17), y - pixels(2), pixels(94), pixels(13));
+                const y = rowTop(row);
+                let [left, right] = rowChord(row);
+                let shade = color(py([153, 153, 153]));
+                if (index === active) {
+                    ctx.fillStyle = color(py([102, 102, 102]));
+                    ctx.fillRect(pixels(15), y - pixels(2), size - pixels(30), pixels(14));
+                    shade = activeInk();
+                    const marker = Math.max(left, pixels(16));
+                    cellText(">", marker, y, shade);
+                    left = marker + (large ? 16 : 9);
                 }
-                text((isSelected ? "> " : "  ") + labels[index], pixels(21), y,
-                    isSelected ? color(ink) : "#aaa", "left", pixels(9), pixels(86));
+                const [label, end] = fitted(labels[index], y, left, right);
+                const width = [...label].length * 8;
+                cellText(label, Math.max(left, Math.min(center - width / 2, end - width + 1)), y, shade);
             }
             return none;
         }, [py(0), white]);
