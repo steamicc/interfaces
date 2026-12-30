@@ -929,6 +929,67 @@ none = ()
     regenMustInclude: ['l[0], b = 3, 4\n', 'a, *rest = l\n', 'for name, (x, y) in places:\n', 'else:\n    print(\'end\')', 'one = (1,)\n', 'none = ()\n'],
   },
   {
+    name: 'names-imported-from-math-and-random-are-blocks',
+    code: `from math import cos, pi, sqrt as root, isnan
+from random import choice, randint, random
+names = ['a', 'b']
+a = choice(names)
+b = randint(1, 6)
+c = random()
+d = cos(2 * pi)
+e = root(4)
+f = isnan(d)
+`,
+    expectTypes: ['math_on_list', 'math_random_int', 'math_random_float', 'math_trig_rad', 'math_constant', 'math_single', 'math_steami_isNaN'],
+    regenMustInclude: ['import math\n', 'import random\n', 'a = random.choice(names)\n', 'b = random.randint(1, 6)\n', 'c = random.random()\n',
+      'd = math.cos((2 * math.pi))\n', 'e = math.sqrt(4)\n', 'f = math.isnan(d)\n'],
+    regenMustExclude: ['from math', 'from random'],
+  },
+  {
+    // no block: the function keeps its import, the others lose theirs
+    name: 'imported-function-without-a-block-keeps-its-import',
+    code: `from math import cos, radians
+from random import randrange
+a = cos(radians(30))
+b = randrange(3)
+`,
+    expectTypes: ['math_trig_rad'],
+    allowGeneric: true,
+    regenMustInclude: ['from math import radians\n', 'from random import randrange\n', 'a = math.cos(radians(30))\n', 'b = randrange(3)\n'],
+  },
+  {
+    name: 'imported-name-with-another-meaning-stays-code',
+    code: `from math import cos, sin, pi
+from random import choice
+def f(cos):
+    return cos(1)
+sin = 3
+pi = 4
+def choice(l):
+    return l[0]
+a = f(abs)
+b = choice([1])
+c = pi
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_trig_rad', 'math_on_list', 'math_constant'],
+    allowGeneric: true,
+    regenMustInclude: ['from math import cos, sin, pi\n', '    return cos(1)\n'],
+  },
+  {
+    // atan2(y, x): the arguments were swapped
+    name: 'atan2-keeps-the-order-of-its-arguments',
+    code: `import math
+from math import atan2
+a = atan2(1, 2)
+b = math.atan2(3, 4)
+`,
+    expectTypes: ['math_atan2_rad'],
+    countTypes: {math_atan2_rad: 2},
+    regenMustInclude: ['a = math.atan2(1, 2)\n', 'b = math.atan2(3, 4)\n'],
+    regenMustExclude: ['from math'],
+  },
+  {
     name: 'screen-color-import-kept-for-variable-reference',
     code: `from steami import Screen
 from steami_screen import GREEN
@@ -5166,7 +5227,7 @@ print(isnan(cap))
 `,
     expectTypes: ['math_steami_isNaN'],
     allowGeneric: true,
-    regenMustInclude: ['from math import isnan', 'math.isnan(cap)'],
+    regenMustInclude: ['import math\n', 'math.isnan(cap)'],
   },
   {
     // `math` is not the module here: the call stays code
@@ -6527,7 +6588,7 @@ print(sqrt(4))
     expectTypes: ['math_single'],
     allowGeneric: true,
     countTypes: { untranslatable_block: 1 },
-    regenMustInclude: ['from math import (\n    sqrt,\n    floor,\n)\n'],
+    regenMustInclude: ['from math import floor\n'],
   },
   {
     // the blocks write `utime.*`: a variable `time` does not matter when the program only uses utime
