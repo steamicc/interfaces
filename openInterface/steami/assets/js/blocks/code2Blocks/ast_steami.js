@@ -2495,10 +2495,10 @@ wrapPrototype('clear', function (type, identifier, values, mutations, statements
 		markInstanceUsed(identifier);
 		return makeBlock('display_steami_clearOledScreen');
 	}
-	// The background block only knows black and white.
-	const color = screenBlackOrWhite(args.color);
-	if (!color) return rawCall(`${identifier}.clear`, statementsNode);
 	markInstanceUsed(identifier);
+	// The background block only knows black and white: another colour fills the screen (steamicc/interfaces#436).
+	const color = screenBlackOrWhite(args.color);
+	if (!color) return makeBlock('display_steami_fillScreen', {}, { COLOR: screenColorArg(args.color) });
 	return makeBlock('display_steami_setOledBackground', { BACKGROUND: color === 'WHITE' ? '1' : '0' });
 });
 
