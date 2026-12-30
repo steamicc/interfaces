@@ -1848,6 +1848,55 @@ function steamiAssignment(node, p2b) {
 
 utils.assignmentInterceptors.push(steamiAssignment);
 
+/** The names of `a, b` before `=` or `in`, or null: fewer than two, something else than a name, an instance or a function of the program. */
+function unpackedNames(pattern, p2b) {
+	if (!['pattern_list', 'tuple_pattern'].includes(pattern?.type)) return null;
+	const names = pattern.children.filter((child) => ![',', '(', ')', 'comment'].includes(child.type));
+	const reserved = reservedPythonWords();
+	const plain = names.length > 1 && names.every((name) => name.type === 'identifier' && name.text !== 'on_start' && !reserved.has(name.text)
+		&& !Object.hasOwn(p2b._classes || {}, name.text) && !Object.hasOwn(p2b._functions || {}, name.text));
+	return plain ? names : null;
+}
+
+/** The block of a group of two values or more, or null: `(1,)`, `()` and `(*a, b)` have none. */
+function tupleBlock(node) {
+	const items = (node.children || []).filter((child) => !['(', ')', ',', 'comment'].includes(child.type));
+	if (items.length < 2 || items.some((item) => ['list_splat', 'yield', 'named_expression'].includes(item.type))) return null;
+	return { ...makeBlock('variables_tuple', {}, Object.fromEntries(items.map((item, i) => ['ITEM' + i, item]))), mutations: { items: items.length } };
+}
+
+// `a, b = value`: the block that sets several variables.
+utils.assignmentInterceptors.push((node, p2b) => {
+	if (node.children?.length !== 3 || node.children[1]?.type !== '=') return null;
+	const names = unpackedNames(node.children[0], p2b);
+	if (!names || node.children[2].type === 'assignment') return null;
+	const inputs = Object.fromEntries(names.map((name, i) => ['ITEM' + i, name]));
+	return { ...makeBlock('variables_set_tuple', {}, { VALUE: node.children[2], ...inputs }), mutations: { items: names.length } };
+});
+
+// `for a, b in list:`: a loop with one variable for each value of an item.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.detectForStatementBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('detectForStatementBlockType');
+	if (typeof generic === 'function' && !generic.steamiSeveralVariables) {
+		const severalVariables = function (node, ...rest) {
+			const inIndex = node.children.findIndex((child) => child.type === 'in');
+			const names = unpackedNames(node.children[inIndex - 1], this);
+			const body = node.children.find((child) => child.type === 'block');
+			if (!names || !body || node.children.some((child) => child.type === 'else_clause')) return generic.call(this, node, ...rest);
+			const fields = {};
+			names.forEach((name, i) => {
+				const id = this.getVariableID(name.text) || this.declareBlocklyVariable(name.text, null);
+				fields['VAR' + i] = { name: 'VAR' + i, id, value: name.text };
+			});
+			return { ...makeBlock('loops_steami_forEachValues', fields, { LIST: node.children[inIndex + 1] }), mutations: { items: names.length }, statements: { DO: body } };
+		};
+		severalVariables.steamiSeveralVariables = true;
+		p2b.detectForStatementBlockType = severalVariables;
+	}
+}
+
 // Steami board methods, called on `Steami` (from steami import Steami) or on
 // `steami.Steami` (import steami).
 const STEAMI_BOARD_METHODS = {};
@@ -4243,7 +4292,7 @@ function screenColorTuples(p2b) {
 
 // An RGB tuple is the RGB colour block where the program uses it as a colour:
 // three numbers from 0 to 255, or, given to the colour input of a drawing, any
-// three numeric items. Other tuples stay code.
+// three numeric items. Any other tuple is the block of values put together.
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineTupleBlockType;
@@ -4258,7 +4307,7 @@ function screenColorTuples(p2b) {
 			if (isRgb) {
 				return makeBlock('display_steami_screenColorRgb', {}, { R: items[0], G: items[1], B: items[2] });
 			}
-			return generic.call(this, node, ...rest);
+			return tupleBlock(node) || generic.call(this, node, ...rest);
 		};
 		rgb.steamiScreenColors = true;
 		p2b.determineTupleBlockType = rgb;
@@ -4875,6 +4924,8 @@ function nestedFunctionsNeedOuterScope(node, p2b) {
 	const blockType = p2b?.getBlockType;
 	if (typeof blockType === 'function' && !blockType.steamiNestedFunctions) {
 		const keepsOuter = function (node, ...rest) {
+			// `return a, b`, `x = a, b`: a tuple without parentheses
+			if (node?.type === 'expression_list') return tupleBlock(node) || this.untranslatableExpression(node);
 			const block = blockType.call(this, node, ...rest);
 			// only a function that becomes a procedure block: the functions that the blocks write themselves keep theirs
 			if (node?.type === 'function_definition' && /^procedures_def/.test(block?.type) && nestedFunctionsNeedOuterScope(node, this)) {

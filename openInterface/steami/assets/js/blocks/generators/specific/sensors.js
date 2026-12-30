@@ -232,6 +232,16 @@ Blockly.Python.text_steami_formatDecimals = function (block) {
     return [`'{:.${decimals}f}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+// Loops
+
+Blockly.Python.loops_steami_forEachValues = function (block) {
+    const names = Array.from({ length: block.itemCount_ }, (_, i) =>
+        Blockly.Python.nameDB_.getName(block.getFieldValue("VAR" + i), Blockly.VARIABLE_CATEGORY_NAME));
+    const list = Blockly.Python.valueToCode(block, "LIST", Blockly.Python.ORDER_RELATIONAL) || "[]";
+    const branch = Blockly.Python.addLoopTrap(Blockly.Python.statementToCode(block, "DO"), block) || Blockly.Python.PASS;
+    return `for ${names.join(", ")} in ${list}:${NEWLINE}${branch}`;
+};
+
 // Math
 
 Blockly.Python.math_steami_quotient = function (block) {

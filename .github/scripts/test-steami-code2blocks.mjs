@@ -510,7 +510,7 @@ print(r, g, b)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
+    forbiddenTypes: ['sensors_steami_getColorRGB'],
     regenMustInclude: ['couleur = Color(custom_bus)', 'r, g, b = couleur.read()'],
   },
   {
@@ -523,7 +523,7 @@ print(r, g, b)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
+    forbiddenTypes: ['sensors_steami_getColorRGB'],
     regenMustInclude: ['couleur = Color()', 'r, g, b = couleur.read()'],
   },
   {
@@ -577,7 +577,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['acc = Accelerometer(custom_bus)', 'x, y, z = acc.read()'],
   },
   {
@@ -590,7 +590,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -646,7 +646,7 @@ def read_axes(acc):
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -659,7 +659,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['mag = Magnetometer()', 'x, y, z = mag.read()'],
   },
   {
@@ -672,7 +672,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = a1.read()'],
   },
   {
@@ -686,7 +686,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -701,7 +701,7 @@ print(x, a, head, ny, nz)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: [
       'x, y, z = gyro.read(1)',
       'a, b = gyro.read()',
@@ -710,15 +710,15 @@ print(x, a, head, ny, nz)
     ],
   },
   {
-    name: 'non-three-axis-tuple-unpacking-stays-raw',
+    name: 'non-three-axis-tuple-unpacking-is-a-block',
     code: `def comfort_label(temp, hum, pres):
     return 'OK', 1
 label, color = comfort_label(20, 50, 1013)
 print(label, color)
 `,
-    expectTypes: ['untranslatable_block'],
+    expectTypes: ['variables_set_tuple', 'variables_tuple'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple'],
+    forbiddenTypes: ['untranslatable_block'],
     regenMustInclude: ['label, color = comfort_label(20, 50, 1013)'],
   },
   {
@@ -856,6 +856,77 @@ items[0] -= 1
     allowGeneric: true,
     genericMustInclude: ['values *= 2', 'items *= 2', 'same *= 2', 'seen -= {1}', 'x >>= 1', 'items[0] -= 1'].map(code => `untranslatable_block: ${code}`),
     regenMustInclude: ['values *= 2\n', 'items *= 2\n', 'same *= 2\n', 'seen -= {1}\n', 'x >>= 1\n', 'items[0] -= 1\n'],
+  },
+  {
+    // a melody: a list of pairs, read by a loop with two variables
+    name: 'list-of-pairs-and-loop-with-two-variables',
+    code: `from time import sleep_ms
+from steami import tone
+melody = [(262, 200), (330, 400)]
+for note, duration in melody:
+    if note == 0:
+        continue
+    tone(note, duration)
+    sleep_ms(50)
+`,
+    expectTypes: ['variables_tuple', 'loops_steami_forEachValues', 'controls_flow_statements', 'actuators_steami_tone'],
+    countTypes: {variables_tuple: 2},
+    regenMustInclude: ['melody = [(262, 200), (330, 400)]\n', 'for note, duration in melody:\n    if note == 0:\n        continue\n'],
+  },
+  {
+    name: 'several-variables-set-at-once',
+    code: `def limits(x):
+    low, high = x - 1, x + 1
+    return low, high
+a, b = 1, 2
+a, b = b, a
+(c, d) = limits(a)
+pair = a, b
+first, last = pair
+`,
+    expectTypes: ['variables_set_tuple', 'variables_tuple'],
+    countTypes: {variables_set_tuple: 5, variables_tuple: 5},
+    allowGeneric: true,
+    forbiddenTypes: ['untranslatable_block', 'untranslatable_expression'],
+    regenMustInclude: ['    low, high = x - 1, x + 1\n', '    return (low, high)\n', 'a, b = 1, 2\n', 'a, b = b, a\n', 'c, d = limits(a)\n',
+      'pair = (a, b)\n', 'first, last = pair\n'],
+  },
+  {
+    name: 'loop-variables-of-a-function-stay-local',
+    code: `points = [(1, 2, 3)]
+def total():
+    s = 0
+    for x, y, z in points:
+        s += x * y * z
+    return s
+print(total())
+`,
+    expectTypes: ['loops_steami_forEachValues'],
+    allowGeneric: true,
+    forbiddenTypes: ['untranslatable_block'],
+    regenMustInclude: ['    for x, y, z in points:\n'],
+    regenMustExclude: ['global'],
+  },
+  {
+    // no block for a target that is not a name, for a loop with else, for a tuple of no or one value
+    name: 'other-unpackings-stay-code',
+    code: `l = [1, 2]
+l[0], b = 3, 4
+a, *rest = l
+places = [('x', (1, 2))]
+for name, (x, y) in places:
+    print(name)
+for a, b in places:
+    print(a)
+else:
+    print('end')
+one = (1,)
+none = ()
+`,
+    expectTypes: ['untranslatable_block', 'untranslatable_expression'],
+    forbiddenTypes: ['variables_set_tuple', 'loops_steami_forEachValues'],
+    allowGeneric: true,
+    regenMustInclude: ['l[0], b = 3, 4\n', 'a, *rest = l\n', 'for name, (x, y) in places:\n', 'else:\n    print(\'end\')', 'one = (1,)\n', 'none = ()\n'],
   },
   {
     name: 'screen-color-import-kept-for-variable-reference',
@@ -1638,7 +1709,7 @@ while True:
     ],
   },
   {
-    name: 'screen-geometry-centered-text-for-loop-stays-raw',
+    name: 'screen-geometry-centered-text-in-a-loop-with-two-variables',
     code: `from steami import Screen, Temperature
 from time import sleep
 
@@ -1655,11 +1726,10 @@ while True:
     screen.show()
     sleep(1)
 `,
-    expectTypes: ['variables_set_tuple', 'display_steami_getCenter', 'display_steami_getTextHeight', 'untranslatable_block'],
-    allowGeneric: true,
+    expectTypes: ['variables_set_tuple', 'display_steami_getCenter', 'display_steami_getTextHeight', 'loops_steami_forEachValues', 'variables_tuple'],
     regenMustInclude: [
-      'for texte, y in (("Température", cy - h), (str(t) + " °C", cy)):',
-      'screen.text(texte, at=(cx - screen.text_width(texte) // 2, y))',
+      "for texte, y in (('Température', cy - h), (str(t) + ' °C', cy)):",
+      'steami_screen.text(str(texte), at=(cx - steami_screen.text_width(texte) // 2, y))',
     ],
   },
   {
@@ -1928,7 +1998,7 @@ s.show()
   {
     // A tuple of three bytes is an RGB block only as a colour: given to a colour
     // input, or held by a name the program draws with (directly, in a list of
-    // colours or a branch of a conditional value). Other tuples stay code.
+    // colours or a branch of a conditional value). Other tuples are no colour.
     name: 'rgb-literal-only-where-the-program-uses-a-colour',
     code: `from steami import Screen
 from steami_screen import RED
@@ -1949,7 +2019,6 @@ s.show()
     expectTypes: ['display_steami_getColorRGB'],
     countTypes: { display_steami_getColorRGB: 4 },
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_expression: (1, 0, 2)'],
     regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [(255, 85, 85), (0, 0, 255)]',
       'JAUGE = (255, 85, 85) if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
   },
@@ -6547,9 +6616,9 @@ steami_screen.begin()
 
 steami_screen.title('A')
 steami_screen.show()
-x, y = steami_screen.width, steami_screen.height
+sizes = [steami_screen.width for i in range(2)]
 `,
-    expectTypes: ['untranslatable_block'],
+    expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     regenExact: `from steami import Screen
 
@@ -6558,7 +6627,7 @@ steami_screen.begin()
 
 steami_screen.title('A')
 steami_screen.show()
-x, y = steami_screen.width, steami_screen.height
+sizes = [steami_screen.width for i in range(2)]
 `,
   },
   // steamicc/interfaces#343: a method named like a block that takes its name by its last part (`sleep`) was cut after
@@ -6926,8 +6995,8 @@ a, b = [sum for sum in range(3)], sum
 `,
     expectTypes: [],
     allowGeneric: true,
-    regenExact: `sum = 4
-a, b = [sum for sum in range(3)], sum
+    regenExact: `sum2 = 4
+a, b = [sum for sum in range(3)], sum2
 `,
   },
   {
@@ -6937,8 +7006,8 @@ a, b = (lambda sum: sum + 1), sum
 `,
     expectTypes: [],
     allowGeneric: true,
-    regenExact: `sum = 4
-a, b = (lambda sum: sum + 1), sum
+    regenExact: `sum2 = 4
+a, b = lambda sum: sum + 1, sum2
 `,
   },
   // steamicc/interfaces#343: a comment inside the brackets of an expression: the operand after it was lost
@@ -8882,7 +8951,7 @@ print(tous(1, 2))
   const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
     'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType',
     'determineCallExpressionBlockType', 'determineKeywordArgumentBlockType',
-    'determineUnaryExpressionBlockType', 'determineAugmentedAssignmentBlockType'];
+    'determineUnaryExpressionBlockType', 'determineAugmentedAssignmentBlockType', 'detectForStatementBlockType'];
   const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
   console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
   if (unwarned.length) {
