@@ -272,10 +272,12 @@ Blockly.Constants.defineSteamiBlocks('sensors_blocks', {
     sensors_steami_isCalibrationStored: { args: [['SENSOR', [['ISM330DL', 'accelerometer'], ['LIS2MDL', 'magnetometer'], ['WSEN-HIDS', 'wsen_hids'], ['WSEN-PADS', 'wsen_pads'], ['BME280', 'bme280'], ['IMP34DT05', 'microphone']]]], output: 'Boolean' }
 });
 
-// Buzzer of the board
+// Buzzer of the board, and Jacdac modules
 Blockly.Constants.defineSteamiBlocks('actuators_blocks', {
     actuators_steami_tone: { args: ['FREQUENCY:Number', 'DURATION:Number'] },
-    actuators_steami_noTone: {}
+    actuators_steami_noTone: {},
+    // Servo module of the KittenBot Jacdac kit B: one block per output of the module
+    actuators_steami_setJacdacServoAngle: { args: [['OUTPUT', [['1', '1'], ['2', '2']]], 'ANGLE:Number'] }
 });
 
 // A project saved with another number of decimals than the block offers (0 to 6): the field limits it when the project

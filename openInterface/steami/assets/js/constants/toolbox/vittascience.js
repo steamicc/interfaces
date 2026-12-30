@@ -1042,6 +1042,7 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                 {
                     "blocks": [
                         'actuators_setServoAngle',
+                        'actuators_steami_setJacdacServoAngle',
                         'actuators_continuousServo_setSpeed',
                         'actuators_setMotorPower',
                         'actuators_setVibrationMotorState',
