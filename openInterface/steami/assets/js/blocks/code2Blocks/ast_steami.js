@@ -81,7 +81,7 @@ const STEAMI_LED_COLORS = new Set(Object.keys(STEAMI_API.classes.Led.attributes)
 const STEAMI_PADS = new Set(Object.keys(STEAMI_API.pads));
 // The screen and the USB drive are started by their own blocks: no block starts them
 const STEAMI_BEGUN_BY_BLOCKS = new Set(['Screen', 'UsbFile']);
-const STEAMI_TEXT_SCALES = new Set(['1', '2', '3']);
+const STEAMI_TEXT_SCALES = new Set(['1', '2', '3', '4']);
 const STEAMI_FACES = new Set(STEAMI_API.faces);
 const STEAMI_FUNCTIONS = new Set(Object.keys(STEAMI_API.constants.Function));
 // The classes with an instance to start, that the blocks « démarrer » offer: the pads and the radio have their own blocks
@@ -2795,7 +2795,7 @@ wrapPrototype('text_width', function (type, identifier, values, mutations, state
 	const text = positional[0] || kwargs.text;
 	const scale = positional[1] || kwargs.scale;
 	if (!text) return null;
-	// the scale is a menu of the block: 1, 2 or 3
+	// the scale is a menu of the block: 1 to 4
 	if (scale && !STEAMI_TEXT_SCALES.has(unwrapParens(scale).text)) return null;
 	markInstanceUsed(identifier);
 	return makeBlock('display_steami_textWidth', {}, scale ? { TEXT: text, SCALE: scale } : { TEXT: text });
@@ -2829,9 +2829,9 @@ const STEAMI_CARDINAL_AT = {
 wrapPrototype('text', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('text', identifier, statementsNode, ['text', 'at', 'color', 'scale'], { required: 1 }, (args) => {
 		const text = unwrapStr(args.text);
-		// The size is a menu of the block: x1, x2 or x3 (steamicc/interfaces#437).
+		// The size is a menu of the block: x1 to x4 (steamicc/interfaces#437).
 		const size = args.scale ? unwrapParens(args.scale).text : '1';
-		if (!['1', '2', '3'].includes(size)) return null;
+		if (!STEAMI_TEXT_SCALES.has(size)) return null;
 		const atCoords = args.at ? tupleElements(args.at) : null;
 		if (atCoords) {
 			if (atCoords.length !== 2) return null;

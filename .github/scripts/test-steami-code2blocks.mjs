@@ -2321,13 +2321,16 @@ s.text('c', 'N', YELLOW, 3)
 s.text('d', at=(s.u(3), s.u(4)), scale=3)
 s.text('e', at=(s.u(3), s.u(4)), color=YELLOW, scale=2)
 s.text('f', scale=1)
+s.text('g', scale=4)
+n = s.text_width('g', 4) + s.text_height(4)
 s.show()
 `,
     expectTypes: ['display_steami_addTextAt', 'display_steami_addColorText'],
-    countTypes: {display_steami_addTextAt: 4, display_steami_addColorText: 2},
+    countTypes: {display_steami_addTextAt: 5, display_steami_addColorText: 2, display_steami_getTextWidth: 1, display_steami_getTextHeight: 1},
     regenMustInclude: ["steami_screen.text('a', at='CENTER', scale=2)\n", "steami_screen.text('b', at='CENTER', color=(255, 255, 85), scale=2)\n",
       "steami_screen.text('c', at='N', color=(255, 255, 85), scale=3)\n", "steami_screen.text('d', at=(steami_screen.u(3), steami_screen.u(4)), scale=3)\n",
-      "steami_screen.text('e', at=(steami_screen.u(3), steami_screen.u(4)), color=(255, 255, 85), scale=2)\n", "steami_screen.text('f', at='CENTER')\n"],
+      "steami_screen.text('e', at=(steami_screen.u(3), steami_screen.u(4)), color=(255, 255, 85), scale=2)\n", "steami_screen.text('f', at='CENTER')\n",
+      "steami_screen.text('g', at='CENTER', scale=4)\n", "n = steami_screen.text_width('g', 4) + steami_screen.text_height(4)\n"],
   },
   {
     name: 'screen-text-size-without-block-stays-code',
@@ -2335,14 +2338,14 @@ s.show()
 s = Screen()
 n = 2
 s.text('a', scale=n)
-s.text('b', scale=4)
+s.text('b', scale=5)
 s.text('c', at=(10, 20), scale=2)
 s.show()
 `,
     expectTypes: [],
     forbiddenTypes: ['display_steami_addTextAt', 'display_steami_addPixelText'],
     allowGeneric: true,
-    regenMustInclude: ["s.text('a', scale=n)", "s.text('b', scale=4)", "s.text('c', at=(10, 20), scale=2)"],
+    regenMustInclude: ["s.text('a', scale=n)", "s.text('b', scale=5)", "s.text('c', at=(10, 20), scale=2)"],
   },
   {
     // The shape blocks have a unit: the grid of 128 x 128 (`u(...)` everywhere) or the pixels (steamicc/interfaces#434).

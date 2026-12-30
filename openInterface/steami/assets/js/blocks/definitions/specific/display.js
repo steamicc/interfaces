@@ -134,7 +134,8 @@ const STEAMI_FACE_SIZES = ['COMPACT', [['%{BKY_STEAMI_BIG}', 'False'], ['%{BKY_S
 // settings shared by several blocks, with their usual values
 const STEAMI_WHITE = ['COLOR:Colour', '#ffffff'];
 const STEAMI_LIGHT = ['COLOR:Colour', '#bbbbbb', '#ffffff'];
-const STEAMI_TEXT_SCALE = [['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]], '1'];
+const STEAMI_TEXT_SCALES = [['x1', '1'], ['x2', '2'], ['x3', '3'], ['x4', '4']];
+const STEAMI_TEXT_SCALE = [['SCALE', STEAMI_TEXT_SCALES], '1'];
 
 // Coordinates and sizes: 128x128 like the blocks above, whatever the screen of the board
 Blockly.Constants.defineSteamiBlocks('display_blocks', {
@@ -170,8 +171,8 @@ Blockly.Constants.defineSteamiBlocks('display_blocks', {
     display_steami_getColorRGB: { args: ['R:Number', 'G:Number', 'B:Number'], output: 'Colour' },
     display_steami_getScreenInfo: { args: [['INFO', ['width', 'height', 'radius', 'max_chars', 'center[0]', 'center[1]']]], output: 'Number' },
     display_steami_getCenter: { output: 'Array' },
-    display_steami_getTextWidth: { args: ['TEXT', ['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]]], output: 'Number' },
-    display_steami_getTextHeight: { args: [['SCALE', [['x1', '1'], ['x2', '2'], ['x3', '3']]]], output: 'Number' },
+    display_steami_getTextWidth: { args: ['TEXT', ['SCALE', STEAMI_TEXT_SCALES]], output: 'Number' },
+    display_steami_getTextHeight: { args: [['SCALE', STEAMI_TEXT_SCALES]], output: 'Number' },
     display_steami_convertToPixels: { args: ['VALUE:Number'], output: 'Number' },
     display_steami_addPixelText: { args: ['TEXT', 'X:Number', 'Y:Number'], options: [STEAMI_WHITE] },
     // face given by a value: a name of the menu, or the 8 rows of a drawing (block of this editor, with no equivalent on the beta)
