@@ -245,6 +245,7 @@ class _Types:
         self.scopes[id(tree)] = self.module
         self._find_scopes(tree, self.module)
         self._find_facts(tree)
+        self.read_only = self._read_only_names(tree)
         for _ in range(60):
             if not self._propagate(tree):
                 break
@@ -354,6 +355,25 @@ class _Types:
         for scope in self.scopes.values():
             if isinstance(scope.node, ast.ClassDef):  # an attribute can be changed through any object
                 self.facts += [((id(scope.node), name), unknown) for name in scope.names]
+
+    def _read_only_names(self, tree: ast.Module) -> set[tuple[int, str]]:
+        """The variables with one value, that the program only reads one item at a time: `NAMES[i]`, `len(NAMES)`,
+        `for name in NAMES`. If the value is a list, nothing changes it."""
+        given = [key for key, _ in self.facts]
+        reading = {
+            id(node.value) for node in ast.walk(tree)
+            if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and not isinstance(node.slice, ast.Slice)
+        }
+        reading |= {id(node.iter) for node in ast.walk(tree) if isinstance(node, ast.For)}
+        reading |= {
+            id(node.args[0]) for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and self.is_builtin(node.func, "len") and len(node.args) == 1
+        }
+        other = {
+            self.key(node.id, self._scope(node)) for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and id(node) not in reading
+        }
+        return {key for key in given if given.count(key) == 1} - other
 
     def _function_facts(self, tree: ast.Module, node: ast.AST) -> None:
         arguments = node.args
@@ -514,6 +534,9 @@ class _Types:
             kind = self.of(node.value)
             if isinstance(node.slice, ast.Slice):
                 return kind if kind is None or kind == "str" or (isinstance(kind, tuple) and kind[0] == "list") else UNKNOWN
+            read_only = isinstance(node.value, ast.Name) and self.key(node.value.id, self._scope(node.value)) in self.read_only
+            if read_only and isinstance(kind, tuple) and kind[0] == "list" and kind[1] in {*NUMBERS, "str", "bool"}:
+                return kind[1]  # what the program writes in its other lists is not in this one
             return self._item(kind, _literal_int(node.slice))
         if isinstance(node, ast.Attribute):
             return self._attribute(node)
@@ -797,6 +820,14 @@ class _Canonical(ast.NodeTransformer):
 
     visit_FunctionDef = visit_AsyncFunctionDef = _body
 
+    def visit_Subscript(self, node: ast.Subscript) -> ast.AST:
+        """`x[0:3]` is `x[:3]`, unless the step can be negative."""
+        part = node.slice
+        forward = isinstance(part, ast.Slice) and (part.step is None or (_literal_int(part.step) or 0) > 0)
+        if forward and part.lower is not None and _literal_int(part.lower) == 0:
+            part.lower = None
+        return self.generic_visit(node)
+
     def visit_Return(self, node: ast.Return) -> ast.AST:
         return ast.Return(None) if _is_none(node.value) else self.generic_visit(node)
 
@@ -839,8 +870,18 @@ def _is_constant(node: ast.AST) -> bool:
     return all(isinstance(n, allowed) for n in ast.walk(node))
 
 
-def _prepares(statement: ast.stmt) -> bool:
-    """An import, a function, a constant or an object of the library: it acts on nothing by itself."""
+def _is_computed_constant(value: ast.AST, bound: set[str]) -> bool:
+    """`len(NAMES)`, `float(440)` or `math.log(2)`: a call that only computes, from constants."""
+    if not isinstance(value, ast.Call) or value.keywords or not value.args or not all(map(_is_constant, value.args)):
+        return False
+    if isinstance(value.func, ast.Name) and value.func.id in {"len", "float", "int"}:
+        return value.func.id not in bound
+    return (_qualified(value.func) or "").startswith("math.")
+
+
+def _prepares(statement: ast.stmt, bound: set[str]) -> bool:
+    """An import, a function, a constant or an object of the library: it acts on nothing by itself.
+    bound: the names that the program gives a value."""
     if isinstance(statement, (ast.Import, ast.ImportFrom)):
         return True
     if isinstance(statement, ast.FunctionDef):
@@ -850,7 +891,7 @@ def _prepares(statement: ast.stmt) -> bool:
         if isinstance(value, ast.Call) and not value.args and not value.keywords:
             module, _, name = (_qualified(value.func) or "").partition(".")
             return module in {"steami", "steami_screen"} and name in CATALOGUE
-        return _is_constant(value)
+        return _is_constant(value) or _is_computed_constant(value, bound)
     return False
 
 
@@ -898,13 +939,14 @@ def _sorted_run(run: list[ast.stmt]) -> list[ast.stmt]:
 
 
 def _sort_preparation(tree: ast.Module) -> None:
+    bound = set(_bound_names(tree))
     screens = {
         s.targets[0].id for s in tree.body
-        if isinstance(s, ast.Assign) and _prepares(s) and isinstance(s.value, ast.Call) and _qualified(s.value.func).endswith(".Screen")
+        if isinstance(s, ast.Assign) and _prepares(s, bound) and isinstance(s.value, ast.Call) and (_qualified(s.value.func) or "").endswith(".Screen")
     }
     body, run = [], []
     for statement in tree.body:
-        if _prepares(statement) or _is_screen_begin(statement, screens):
+        if _prepares(statement, bound) or _is_screen_begin(statement, screens):
             run.append(statement)
         else:
             body += [*_sorted_run(run), statement]
