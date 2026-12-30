@@ -7892,6 +7892,14 @@ try {
   // The clear() of the blocks followed by a show(), at any indentation.
   const CLEAR_THEN_SHOW = /steami_screen\.clear\([^)]*\)\n\s*steami_screen\.show\(\)/;
 
+  // `x = name()`, a function of the program, and the program that calls `mesurer` between a clear and a show.
+  const callTo = name => stmt('variables_set', '<field name="VAR">x</field>' +
+    `<value name="VALUE"><block type="procedures_callreturn"><mutation name="${name}"></mutation></block></value>`);
+  const returned = () => stmt('procedures_simple_return', `<value name="VALUE">${numXml(0)}</value>`);
+  const defining = (name, body) => `<block type="procedures_defreturn"><field name="NAME">${name}</field>` +
+    `<statement name="STACK">${body}</statement><value name="RETURN">${numXml(1)}</value></block>`;
+  const callAfterClear = seq(clear, callTo('mesurer'), show);
+
   // Block programs whose generated code depends on the neighbouring blocks.
   const GENERATED = [
     {
@@ -8102,6 +8110,51 @@ try {
       name: 'clear shows before a function call outside a screen block',
       xml: seq(clear, stmt('variables_set', '<field name="VAR">x</field>' +
         '<value name="VALUE"><block type="procedures_callreturn"><mutation name="mesurer"></mutation></block></value>'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear leaves the show to a show after a call to a function that only computes',
+      xml: callAfterClear,
+      defs: defining('mesurer', seq(ifBlock([returned()(null)]), setVar('y', 1))),
+      include: ['steami_screen.clear()\nx = mesurer()'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a show after a function that calls a function that only computes',
+      xml: callAfterClear,
+      defs: defining('mesurer', callTo('aider')(null)) + defining('aider', setVar('y', 1)(null)),
+      include: ['steami_screen.clear()\nx = mesurer()'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a show after several variables set at once',
+      xml: seq(clear, stmt('variables_set_tuple', ''), show),
+      include: ['steami_screen.clear()\n'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear shows before a call to a function that pauses',
+      xml: callAfterClear,
+      defs: defining('mesurer', ifBlock([pause()(null)])(null)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear shows before a function that calls a function that pauses',
+      xml: callAfterClear,
+      defs: defining('mesurer', callTo('aider')(null)) + defining('aider', pause()(null)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear shows before a call to a function that waits for a button',
+      xml: callAfterClear,
+      defs: defining('mesurer', stmt('variables_set', '<field name="VAR">b</field>' +
+        '<value name="VALUE"><block type="io_steami_getPressedButton"></block></value>')(null)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear shows before a call to a function that may loop with no end',
+      xml: callAfterClear,
+      defs: defining('mesurer', loop('controls_whileUntil', setVar('y', 1)(null))(null)),
       include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
     },
     {
@@ -8562,7 +8615,7 @@ try {
       ws.clear();
       try {
         Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
-          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(gc.xml)} + '</statement></block></xml>'), ws);
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(gc.xml)} + '</statement></block>' + ${JSON.stringify(gc.defs || '')} + '</xml>'), ws);
         return Blockly.Python.workspaceToCode(ws);
       } catch (e) {
         return 'ERR: ' + e.message;
