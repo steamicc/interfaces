@@ -109,6 +109,10 @@ jobs:
         working-directory: interfaces
         run: python3 .github/scripts/test_py2vitta_normalize.py
 
+      - name: Test the comparison of the program with the Python of its blocks
+        working-directory: interfaces
+        run: python3 .github/scripts/test_equivalent_python.py
+
       - name: Test that the STeaMi Caesar cipher helpers give what the common helpers give
         working-directory: interfaces
         run: python3 -I .github/scripts/test_caesar_helpers.py
