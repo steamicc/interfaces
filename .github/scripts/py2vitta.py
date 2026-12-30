@@ -1938,6 +1938,9 @@ SCREEN_COLOUR_SIGNATURES = {
     "text": (("text",), ("at", "color")),
 }
 
+# The positions of the list of the value block.
+SCREEN_VALUE_POSITIONS = ("CENTER", "N", "S", "E", "W")
+
 # The drawing methods whose blocks write a colour: color= stays.
 SCREEN_COLOUR_METHODS = set(SCREEN_COLOUR_SIGNATURES) | {
     "value", "gauge", "title", "subtitle", "bar", "graph", "menu", "compass", "watch", "face", "arc",
@@ -2056,18 +2059,23 @@ def _screen_call_like_blocks(node: ast.Call) -> ast.Call:
             node.args = [ast.Starred(value=split, ctx=ast.Load())]
     elif (
         method == "value"
-        and 1 <= len(node.args) <= 2
-        and set(keywords) <= {"unit", "label", "color"}
-        and not (len(node.args) == 2 and "unit" in keywords)
+        and 1 <= len(node.args) <= 3
+        and set(keywords) <= {"unit", "at", "label", "color"}
+        and not set(keywords) & set(("unit", "at")[: len(node.args) - 1])
     ):
         # The value block always writes its unit, '' for none: the screen draws
-        # no unit for '' as for None, the default. Its label (#164) and its colour
-        # come after.
-        written = [("unit", node.args[1])] if len(node.args) == 2 else []
-        written += [(k.arg, k.value) for k in node.keywords]
+        # no unit for '' as for None, the default. Its position (#404), not written
+        # at the centre, its label (#164) and its colour come after.
+        written = list(zip(("unit", "at"), node.args[1:])) + [(k.arg, k.value) for k in node.keywords]
         values = {"unit": ast.Constant(value=""), **dict(written)}
+        if "at" in values:
+            at = values["at"]
+            if not (isinstance(at, ast.Constant) and at.value in SCREEN_VALUE_POSITIONS):
+                return node
+            if at.value == "CENTER":
+                del values["at"]
         kept = _keywords_in_order(
-            node, written, [(n, values[n]) for n in ("unit", "label", "color") if n in values]
+            node, written, [(n, values[n]) for n in ("unit", "at", "label", "color") if n in values]
         )
         if kept is None:
             return node

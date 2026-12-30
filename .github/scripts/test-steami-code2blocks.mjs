@@ -3921,6 +3921,42 @@ s.value('ON', unit='')
       "steami_screen.value(3, unit='', label='N', color=(85, 85, 255))\n", "steami_screen.value('ON', unit='')\n"],
   },
   {
+    // steamicc/interfaces#404: the position of the value is a field of the block; the centre, the default, is not
+    // written.
+    name: 'value-position',
+    code: `from steami import Screen
+from steami_screen import BLUE
+s = Screen()
+s.begin()
+t = 3
+s.value(t, unit='%', at='W')
+s.value(t, unit='%', at='E', label='T', color=BLUE)
+s.value(t, 'C', 'N')
+s.value(t, at='S')
+s.value(t, unit='', at='CENTER')
+`,
+    expectTypes: ['display_steami_showValue'],
+    countTypes: {display_steami_showValue: 5},
+    regenMustInclude: ["steami_screen.value(t, unit='%', at='W')\n",
+      "steami_screen.value(t, unit='%', at='E', label='T', color=(85, 85, 255))\n",
+      "steami_screen.value(t, unit='C', at='N')\n", "steami_screen.value(t, unit='', at='S')\n",
+      "steami_screen.value(t, unit='')\n"],
+  },
+  {
+    // A position that the list of the block does not have, or that is not a literal, keeps the call as code.
+    name: 'value-position-without-field-stays-raw',
+    code: `from steami import Screen
+s = Screen()
+s.value(3, unit='%', at='NE')
+s.value(3, unit='%', at=(10, 20))
+s.value(3, unit='%', at=pos)
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    forbiddenTypes: ['display_steami_showValue'],
+    regenMustInclude: ["s.value(3, unit='%', at='NE')", "s.value(3, unit='%', at=(10, 20))", "s.value(3, unit='%', at=pos)"],
+  },
+  {
     // steamicc/interfaces#164: the heading corrected for the tilt of the board.
     name: 'compass-heading-tilt-compensated',
     code: `from steami import Compass
