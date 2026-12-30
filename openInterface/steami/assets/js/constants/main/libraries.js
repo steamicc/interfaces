@@ -1,7 +1,7 @@
 // Written by .github/scripts/bundle-steami-libraries.py: do not edit.
 // Libraries that are not in the bundled firmware, sent to the board when a program
 // imports them (SteamiLibraries.js). Their files are in assets/lib/<name>/.
-const STEAMI_LIBRARIES_VERSION = "v0.96.4";
+const STEAMI_LIBRARIES_VERSION = "v0.97.0";
 const STEAMI_LIBRARIES = [
     {
         "name": "jacdac",
@@ -59,8 +59,8 @@ const STEAMI_LIBRARIES = [
             },
             {
                 "name": "jacdac_powermodule.mpy",
-                "size": 974,
-                "sha256": "a7317587260a39495f5edbc13544fc6fd70ac5e8c251cc4555e4816570c540ea"
+                "size": 986,
+                "sha256": "6ec1e3b158684fba29f3e996a1246d2a6cba917b9dc49d785f9d25075f3c311f"
             },
             {
                 "name": "jacdac_relay.mpy",
