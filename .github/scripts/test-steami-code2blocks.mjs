@@ -2106,7 +2106,7 @@ s.clear(s.RED)
       'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_addTextAt', 'display_steami_showValue',
       'display_steami_showGauge', 'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
     regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T', scale=3)",
-      'gauge(3, 0, 10, s.RED, 4)', 's.clear(s.RED)'],
+      'gauge(3, 0, 10, s.RED, 4)', 'steami_screen.clear(s.RED)'],
   },
   {
     // Dynamic or lost arguments (a variable position, a splat, `a or b`) keep the call raw.
@@ -2127,7 +2127,7 @@ s.pixel(1, 2, c)
     forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_showSubtitle',
       'display_steami_setOledPixel'],
     regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
-      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 'steami_screen.pixel(1, 2, color=c)'],
+      'steami_screen.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 'steami_screen.pixel(1, 2, color=c)'],
   },
   {
     // text() without `at` is centred by the library: the block of the named
@@ -2287,6 +2287,27 @@ s.show()
 `,
     expectTypes: ['display_steami_drawRectangle', 'display_steami_getColorRGB'],
     regenMustInclude: ['steami_screen.u(4), color=(r, g, b), fill=True)'],
+  },
+  {
+    // A colour other than black and white: the block that fills the screen (steamicc/interfaces#436).
+    name: 'screen-cleared-in-a-colour',
+    code: `from steami import Screen
+from steami_screen import RED, WHITE
+s = Screen()
+s.begin()
+s.clear(RED)
+s.title('A')
+s.show()
+c = (1, 2, 3)
+s.clear(c)
+s.clear(color=(4, 5, 6))
+s.clear(WHITE)
+s.show()
+`,
+    expectTypes: ['display_steami_fillScreen', 'display_steami_setOledBackground', 'display_steami_showTitle'],
+    countTypes: {display_steami_fillScreen: 3},
+    regenMustInclude: ["steami_screen.clear((255, 85, 85))\nsteami_screen.title('A')\nsteami_screen.show()\n", 'steami_screen.clear(c)\n',
+      'steami_screen.clear((4, 5, 6))\n', 'steami_screen.clear((255, 255, 255))\n'],
   },
   {
     // The shape blocks have a unit: the grid of 128 x 128 (`u(...)` everywhere) or the pixels (steamicc/interfaces#434).
