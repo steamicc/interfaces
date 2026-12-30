@@ -2867,6 +2867,26 @@ servo_p10.duty_u16(int((1550 + min(max(0, -90), 90) * 950 / 90) * 65535 / 20000)
     regenMustExclude: ['pyb', 'setServoAngle'],
   },
   {
+    // The servo module of the Jacdac kit B: one object per output, named by the block.
+    name: 'jacdac-servo-angle-round-trips',
+    code: `from jacdac import Servo
+import utime
+
+jacdac_servo_1 = Servo(output=1)
+jacdac_servo_2 = Servo(output=2)
+
+for angle in range(0, 181, 30):
+    jacdac_servo_1.set_angle(angle)
+    utime.sleep(0.5)
+jacdac_servo_2.set_angle(90)
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    countTypes: {actuators_steami_setJacdacServoAngle: 2},
+    regenMustInclude: ['from jacdac import Servo\n', 'jacdac_servo_1 = Servo(output=1)\n', 'jacdac_servo_2 = Servo(output=2)\n',
+      '    jacdac_servo_1.set_angle(angle)\n', 'jacdac_servo_2.set_angle(90)\n'],
+    regenMustExclude: ['machine.PWM'],
+  },
+  {
     // steamicc/interfaces#153: value() draws str(x) and x alike unless x is a
     // float out of range ('nan' against '--'): the text conversion of a call
     // stays, as it does for a name.
@@ -7679,6 +7699,13 @@ try {
       include: ['import machine', "servo_p10 = machine.PWM(machine.Pin('P10'), freq=50, duty_u16=0)",
         'servo_p10.duty_u16(int((1550 + min(max(45, -90), 90) * 950 / 90) * 65535 / 20000))'],
       exclude: ['pyb', 'pwm_p10', 'ValueError', 'def setServoAngle'],
+    },
+    {
+      name: 'jacdac servo angle writes one object for the chosen output',
+      xml: stmt('actuators_steami_setJacdacServoAngle', `<field name="OUTPUT">2</field><value name="ANGLE"><block type="math_number">` +
+        '<field name="NUM">45</field></block></value>')(null),
+      include: ['from jacdac import Servo', 'jacdac_servo_2 = Servo(output=2)', 'jacdac_servo_2.set_angle(45)'],
+      exclude: ['machine', 'jacdac_servo_1'],
     },
     {
       name: 'pwm stop writes a zero duty',

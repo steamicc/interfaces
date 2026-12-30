@@ -44,6 +44,17 @@ Blockly.Python.actuators_setServoAngle = function (block) {
     return `${steamiPwm(block, "servo", 50)}.duty_u16(int((1550 + min(max(${angle}, -90), 90) * 950 / 90) * 65535 / 20000))` + NEWLINE;
 };
 
+// Servo module of the KittenBot Jacdac kit B, from 0 to 180 degrees: one object per output of the module. The editor
+// installs the library when the program imports it (SteamiLibraries.js), and the library limits the angle.
+Blockly.Python.actuators_steami_setJacdacServoAngle = function (block) {
+    const output = block.getFieldValue("OUTPUT") === "2" ? "2" : "1";
+    const angle = Blockly.Python.valueToCode(block, "ANGLE", Blockly.Python.ORDER_NONE) || "0";
+    const servo = "jacdac_servo_" + output;
+    Blockly.Python.addImport("jacdac_Servo", "from jacdac import Servo");
+    Blockly.Python.addInit(servo, `${servo} = Servo(output=${output})`);
+    return `${servo}.set_angle(${angle})` + NEWLINE;
+};
+
 // The percentage is clamped as the firmware does with duty_u16 (above 65535:
 // 100 %; a negative value wraps to a large one, also 100 %): out of range, 0 or
 // 100 %. min(max(p, 0), 100) is the form of the « contraindre » block.

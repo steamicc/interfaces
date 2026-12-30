@@ -2172,16 +2172,25 @@ def _is_block_pwm_declaration(stmt: ast.stmt) -> bool:
     )
 
 
+def _is_block_jacdac_servo(stmt: ast.stmt) -> bool:
+    """`jacdac_servo_1 = Servo(output=1)`, the object the block of the Jacdac servo writes for one output of the module."""
+    if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)):
+        return False
+    prefix, _, output = stmt.targets[0].id.rpartition("_")
+    return prefix == "jacdac_servo" and output in ("1", "2") and ast.unparse(stmt.value) == f"Servo(output={output})"
+
+
 def _is_block_init(
     stmt: ast.stmt,
     steami_vars: set[str],
     import_info: tuple[set[str], bool, bool],
 ) -> bool:
-    """A statement the blocks write in their initializations: a STeaMi object, a pin or a PWM object."""
+    """A statement the blocks write in their initializations: a STeaMi object, a pin, a PWM object or a Jacdac servo."""
     return (
         _is_steami_block_object(stmt, steami_vars, import_info)
         or _is_block_pin_declaration(stmt)
         or _is_block_pwm_declaration(stmt)
+        or _is_block_jacdac_servo(stmt)
     )
 
 

@@ -789,6 +789,25 @@ class PwmInitTests(unittest.TestCase):
                 self.assertLess(lines.index("def show(x):"), lines.index(line))
 
 
+class JacdacServoInitTests(unittest.TestCase):
+    """The object of the Jacdac servo block is an initialization: a function goes below it (steamicc/interfaces#409)."""
+
+    def order(self, line):
+        out = normalize("from jacdac import Servo\n\ndef show(x):\n    print(x)\n\n" + line + "\nshow(1)\n")
+        lines = out.splitlines()
+        return lines.index(line) < lines.index("def show(x):")
+
+    def test_servo_written_after_a_function_comes_back_up(self):
+        for output in (1, 2):
+            with self.subTest(output=output):
+                self.assertTrue(self.order(f"jacdac_servo_{output} = Servo(output={output})"))
+
+    def test_other_servo_objects_are_left_alone(self):
+        for line in ("bolt = Servo(output=1)", "jacdac_servo_1 = Servo(output=2)", "jacdac_servo_3 = Servo(output=3)"):
+            with self.subTest(line=line):
+                self.assertFalse(self.order(line))
+
+
 class RadioAskedTests(unittest.TestCase):
     """`steami_radio_asked.append(n)` follows the helpers of the blocks and precedes the functions of the program (#231)."""
 
