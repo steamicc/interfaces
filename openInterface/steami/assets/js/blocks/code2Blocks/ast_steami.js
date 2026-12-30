@@ -3723,13 +3723,62 @@ function formatTemplateValue(node) {
 	// the escape sequences are inside the string_content parts: read the text of the literal itself
 	if (!parts.slice(1, -1).every((part) => part.type === 'string_content')) return null;
 	const content = parts.slice(1, -1).map((part) => part.text).join('');
-	if (raw) return content;
+	return raw ? content : decodeTemplate(content);
+}
+
+function decodeTemplate(content) {
 	let supported = true;
 	const text = content.replace(/\\([\s\S])/g, (escape) => {
 		if (!(escape in TEMPLATE_ESCAPES)) supported = false;
 		return TEMPLATE_ESCAPES[escape] ?? escape;
 	});
 	return supported ? text : null;
+}
+
+// The items of the text join that says an f-string, or texts written side by side (`'a' f'{x}'`), like the ones of a
+// format(): the texts, the values, and the decimals block around a value for `{x:.Nf}`. Null for what the blocks cannot
+// say (`{x!r}`, `{x=}`, any other format, an escape that the text block does not write, bytes): the text stays code
+// (steamicc/interfaces#428).
+function joinedTextItems(node) {
+	const items = [];
+	let text = '';
+	const endText = () => {
+		if (text !== '') items.push({ ...templateTextNode(text), joinedText: text });
+		text = '';
+	};
+	for (const string of node.type === 'concatenated_string' ? node.children : [node]) {
+		if (string.type === 'comment') return null;
+		const parts = string.children || [];
+		const prefix = /^([rRuUfF]*)("|'|"""|''')$/.exec(parts[0]?.text || '')?.[1];
+		if (prefix === undefined || parts[parts.length - 1]?.type !== 'string_end') return null;
+		for (const part of parts.slice(1, -1)) {
+			if (part.type === 'string_content') {
+				const content = /r/i.test(prefix) ? part.text : decodeTemplate(part.text);
+				if (content === null) return null;
+				text += /f/i.test(prefix) ? content.replace(/([{}])\1/g, '$1') : content;
+				continue;
+			}
+			if (part.type !== 'interpolation') return null;
+			const [value, ...rest] = part.children.filter((child) => child.type !== '{' && child.type !== '}');
+			if (!value || rest.length > 1 || ['expression_list', 'yield', 'list_splat', 'comment'].includes(value.type)) return null;
+			const format = rest[0]?.text ?? '';
+			const decimals = /^:\.([0-6])f$/.exec(format)?.[1];
+			if (format !== '' && format !== '!s' && decimals === undefined) return null;
+			endText();
+			items.push(decimals === undefined ? value : decimalsNode(value, decimals));
+		}
+	}
+	endText();
+	return items;
+}
+
+function joinedTextBlock(node) {
+	const items = joinedTextItems(node);
+	if (!items) return null;
+	// a text alone, without any value
+	if (items.every((item) => item.joinedText)) return makeBlock('text', { TEXT: items[0]?.joinedText ?? '' });
+	if (items.length === 1 && items[0].type === 'learned_block') return items[0].block;
+	return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, items, null);
 }
 
 // A text of the template, as a text block when it holds a character that a program writes with an escape.
@@ -3766,6 +3815,10 @@ function hasEscapedText(node) {
 	return (node.children || []).some((child) => child.type === 'string'
 		&& child.children?.[1]?.children?.some((part) => part.type === 'escape_sequence'));
 }
+// The shared translation reads the first text of an f-string only: `print(x + f'\n{y}')` lost y.
+function holdsFString(node) {
+	return (node.type === 'string_start' && /f/i.test(node.text)) || (node.children || []).some(holdsFString);
+}
 function isValueThenNewlines(node) {
 	const [value, operator, text] = node.children || [];
 	const parts = text?.type === 'string' ? text.children?.[1]?.children : null;
@@ -3780,7 +3833,7 @@ if (typeof sharedPrint === 'function') {
 		// the join: `print('a\tb' + str(n))` became `print(str(n) + '\n')`. Any
 		// other join is printed as it is.
 		const joined = statementsNode?.length === 1 && statementsNode[0]?.type === 'binary_operator' ? statementsNode[0] : null;
-		if (joined && hasEscapedText(joined) && !isValueThenNewlines(joined)) {
+		if (joined && (holdsFString(joined) || (hasEscapedText(joined) && !isValueThenNewlines(joined)))) {
 			return {
 				type: 'communication_serialWrite',
 				fields: {},
@@ -4149,6 +4202,9 @@ function decodePythonEscapes(text) {
 	if (typeof generic !== 'function') warnMissingOverride('determineStringLiteralBlockType');
 	if (typeof generic === 'function' && !generic.steamiKeepsQuotes) {
 		const keepsQuotes = function (node, ...rest) {
+			if (/f/i.test(node.children?.[0]?.type === 'string_start' ? node.children[0].text : '')) {
+				return joinedTextBlock(node) || this.untranslatableExpression(node);
+			}
 			const result = generic.call(this, node, ...rest);
 			// Line breaks alone between texts joined with + (steamicc/interfaces#164): the
 			// « saut de ligne » block is written "\n" and the join adds str() around it;
@@ -5025,6 +5081,7 @@ function nestedFunctionsNeedOuterScope(node, p2b) {
 		const keepsOuter = function (node, ...rest) {
 			// `return a, b`, `x = a, b`: a tuple without parentheses
 			if (node?.type === 'expression_list') return tupleBlock(node) || this.untranslatableExpression(node);
+			if (node?.type === 'concatenated_string') return joinedTextBlock(node) || this.untranslatableExpression(node);
 			const block = blockType.call(this, node, ...rest);
 			// only a function that becomes a procedure block: the functions that the blocks write themselves keep theirs
 			if (node?.type === 'function_definition' && /^procedures_def/.test(block?.type) && nestedFunctionsNeedOuterScope(node, this)) {

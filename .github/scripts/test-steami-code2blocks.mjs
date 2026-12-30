@@ -1011,6 +1011,95 @@ b = math.atan2(3, 4)
       'radio = Radio()\n'],
   },
   {
+    // An f-string gives the blocks of its .format() (steamicc/interfaces#428).
+    name: 'f-string-as-a-join',
+    code: `from steami import Screen
+screen = Screen()
+x = 3
+print(f'v {x} {{ok}} {x / 2:.1f}')
+screen.title(f"T {x + 1:.2f}")
+a = f'{x}'
+b = f'{x:.0f}'
+c = f'plain'
+d = f"{x!s} l'eau"
+e = f'''two
+lines {x}'''
+`,
+    expectTypes: ['text_join_simple', 'text_steami_formatDecimals', 'display_steami_showTitle', 'communication_serialWrite'],
+    countTypes: {text_steami_formatDecimals: 3},
+    regenMustInclude: ["print('v ' + str(x) + ' {ok} ' + '{:.1f}'.format(x / 2))\n",
+      "steami_screen.title('T ' + '{:.2f}'.format(x + 1))\n", 'a = str(x)\n', "b = '{:.0f}'.format(x)\n", "c = 'plain'\n",
+      `d = str(x) + " l'eau"\n`, "e = 'two\\nlines ' + str(x)\n"],
+  },
+  {
+    name: 'texts-side-by-side',
+    code: `x = 3
+a = 'a' f'{x}' "b" 'c'
+b = ('one '
+     'two')
+print('x' f'{x:.1f}')
+`,
+    expectTypes: ['text_join_simple', 'text_steami_formatDecimals', 'text'],
+    regenMustInclude: ["a = 'a' + str(x) + 'bc'\n", "b = 'one two'\n", "print('x' + '{:.1f}'.format(x))\n"],
+  },
+  {
+    // The fields that no block writes: the whole text stays as it is.
+    name: 'f-string-kept-as-code',
+    code: String.raw`x = 3
+w = 5
+a = f'{x!r}'
+b = f'{x=}'
+c = f'n {x:02d}'
+d = f'{x:{w}}'
+e = f'{x, w}'
+f = f'{x:.7f}'
+g = 'a' f'{x!r}'
+i = f'{x}\x41'
+j = b'a' b'b'
+`,
+    expectTypes: [],
+    forbiddenTypes: ['text_join_simple', 'text_steami_formatDecimals', 'text'],
+    allowGeneric: true,
+    regenMustInclude: ["a = f'{x!r}'\n", "b = f'{x=}'\n", "c = f'n {x:02d}'\n", "d = f'{x:{w}}'\n", "e = f'{x, w}'\n", "f = f'{x:.7f}'\n",
+      "g = 'a' f'{x!r}'\n", "i = f'{x}\\x41'\n", "j = b'a' b'b'\n"],
+  },
+  {
+    // print() reads the end of a join to find its line breaks: nothing of an f-string is lost
+    name: 'f-string-in-a-printed-join',
+    code: String.raw`x = 3
+y = 4
+print('a' + f'b{x}')
+print(str(x) + f'\n{y}')
+print(str(x) + f'{y}\n')
+print(str(x) + f'\n')
+print('u' f'{y!r}' + str(x))
+`,
+    expectTypes: ['communication_serialWrite', 'text_join_simple'],
+    allowGeneric: true,
+    regenMustInclude: ["print('a' + str('b' + str(x)))\n", "print(str(x) + str('\\n' + str(y)))\n", "print(str(x) + str(str(y) + '\\n'))\n",
+      "f'{y!r}'"],
+    genericMustInclude: ["untranslatable_expression: 'u' f'{y!r}'"],
+  },
+  {
+    // An f-string in the places where a text is read from its quotes
+    name: 'f-string-in-other-blocks',
+    code: `from steami import Screen
+screen = Screen()
+x = 3
+d = {}
+d[f'k{x}'] = 1
+if f'{x}' == '3':
+    print('a' + f'b{x}')
+n = len(f'{x}')
+u = f'a{x}'.upper()
+screen.subtitle(f'{x} mm', f'{x} cm')
+t = [f'{x}', 'b']
+`,
+    expectTypes: ['text_join_simple', 'display_steami_showSubtitle'],
+    allowGeneric: true,
+    regenMustInclude: ["str(x) == '3'"],
+  },
+  {
     name: 'screen-color-import-kept-for-variable-reference',
     code: `from steami import Screen
 from steami_screen import GREEN
