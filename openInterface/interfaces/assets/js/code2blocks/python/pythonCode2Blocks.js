@@ -935,7 +935,7 @@ export default class Python2Blocks {
 	 * */
 	binaryOperands(node) {
 		const checkType = ['integer', 'identifier', 'subscript_expression', 'binary_operator', 'float', 'call', 'attribute', ...utils.binaryOperandTypes];
-		return [node.children[0], node.children[2]].map((operand) => (operand.type === 'parenthesized_expression' ? utils.checkForNested('parenthesized_expression', checkType, operand) : operand));
+		return [node.children[0], node.children[2]].map((operand) => (operand.type === 'parenthesized_expression' ? utils.checkForNested('parenthesized_expression', checkType, operand) || operand : operand));
 	}
 
 	/**

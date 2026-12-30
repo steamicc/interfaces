@@ -728,9 +728,11 @@ print(label, color)
 if 1 < read_value() <= 5:
     print('ok')
 `,
-    expectTypes: ['untranslatable_expression'],
+    expectTypes: ['logic_compare_2'],
+    fieldsMustInclude: ['logic_compare_2.OP0=LT', 'logic_compare_2.OP1=LTE'],
     allowGeneric: true,
-    regenMustInclude: ['1 < read_value() <= 5'],
+    forbiddenTypes: ['untranslatable_expression'],
+    regenMustInclude: ['if 1 < read_value() <= 5:'],
   },
   {
     name: 'parenthesized-chain-keeps-all-bounds',
@@ -740,9 +742,120 @@ high = 5
 if value > 0 and (low < value <= high):
     print('ok')
 `,
-    expectTypes: ['untranslatable_expression', 'logic_operation'],
+    expectTypes: ['logic_compare_2', 'logic_operation'],
+    regenMustInclude: ['value > 0 and low < value <= high'],
+  },
+  {
+    name: 'chain-of-more-than-three-values-stays-code',
+    code: `x = 3
+a = 1 < x < 5 < 9
+b = 1 < x in [2, 3]
+c = (1 < x < 5) == True
+`,
+    expectTypes: ['untranslatable_expression', 'logic_compare_2'],
     allowGeneric: true,
-    regenMustInclude: ['value > 0 and (low < value <= high)'],
+    genericMustInclude: ['untranslatable_expression: (1 < x < 5 < 9)'],
+    regenMustInclude: ['a = (1 < x < 5 < 9)\n', 'b = 1 < x in [2, 3]\n', 'c = (1 < x < 5) == True\n'],
+  },
+  {
+    name: 'opposite-of-an-expression-is-the-math-block',
+    code: `x = 3
+y = -x
+z = -(x + 2)
+w = 4 * -x
+v = 5 - -x
+u = -x ** 2
+t = (-x) ** 2
+s = -5
+if x < -y:
+    print(-x)
+`,
+    expectTypes: ['math_single'],
+    countTypes: {math_single: 8},
+    fieldsMustInclude: ['math_single.OP=NEG', 'math_number.NUM=-5'],
+    regenMustInclude: ['y = -x\n', 'z = -(x + 2)\n', 'w = 4 * -x\n', 'v = 5 - -x\n', 't = (-x) ** 2\n', 's = -5\n', 'if x < -y:\n', 'print(str(-x))\n'],
+    regenMustMatch: ['u = -\\(?x \\*\\* 2\\)?\\n'],
+    regenMustExclude: ['import math'],
+  },
+  {
+    // the number input of the block refuses a condition
+    name: 'opposite-of-a-condition-stays-code',
+    code: `x = 3
+r = -(x < 2)
+s = +x
+t = ~x
+`,
+    expectTypes: ['untranslatable_expression'],
+    forbiddenTypes: ['math_single'],
+    allowGeneric: true,
+    regenMustInclude: ['r = -(x < 2)\n', 's = +x\n', 't = ~x\n'],
+  },
+  {
+    name: 'in-and-not-in-are-comparison-blocks',
+    code: `names = ['a', 'b']
+name = 'a'
+if name in names:
+    print('yes')
+if name not in names and 'i' in name:
+    print('no')
+`,
+    expectTypes: ['logic_compare'],
+    countTypes: {logic_compare: 3},
+    fieldsMustInclude: ['logic_compare.OP=IN', 'logic_compare.OP=NOTIN'],
+    regenMustInclude: ['if name in names:\n', "if name not in names and 'i' in name:\n"],
+  },
+  {
+    // the value between parentheses was lost: `2 - 0`, `x - 0`
+    name: 'values-between-parentheses-are-kept',
+    code: `x = 3
+a = (-3) ** 2
+b = 2 - (-3)
+c = x - (1 if x else 2)
+d = x > (1 if x else 2)
+`,
+    expectTypes: ['logic_ternary'],
+    regenMustInclude: ['a = (-3) ** 2\n', 'b = 2 - -3\n', 'c = x - (1 if x else 2)\n', 'd = x > (1 if x else 2)\n'],
+  },
+  {
+    name: 'augmented-assignments-set-the-variable',
+    code: `def step():
+    global x
+    x -= 1
+def left(n):
+    n -= 1
+    return n
+x = 10
+x -= x - 2
+x *= x + 1
+x /= 2
+x //= 3
+x %= 5
+x -= (1 if x else 2)
+`,
+    expectTypes: ['variables_set', 'math_steami_quotient'],
+    forbiddenTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    regenMustInclude: ['    x = x - 1\n', '    n = n - 1\n', 'x = x - (x - 2)\n', 'x = x * (x + 1)\n', 'x = x / 2\n', 'x = x // 3\n', 'x = x % 5\n', 'x = x - (1 if x else 2)\n'],
+  },
+  {
+    // Python changes the list or the set itself: another name of it sees the change
+    name: 'augmented-assignments-in-place-stay-code',
+    code: `def double(values):
+    values *= 2
+items = [1, 2]
+same = items
+items *= 2
+same *= 2
+seen = {1, 2}
+seen -= {1}
+x = 4
+x >>= 1
+items[0] -= 1
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    genericMustInclude: ['values *= 2', 'items *= 2', 'same *= 2', 'seen -= {1}', 'x >>= 1', 'items[0] -= 1'].map(code => `untranslatable_block: ${code}`),
+    regenMustInclude: ['values *= 2\n', 'items *= 2\n', 'same *= 2\n', 'seen -= {1}\n', 'x >>= 1\n', 'items[0] -= 1\n'],
   },
   {
     name: 'screen-color-import-kept-for-variable-reference',
@@ -1934,8 +2047,7 @@ ecran.subtitle(*str('Pas de jauge' + str("\\n") + str(batterie.error())).split('
     regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge' + str("\n") + str(steami_battery.error())).split('\n'))`],
   },
   {
-    // steamicc/interfaces#305: x is None / x is not None are comparison blocks; a
-    // chain of comparisons stays code (steamicc/interfaces#186).
+    // steamicc/interfaces#305: x is None / x is not None are comparison blocks.
     name: 'is-none-and-is-not-none-are-comparison-blocks',
     code: `x = None
 if x is None:
@@ -1949,7 +2061,7 @@ z = 1 < x < 5
     countTypes: {logic_compare: 3},
     fieldsMustInclude: ['logic_compare.OP=IS', 'logic_compare.OP=ISNOT'],
     allowGeneric: true,
-    regenMustInclude: ['if x is None:\n', 'if x is not None:\n', 'y = x is None\n', 'z = (1 < x < 5)\n'],
+    regenMustInclude: ['if x is None:\n', 'if x is not None:\n', 'y = x is None\n', 'z = 1 < x < 5\n'],
   },
   {
     // steamicc/interfaces#305: max(a, b) and min(a, b) are the min / max block.
@@ -8755,7 +8867,8 @@ print(tous(1, 2))
   })()`);
   const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
     'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType',
-    'determineCallExpressionBlockType', 'determineKeywordArgumentBlockType'];
+    'determineCallExpressionBlockType', 'determineKeywordArgumentBlockType',
+    'determineUnaryExpressionBlockType', 'determineAugmentedAssignmentBlockType'];
   const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
   console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
   if (unwarned.length) {
