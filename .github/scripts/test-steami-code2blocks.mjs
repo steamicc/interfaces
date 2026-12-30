@@ -1100,6 +1100,87 @@ t = [f'{x}', 'b']
     regenMustInclude: ["str(x) == '3'"],
   },
   {
+    // An index that is certainly an integer: int(i) is i (steamicc/interfaces#430).
+    name: 'list-item-at-an-integer-index',
+    code: `from random import randint
+import time
+notes = [1, 2, 3]
+i = 0
+a = notes[i]
+for k in range(3):
+    b = notes[k]
+    b = notes[(k + 1) % 3]
+i += 1
+i = (i + 1) % len(notes)
+notes[i] = 4
+c = notes[randint(0, 2)]
+for n, note in enumerate(notes):
+    d = notes[n]
+j, m = 1, 2
+e = notes[j] + notes[m - 1]
+f = notes.pop(i)
+for p in (0, 2):
+    g = notes[p]
+h = notes[time.ticks_ms() % 3]
+def lire(q, r):
+    return notes[q] + notes[r]
+lire(1, 0)
+lire(i, r=k)
+grille = [[1], [2]]
+o = grille[i][j]
+notes[i] += 1
+del notes[j]
+`,
+    expectTypes: ['lists_getIndex', 'lists_setIndex'],
+    allowGeneric: true,
+    regenMustInclude: ['a = notes[int(i)]\n', '    b = notes[int(k)]\n', '    b = notes[int((k + 1) % 3)]\n', 'notes[int(i)] = 4\n',
+      'c = notes[int(random.randint(0, 2))]\n', '    d = notes[int(n)]\n', 'e = notes[int(j)] + notes[int(m - 1)]\n', 'f = notes.pop(int(i))\n',
+      '    g = notes[int(p)]\n', '    return notes[int(q)] + notes[int(r)]\n', 'o = grille[int(i)][int(j)]\n'],
+  },
+  {
+    // In doubt the item stays code: a value that may not be an integer, a dictionary, a name with another meaning.
+    name: 'list-item-at-an-unknown-index-stays-code',
+    code: `def len(x):
+    return 'a'
+notes = {'a': 1}
+liste = [1, 2]
+x = 1
+x = 'a'
+a = liste[x]
+y = 4 / 2
+b = liste[y]
+for z in liste:
+    c = liste[z]
+n = 1
+d = notes[n]
+e = liste[len(liste)]
+def lire(q):
+    return liste[q]
+lire(1)
+lire(y)
+def passe(r):
+    return liste[r]
+passe(1)
+g = passe
+w = 1
+w /= 2
+f = liste[w]
+import machine as t
+h = liste[t]
+u = 3
+def autre(u):
+    return liste[u]
+v = 1
+k = liste[v]
+del v
+`,
+    expectTypes: [],
+    forbiddenTypes: ['lists_getIndex'],
+    allowGeneric: true,
+    regenMustInclude: ['a = liste[x]\n', 'b = liste[y]\n', '    c = liste[z]\n', 'd = notes[n]\n', 'e = liste[len(liste)]\n', '    return liste[q]\n',
+      '    return liste[r]\n', 'f = liste[w]\n', 'h = liste[t]\n', '    return liste[u]\n', 'k = liste[v]\n'],
+  },
+  {
     name: 'screen-color-import-kept-for-variable-reference',
     code: `from steami import Screen
 from steami_screen import GREEN
@@ -1173,7 +1254,7 @@ i = l[:-1]
     regenMustInclude: [
       String.raw`a = l[-n:]`,
       String.raw`b = l[:-n]`,
-      String.raw`c = l[-n]`,
+      String.raw`c = l[int(-n)]`,
       String.raw`d = l[-n:-1]`,
       String.raw`e = l[-(n + 1):]`,
       String.raw`f = l[:]`,
@@ -4150,7 +4231,7 @@ f = m[1][-1]
     name: 'list-item-read-at-another-index-stays-code',
     code: `l = [1, 2, 3]
 s = 'abc'
-i = 1
+i = lire()
 a = l[i]
 b = l[i + 1]
 c = l[-i]
@@ -4197,7 +4278,7 @@ l[-2] = 12
     // instead of becoming l[0] = v.
     name: 'list-item-written-at-another-index-stays-code',
     code: `l = [1, 2, 3]
-i = 1
+i = lire()
 l[i] = 5
 l[i + 1] = 6
 l[-i] = 7
@@ -4237,7 +4318,7 @@ print(l.pop())
     // steamicc/interfaces#159: pop() at an index the block cannot write stays code.
     name: 'pop-at-another-index-stays-code',
     code: `l = [1, 2, 3]
-i = 1
+i = lire()
 a = l.pop(i)
 b = l.pop(int(2))
 l.pop(i)
