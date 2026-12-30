@@ -2539,11 +2539,20 @@ function screenFillFields(fill) {
 	return value === 'True' ? { FILL: 'TRUE' } : {};
 }
 
-// Shape coordinates in the 128 grid, all written `screen.u(...)`. Real pixels
-// stay code: the shape blocks would scale them again (a text in pixels has its
-// own block).
+// Shape coordinates in the 128 grid, all written `screen.u(...)`. For any other
+// coordinate, the shape has the unit « pixels » (a text in pixels has its own
+// block).
 function inScreenUnits(identifier, ...coordinates) {
 	return coordinates.every((n) => unwrapScreenU(n, identifier) !== n);
+}
+
+// A shape in the pixels of the screen: each coordinate as the program writes it (steamicc/interfaces#434).
+function shapeInPixels(type, inputs, color, fields = {}) {
+	return makeBlock(type, { ...fields, UNIT: 'PIXELS' }, { ...inputs, COLOR: color ? screenColorArg(color) : whiteColourNode() });
+}
+
+function outlineOrFilled(filled) {
+	return { FILL: filled ? 'FILLED' : 'OUTLINE' };
 }
 
 function withColor(inputs, color) {
@@ -2821,7 +2830,7 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 
 wrapPrototype('pixel', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('pixel', identifier, statementsNode, ['x', 'y', 'color'], { required: 2 }, (a) => {
-		if (!inScreenUnits(identifier, a.x, a.y)) return null;
+		if (!inScreenUnits(identifier, a.x, a.y)) return shapeInPixels('display_steami_setPixelColor', { X: a.x, Y: a.y }, a.color);
 		const at = { X: unwrapScreenU(a.x, identifier), Y: unwrapScreenU(a.y, identifier) };
 		// The block that shows the screen at once only where a show() follows (it takes it over).
 		const state = a.color ? unwrapPixelState(a.color) : null;
@@ -2834,7 +2843,9 @@ wrapPrototype('pixel', function (type, identifier, values, mutations, statements
 
 wrapPrototype('line', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 }, (a) => {
-		if (!inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2)) return null;
+		if (!inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2)) {
+			return shapeInPixels('display_steami_drawLine', { XA: a.x1, YA: a.y1, XB: a.x2, YB: a.y2 }, a.color);
+		}
 		const coordinates = {
 			XA: unwrapScreenU(a.x1, identifier),
 			YA: unwrapScreenU(a.y1, identifier),
@@ -2854,7 +2865,10 @@ wrapPrototype('line', function (type, identifier, values, mutations, statementsN
 wrapPrototype('circle', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('circle', identifier, statementsNode, ['x', 'y', 'r', 'color', 'fill'], { required: 3 }, (a) => {
 		const fill = screenFillFields(a.fill);
-		if (!fill || !inScreenUnits(identifier, a.x, a.y, a.r)) return null;
+		if (!fill) return null;
+		if (!inScreenUnits(identifier, a.x, a.y, a.r)) {
+			return shapeInPixels('display_steami_drawCircle', { X: a.x, Y: a.y, R: a.r }, a.color, outlineOrFilled(fill.FILL));
+		}
 		return makeBlock('display_steami_circle', fill, withColor({
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
@@ -2866,7 +2880,10 @@ wrapPrototype('circle', function (type, identifier, values, mutations, statement
 wrapPrototype('rect', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('rect', identifier, statementsNode, ['x', 'y', 'w', 'h', 'color', 'fill'], { required: 4 }, (a) => {
 		const fill = screenFillFields(a.fill);
-		if (!fill || !inScreenUnits(identifier, a.x, a.y, a.w, a.h)) return null;
+		if (!fill) return null;
+		if (!inScreenUnits(identifier, a.x, a.y, a.w, a.h)) {
+			return shapeInPixels('display_steami_drawRectangle', { X: a.x, Y: a.y, W: a.w, H: a.h }, a.color, outlineOrFilled(fill.FILL));
+		}
 		return makeBlock('display_steami_rectangle', fill, withColor({
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
@@ -2881,7 +2898,11 @@ wrapPrototype('rect', function (type, identifier, values, mutations, statementsN
 wrapPrototype('triangle', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('triangle', identifier, statementsNode, ['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'color', 'fill'], { required: 6 }, (a) => {
 		const fill = a.fill ? boolLiteralValue(a.fill) : 'False';
-		if (!fill || !inScreenUnits(identifier, a.x0, a.y0, a.x1, a.y1, a.x2, a.y2)) return null;
+		if (!fill) return null;
+		if (!inScreenUnits(identifier, a.x0, a.y0, a.x1, a.y1, a.x2, a.y2)) {
+			return shapeInPixels('display_steami_drawTriangle', { XA: a.x0, YA: a.y0, XB: a.x1, YB: a.y1, XC: a.x2, YC: a.y2 }, a.color,
+				outlineOrFilled(fill === 'True'));
+		}
 		return makeBlock('display_steami_triangle', { FILL: fill }, withColor({
 			X0: unwrapScreenU(a.x0, identifier),
 			Y0: unwrapScreenU(a.y0, identifier),
@@ -2897,14 +2918,15 @@ wrapPrototype('triangle', function (type, identifier, values, mutations, stateme
 // like the width; a colour given by position keeps the call raw.
 wrapPrototype('arc', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('arc', identifier, statementsNode, ['cx', 'cy', 'r', 'start_deg', 'sweep_deg'], { keywords: ['width', 'color'] },
-		(a) => inScreenUnits(identifier, a.cx, a.cy, a.r) && (!a.width || inScreenUnits(identifier, a.width)) && makeBlock('display_steami_arc', {}, withColor({
+		(a) => (!inScreenUnits(identifier, a.cx, a.cy, a.r, ...(a.width ? [a.width] : [])) ? shapeInPixels('display_steami_drawArc',
+			{ X: a.cx, Y: a.cy, R: a.r, START: a.start_deg, SWEEP: a.sweep_deg, WIDTH: a.width || numNode(1) }, a.color) : makeBlock('display_steami_arc', {}, withColor({
 			X: unwrapScreenU(a.cx, identifier),
 			Y: unwrapScreenU(a.cy, identifier),
 			RADIUS: unwrapScreenU(a.r, identifier),
 			START: a.start_deg,
 			SWEEP: a.sweep_deg,
 			WIDTH: unwrapScreenU(a.width || numNode(1), identifier),
-		}, a.color)));
+		}, a.color))));
 });
 // UsbFile: set_name, write_line & is_empty (clear is handled above)
 wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
