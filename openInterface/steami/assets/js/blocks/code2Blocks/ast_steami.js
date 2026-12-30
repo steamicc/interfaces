@@ -2796,8 +2796,11 @@ const STEAMI_CARDINAL_AT = {
 };
 
 wrapPrototype('text', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('text', identifier, statementsNode, ['text', 'at', 'color'], { required: 1 }, (args) => {
+	return screenCall('text', identifier, statementsNode, ['text', 'at', 'color', 'scale'], { required: 1 }, (args) => {
 		const text = unwrapStr(args.text);
+		// The size is a menu of the block: x1, x2 or x3 (steamicc/interfaces#437).
+		const size = args.scale ? unwrapParens(args.scale).text : '1';
+		if (!['1', '2', '3'].includes(size)) return null;
 		const atCoords = args.at ? tupleElements(args.at) : null;
 		if (atCoords) {
 			if (atCoords.length !== 2) return null;
@@ -2805,6 +2808,7 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			// block would scale them again, so they get the pixel block.
 			const isScaled = (n) => unwrapScreenU(n, identifier) !== n;
 			if (!(isScaled(atCoords[0]) && isScaled(atCoords[1]))) {
+				if (size !== '1') return null;
 				return makeBlock('display_steami_textPixels', {}, withColor({ TEXT: text, X: atCoords[0], Y: atCoords[1] }, args.color));
 			}
 			const inputs = {
@@ -2814,8 +2818,8 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			};
 			// The block that shows the screen at once only where a show() follows (it takes it over): elsewhere the
 			// block of the beta, so that the program does not gain a show() after each text().
-			if (!args.color && !followedByShow(currentCallNode, identifier)) {
-				return makeBlock('display_steami_addColorText', { SCALE: '1' }, { ...inputs, COLOR: whiteColourNode() });
+			if (size !== '1' || (!args.color && !followedByShow(currentCallNode, identifier))) {
+				return makeBlock('display_steami_addColorText', { SCALE: size }, { ...inputs, COLOR: args.color ? screenColorArg(args.color) : whiteColourNode() });
 			}
 			return makeBlock('display_steami_addOledText', {}, withColor(inputs, args.color));
 		}
@@ -2824,6 +2828,9 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 		// one stays raw.
 		const anchor = args.at ? stringLiteralValue(args.at) : 'CENTER';
 		if (!Object.hasOwn(STEAMI_CARDINAL_AT, anchor ?? '')) return null;
+		if (size !== '1') {
+			return makeBlock('display_steami_addTextAt', { AT: anchor, SCALE: size }, { TEXT: text, COLOR: args.color ? screenColorArg(args.color) : whiteColourNode() });
+		}
 		return makeBlock('display_steami_textAt', { AT: anchor }, withColor({ TEXT: text }, args.color));
 	});
 });
