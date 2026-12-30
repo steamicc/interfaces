@@ -5854,6 +5854,53 @@ print(math.isnan(1))
     allowGeneric: true,
     regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
   },
+  // Absolute value (math_steami_abs): abs(x), which keeps an integer an integer, unlike math.fabs(x).
+  {
+    name: 'abs-of-a-number',
+    code: `x = -3
+y = abs(x)
+if abs(x - 1.5) > 2 and abs(y) < 5:
+    print(abs(x))
+`,
+    expectTypes: ['math_steami_abs'],
+    countTypes: {math_steami_abs: 4},
+    allowGeneric: false,
+    regenMustInclude: ['y = abs(x)\n', 'abs(x - 1.5) > 2', 'print(str(abs(x)))'],
+    regenMustExclude: ['fabs', 'import math'],
+  },
+  {
+    name: 'fabs-stays-the-shared-block',
+    code: `import math
+y = math.fabs(-3)
+`,
+    expectTypes: ['math_single'],
+    forbiddenTypes: ['math_steami_abs'],
+    allowGeneric: false,
+    regenMustInclude: ['y = math.fabs(-3)'],
+  },
+  {
+    name: 'abs-of-the-program-stays-a-function',
+    code: `def abs(x):
+    return x + 1
+
+print(abs(2))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_abs'],
+    allowGeneric: true,
+    regenMustInclude: ['abs(2)'],
+  },
+  {
+    name: 'abs-with-another-argument-list-stays-code',
+    code: `t = (1, 2)
+a = abs(*t)
+abs(-2)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_abs'],
+    allowGeneric: true,
+    regenMustInclude: ['abs(*t)', 'abs(-2)'],
+  },
   // Decimals block (text_steami_formatDecimals): '{:.Nf}'.format(x), N from 0 to 6.
   {
     name: 'decimals-alone',
