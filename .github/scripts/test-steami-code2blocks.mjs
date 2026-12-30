@@ -8724,6 +8724,20 @@ try {
   console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
   if (!readIntoDefault) failed += 1;
 
+  // The blocks of the comparisons made by the conversion have the colour of the others and speak the language of the page.
+  const comparisons = await tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    SteamiRoundTrip.toBlocks('x = 1 < 2 < 3\\ny = 1 in [1]\\nz = 1 < 2\\n');
+    const [chain] = ws.getBlocksByType('logic_compare_2');
+    const [inside, simple] = ws.getBlocksByType('logic_compare');
+    return {colour: chain?.getColour(), same: chain?.getColour() === simple?.getColour(), text: inside?.getField('OP').getText()};
+  })()`);
+  const comparisonsOk = comparisons.same && ['est dans', 'is in'].includes(comparisons.text);
+  console.log(`${comparisonsOk ? 'PASS' : 'FAIL'} the comparison blocks of the conversion have their colour and their words`);
+  if (!comparisonsOk) {
+    console.log(' ', comparisons);
+    failed += 1;
+  }
   // The pin block is offered in a « set variable » block named like the variable of the other pin blocks, and alone
   // (steamicc/interfaces#333).
   const pinInVariable = await tab.evaluate(`(() => {
