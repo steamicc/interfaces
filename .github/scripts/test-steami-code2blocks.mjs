@@ -3403,6 +3403,20 @@ finally:
     regenMustExclude: ['potentiometre', 'led'],
   },
   {
+    // the value is the direct argument of a print
+    name: 'machine-adc-printed',
+    code: `from machine import ADC, Pin
+
+capteur = ADC(Pin('P3'))
+print(capteur.read_u16())
+print('valeur', capteur.read_u16())
+`,
+    expectTypes: ['io_steami_readAnalog16', 'communication_serialWrite', 'print_with_separator'],
+    countTypes: {io_steami_readAnalog16: 2},
+    allowGeneric: false,
+    regenMustInclude: ["adc_p3 = ADC(Pin('P3'))\n", 'print(str(adc_p3.read_u16()))\n', "print('valeur', adc_p3.read_u16())\n"],
+  },
+  {
     name: 'machine-adc-and-pwm-round-trip',
     code: `from machine import ADC
 from machine import PWM

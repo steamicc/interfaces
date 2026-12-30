@@ -5089,9 +5089,10 @@ utils.assignmentInterceptors.unshift((node, p2b) => ([...getBlockObjects(p2b).va
 	? p2b.untranslatableBlock(node) : null));
 
 for (const { method, block, value } of Object.values(BLOCK_OBJECTS)) {
-	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	wrapPrototype(method, function (type, identifier) {
+		// the analysis has checked each use of the object: a statement for a block that is one, else a value
 		const object = getBlockObjects(utils.python2Blocks).get(identifier);
-		if (object?.block !== block || isStatementContext(parent) !== Boolean(value)) return null;
+		if (object?.block !== block) return null;
 		return makeBlock(block, object.fields, value ? { [value]: callArgs(currentCallNode)[0] } : {});
 	});
 }
