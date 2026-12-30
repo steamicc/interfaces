@@ -1045,7 +1045,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'actuators_continuousServo_setSpeed',
                         'actuators_setMotorPower',
                         'actuators_setVibrationMotorState',
-                        'actuators_setGroveRelayState'
+                        'actuators_setGroveRelayState',
+                        'actuators_steami_setJacdacServoAngle'
                     ]
                 }
             ]
