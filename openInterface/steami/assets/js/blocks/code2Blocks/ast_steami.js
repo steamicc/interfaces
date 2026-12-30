@@ -3064,7 +3064,7 @@ wrapPrototype('show_activity', function (type, identifier, values, mutations, st
 	return makeBlock('communication_steami_radioShowActivity', { STATE: state });
 });
 
-// The radio message blocks (send, send_value). Their generators take any expression in each socket (a cipher of a
+// The radio message blocks (set_group, send, send_value). Their generators take any expression in each socket (a cipher of a
 // text, the text of a key...), which a learned translation cannot read back: it would leave the call generic, and drag
 // the radio's import and init into generic code (steamicc/interfaces#226). Like show_activity, the radio is checked by
 // the name the block writes as well as by its class: after the learned blocks of the radio (config...) the next pass
@@ -3095,6 +3095,13 @@ function radioMessageArgs(identifier, statementsNode, parent, params) {
 	if (!isStatementContext(parent) || !isRadioMessageReceiver(identifier) || lostArguments(statementsNode)) return null;
 	return bindArgs(statementsNode, params);
 }
+
+wrapPrototype('set_group', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const a = radioMessageArgs(identifier, statementsNode, parent, ['group']);
+	if (!a) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('communication_steami_radioConfig', {}, { GROUP: a.group });
+});
 
 wrapPrototype('send', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const a = radioMessageArgs(identifier, statementsNode, parent, ['message']);
