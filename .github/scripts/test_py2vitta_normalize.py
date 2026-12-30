@@ -430,13 +430,26 @@ class FormatSpecTests(unittest.TestCase):
         self.assertNotIn(".format", out)
         self.assertEqual(run(out), run(src))
 
-    def test_zero_padded_and_width_integers(self):
-        src = "m = -5\nv = 42\nprint('{:02d}|{:3d}|{:04d}|{:03d}|{:5d}'.format(m, v, v, m, m))\n"
+    def test_integers_stay_a_format_call(self):
+        # The integer block writes '{:0Nd}'.format(x), with a width from 2 to 19 and a sign: no helper, no str().
+        src = "m = -5\nv = 42\nprint('{:02d}|{:3d}|{:+04d}|{:d}|{:+d}'.format(m, v, v, m, v))\nprint(f'{v:02d}:{m:5d}')\n"
         out = normalize(src)
-        self.assertNotIn(".format", out)
-        self.assertIn("def zero_pad(number, width):", out)
-        self.assertIn("def pad_left(value, width):", out)
+        for call in ("'{:02d}'.format(m)", "'{:3d}'.format(v)", "'{:+04d}'.format(v)", "'{:d}'.format(m)", "'{:+d}'.format(v)", "'{:5d}'.format(m)"):
+            self.assertIn(call, out)
+        self.assertNotIn("def ", out)
+        self.assertNotIn("str('{", out)
         self.assertEqual(run(out), run(src))
+
+    def test_integers_that_no_block_writes_are_kept(self):
+        for spec in ("0d", "1d", "20d", "<3d", " d", "+s"):
+            self.assertIn("'{:%s}'.format(x)" % spec, normalize("x = 5\nprint('{:%s}'.format(x))\n" % spec))
+
+    def test_sign_of_decimals(self):
+        src = "x = 0.5\nprint(f'X:{x:+.2f}g')\n"
+        out = normalize(src)
+        self.assertIn("'X:' + '{:+.2f}'.format(x) + 'g'", out)
+        self.assertEqual(run(out), run(src))
+        self.assertIn("'{:+6.2f}'.format(x)", normalize("x = 0.5\nprint('{:+6.2f}'.format(x))\n"))
 
     def test_plain_f_has_six_decimals(self):
         self.assertIn("'{:.6f}'.format(x)", normalize("x = 1.5\nprint(f'{x:f}')\n"))

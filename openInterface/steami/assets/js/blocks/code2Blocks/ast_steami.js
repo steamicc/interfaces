@@ -3909,11 +3909,11 @@ function isTextJoinFormat(node) {
 
 // A `.format()` whose fields are all `{}` (`'Nombre : {}'.format(n)`) is a text
 // join: the texts between the fields and the arguments, in order. `{{` and `}}`
-// are the text `{` and `}`. A `{:.Nf}` field (N from 0 to 6) is the decimals block
-// around its argument. Any other field (`{0}`, `{nom}`, `{:6.1f}`), a stray
+// are the text `{` and `}`. A field with a format (`{:.1f}`, `{:02d}`) is the block
+// that writes this format, around its argument (see formatNode). Any other field (`{0}`, `{nom}`, `{:6.1f}`), a stray
 // brace, a text with an escape sequence or an argument that is not a plain
 // positional value gives null: the call stays as code, with no text lost.
-// A template that is a single decimals field gives that block alone.
+// A template that is a single field with a format gives that block alone.
 function plainFormatItems(node) {
 	const callee = node.children[0];
 	const template = formatTemplateValue(callee.children[0]);
@@ -3921,17 +3921,17 @@ function plainFormatItems(node) {
 	if (template === null || args.length === 0
 		|| args.some((arg) => ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(arg.type))) return null;
 	const texts = [''];
-	const decimals = [];
+	const formats = [];
 	let fields = 0;
 	for (let i = 0; i < template.length; i++) {
 		const pair = template.slice(i, i + 2);
-		const field = /^\{(?::\.([0-6])f)?\}/.exec(template.slice(i));
+		const field = /^\{(?::([^{}]+))?\}/.exec(template.slice(i));
 		if (pair === '{{' || pair === '}}') {
 			texts[fields] += template[i];
 			i++;
 		} else if (field) {
 			fields++;
-			decimals.push(field[1] ?? null);
+			formats.push(field[1] ?? null);
 			texts.push('');
 			i += field[0].length - 1;
 		} else if (template[i] === '{' || template[i] === '}') {
@@ -3944,8 +3944,9 @@ function plainFormatItems(node) {
 	const items = [];
 	args.forEach((arg, i) => {
 		if (texts[i] !== '') items.push(templateTextNode(texts[i]));
-		items.push(decimals[i] === null ? arg : decimalsNode(arg, decimals[i]));
+		items.push(formats[i] === null ? arg : formatNode(arg, formats[i]));
 	});
+	if (items.includes(null)) return null;
 	if (texts[fields] !== '') items.push(templateTextNode(texts[fields]));
 	return items;
 }
@@ -3977,7 +3978,7 @@ function decodeTemplate(content) {
 }
 
 // The items of the text join that says an f-string, or texts written side by side (`'a' f'{x}'`), like the ones of a
-// format(): the texts, the values, and the decimals block around a value for `{x:.Nf}`. Null for what the blocks cannot
+// format(): the texts, the values, and the block of its format around a value (`{x:.1f}`, `{x:02d}`). Null for what the blocks cannot
 // say (`{x!r}`, `{x=}`, any other format, an escape that the text block does not write, bytes): the text stays code
 // (steamicc/interfaces#428).
 function joinedTextItems(node) {
@@ -4003,10 +4004,10 @@ function joinedTextItems(node) {
 			const [value, ...rest] = part.children.filter((child) => child.type !== '{' && child.type !== '}');
 			if (!value || rest.length > 1 || ['expression_list', 'yield', 'list_splat', 'comment'].includes(value.type)) return null;
 			const format = rest[0]?.text ?? '';
-			const decimals = /^:\.([0-6])f$/.exec(format)?.[1];
-			if (format !== '' && format !== '!s' && decimals === undefined) return null;
+			const item = format === '' || format === '!s' ? value : formatNode(value, format.slice(1));
+			if (!item || format[0] === '!' && format !== '!s') return null;
 			endText();
-			items.push(decimals === undefined ? value : decimalsNode(value, decimals));
+			items.push(item);
 		}
 	}
 	endText();
@@ -4028,10 +4029,19 @@ function templateTextNode(text) {
 	return { type: 'learned_block', text: '', children: [], block: makeBlock('text', { TEXT: text }) };
 }
 
-// The decimals block `'{:.Nf}'.format(x)`, as a node that stands for a block already built.
-function decimalsNode(value, count) {
-	return { type: 'learned_block', text: '', children: [],
-		block: makeBlock('text_steami_formatDecimals', { DECIMALS: String(count) }, { VALUE: value }) };
+// The block that writes `'{:format}'.format(x)`, as a node that stands for a block already built: `.Nf` (N from 0 to 6) is
+// the decimals block, `d`, `Nd` and `0Nd` (N from 2 to 19) the integer block, all with an optional `+`. Null for any other
+// format.
+function formatNode(value, format) {
+	const decimals = /^(\+)?\.([0-6])f$/.exec(format);
+	const integer = /^(\+)?(?:(0)?([2-9]|1\d))?d$/.exec(format);
+	if (!decimals && !integer) return null;
+	const SIGN = (decimals || integer)[1] ? 'TRUE' : 'FALSE';
+	const block = decimals
+		? makeBlock('text_steami_formatDecimals', { DECIMALS: decimals[2], SIGN }, { VALUE: value })
+		: makeBlock('text_steami_formatInteger',
+			{ WIDTH: integer[3] || '1', FILL: integer[3] && !integer[2] ? 'SPACES' : 'ZEROS', SIGN }, { VALUE: value });
+	return { type: 'learned_block', text: '', children: [], block };
 }
 
 utils.callInterceptors.push((node, parent, p2b) => {

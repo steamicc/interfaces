@@ -102,9 +102,12 @@ SCREEN_DRAW_METHODS = {
 # rewrite so the expression is left as written.
 PERCENT_PLACEHOLDER_RE = re.compile(r"(?:\.(\d+)(f)|([sdi]))")
 
-# Format specs the string rewrites can express with blocks: `[0][width][.precision][d|f|s]`.
-# Anything else (hex, alignment, sign, grouping, nested `{...}`) is left as written.
-FORMAT_SPEC_RE = re.compile(r"^(?P<zero>0)?(?P<width>[1-9]\d*)?(?:\.(?P<prec>\d+))?(?P<type>[dfs])$")
+# Format specs that a block writes as they are: the decimals block and the integer block.
+BLOCK_FORMAT_RE = re.compile(r"\+?(?:\.[0-6]f|(?:0?(?:[2-9]|1\d))?d)")
+
+# The other specs the string rewrites can express with blocks: `[width][.precision]f` and `s`.
+# Anything else (hex, alignment, grouping, nested `{...}`) is left as written.
+FORMAT_SPEC_RE = re.compile(r"^(?P<width>[1-9]\d*)?(?:\.(?P<prec>\d+))?(?P<type>[fs])$")
 
 # Helpers inserted after the imports when a rewrite needs them. Their locals
 # have distinctive names: Blockly variables are workspace-wide, so a local
@@ -125,7 +128,7 @@ HELPER_SOURCES = {
         "            count_in_list_total = count_in_list_total + 1\n"
         "    return count_in_list_total\n"
     ),
-    # `{:Nd}` / `{:N.Pf}`: right-align a value on `width` characters. str()
+    # `{:N.Pf}`: right-align a value on `width` characters. str()
     # is applied inside: Blockly drops it around a procedure argument.
     "pad_left": (
         "def pad_left(value, width):\n"
@@ -133,19 +136,6 @@ HELPER_SOURCES = {
         "    while len(pad_left_text) < width:\n"
         "        pad_left_text = ' ' + str(pad_left_text)\n"
         "    return pad_left_text\n"
-    ),
-    # `{:0Nd}`: zeros go between the sign and the digits, like str.format.
-    "zero_pad": (
-        "def zero_pad(number, width):\n"
-        "    zero_pad_value = int(number)\n"
-        "    zero_pad_sign = ''\n"
-        "    if zero_pad_value < 0:\n"
-        "        zero_pad_sign = '-'\n"
-        "        zero_pad_value = 0 - zero_pad_value\n"
-        "    zero_pad_digits = str(zero_pad_value)\n"
-        "    while len(zero_pad_sign) + len(zero_pad_digits) < width:\n"
-        "        zero_pad_digits = '0' + str(zero_pad_digits)\n"
-        "    return str(zero_pad_sign) + str(zero_pad_digits)\n"
     ),
 }
 
@@ -158,28 +148,31 @@ def _call(name: str, *args: ast.expr) -> ast.Call:
     return ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=list(args), keywords=[])
 
 
-def _parse_format_spec(spec: str) -> tuple[str, int, int | None, bool] | None:
-    """`(type, width, precision, zero)` for a spec blocks can express, else None.
+def _parse_format_spec(spec: str) -> tuple[str, int, int | None] | None:
+    """`(type, width, precision)` for a spec blocks can express, else None.
 
-    `""` is plain `str()`. `s` takes no width or precision (strings are
-    left-aligned), `d` no precision, and only `d` can be zero-padded.
+    `""` is plain `str()`, "block" a spec that a block writes. `s` takes no
+    width or precision (strings are left-aligned).
     """
     if spec == "":
-        return ("", 0, None, False)
+        return ("", 0, None)
+    if BLOCK_FORMAT_RE.fullmatch(spec):
+        return ("block", 0, None)
     m = FORMAT_SPEC_RE.match(spec)
     if m is None:
         return None
     kind = m.group("type")
     width = int(m.group("width") or 0)
     prec = int(m.group("prec")) if m.group("prec") is not None else None
-    zero = bool(m.group("zero")) and width > 0
-    if kind == "s" and (width or prec is not None or m.group("zero")):
+    if kind == "s" and (width or prec is not None):
         return None
-    if kind == "d" and prec is not None:
-        return None
-    if kind == "f" and zero:
-        return None
-    return (kind, width, prec, zero)
+    return (kind, width, prec)
+
+
+def _format_call(spec: str, expr: ast.expr) -> ast.Call:
+    """`'{:spec}'.format(expr)`, as the decimals and integer blocks write it."""
+    template = ast.Constant(value=f"{{:{spec}}}")
+    return ast.Call(func=ast.Attribute(value=template, attr="format", ctx=ast.Load()), args=[expr], keywords=[])
 
 
 def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | None:
@@ -189,40 +182,24 @@ def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | Non
     original expression. Helpers the result calls are added to `helpers`;
     their result is wrapped in str() like any other concatenation operand
     (code2Blocks only builds a text join from literals and str(...)), except
-    `.Nf` without a width, which stays `'{:.Nf}'.format(x)`: the decimals block.
+    a spec that a block writes, which stays `'{:.1f}'.format(x)`.
     """
     parsed = _parse_format_spec(spec)
     if parsed is None:
         return None
-    kind, width, prec, zero = parsed
-    if kind == "d" and zero:
-        helpers.add("zero_pad")
-        return _call("str", _call("zero_pad", expr, ast.Constant(value=width)))
-    if kind == "d":
-        value: ast.expr = _call("int", expr)
-    elif kind == "f":
+    kind, width, prec = parsed
+    if kind == "block":
+        return _format_call(spec, expr)
+    if kind == "f":
         digits = 6 if prec is None else prec
         if not width:
-            # The decimals block writes exactly this: no str(), no round().
-            return ast.Call(
-                func=ast.Attribute(value=ast.Constant(value="{:.%df}" % digits), attr="format", ctx=ast.Load()),
-                args=[expr],
-                keywords=[],
-            )
+            return _format_call(f".{digits}f", expr)
         # Approximation kept from the original rewrite, for a width the blocks
         # cannot write: round() drops the trailing zeros that `.Nf` would print.
-        if digits == 0:
-            value = _call("round", expr)
-        else:
-            value = _call("round", expr, ast.Constant(value=digits))
-    elif _is_str_const(expr):
-        return expr
-    else:
-        value = expr
-    if width:
+        rounded = [expr] if digits == 0 else [expr, ast.Constant(value=digits)]
         helpers.add("pad_left")
-        return _call("str", _call("pad_left", value, ast.Constant(value=width)))
-    return _call("str", value)
+        return _call("str", _call("pad_left", _call("round", *rounded), ast.Constant(value=width)))
+    return expr if _is_str_const(expr) else _call("str", expr)
 
 
 def _concat_parts(parts: list[ast.AST]) -> ast.AST:
@@ -355,21 +332,21 @@ def _is_str_call(node: ast.AST) -> bool:
     )
 
 
-def _is_decimals_call(node: ast.AST) -> bool:
-    """`'{:.Nf}'.format(x)` (N from 0 to 6): the decimals block, a text with no str() around it."""
+def _is_format_call(node: ast.AST) -> bool:
+    """`'{:.1f}'.format(x)`, `'{:02d}'.format(x)`: the decimals or integer block, a text with no str() around it."""
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "format"
         and _is_str_const(node.func.value)
-        and re.fullmatch(r"\{:\.[0-6]f\}", node.func.value.value) is not None
+        and re.fullmatch(rf"\{{:{BLOCK_FORMAT_RE.pattern}\}}", node.func.value.value) is not None
         and len(node.args) == 1
         and not node.keywords
     )
 
 
 def _is_str_expr(node: ast.AST) -> bool:
-    if _is_str_const(node) or _is_str_call(node) or _is_decimals_call(node):
+    if _is_str_const(node) or _is_str_call(node) or _is_format_call(node):
         return True
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return _is_str_expr(node.left) or _is_str_expr(node.right)
@@ -377,7 +354,7 @@ def _is_str_expr(node: ast.AST) -> bool:
 
 
 def _ensure_str_operand(node: ast.expr) -> ast.expr:
-    if _is_str_const(node) or _is_str_call(node) or _is_decimals_call(node):
+    if _is_str_const(node) or _is_str_call(node) or _is_format_call(node):
         return node
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and _is_str_expr(node):
         return node
@@ -3896,7 +3873,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             for idx, arg in enumerate(node.args):
                 if idx > 0:
                     parts.append(ast.Constant(value=" "))
-                if _is_str_const(arg) or _is_decimals_call(arg):
+                if _is_str_const(arg) or _is_format_call(arg):
                     parts.append(arg)
                 else:
                     parts.append(

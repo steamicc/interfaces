@@ -542,7 +542,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'text_replace',
                 'text_reverse',
                 'text_random_string',
-                'text_steami_formatDecimals'
+                'text_steami_formatDecimals',
+                'text_steami_formatInteger'
             ]
         },
         {

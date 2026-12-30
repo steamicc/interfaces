@@ -1519,6 +1519,28 @@
    "python": "result = '{:.1f}'.format(21.456)\n"
   },
   {
+   "key": "text_steami_formatInteger|{\"FILL\":\"ZEROS\"}|toolbox|0",
+   "type": "text_steami_formatInteger",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = '{:02d}'.format(7)\n"
+  },
+  {
+   "key": "text_steami_formatInteger|{\"FILL\":\"SPACES\"}|toolbox|0",
+   "type": "text_steami_formatInteger",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = '{:2d}'.format(7)\n"
+  },
+  {
    "key": "sensors_steami_hts221_readData|{\"DATA_TYPE\":\"temperature\"}|bare|0",
    "type": "sensors_steami_hts221_readData",
    "source": "bare",
