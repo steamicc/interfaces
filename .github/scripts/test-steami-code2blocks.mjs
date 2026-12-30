@@ -3400,6 +3400,71 @@ jacdac_servo_2.set_angle(90)
     regenMustExclude: ['machine.PWM'],
   },
   {
+    // The program names its servos as it likes: the block writes its own object for the output.
+    name: 'jacdac-servo-of-any-name',
+    code: `from time import sleep_ms
+from jacdac import Servo
+
+servo = Servo(output=1)
+barriere = Servo(output=2)
+
+
+def aller_a(angle):
+    servo.set_angle(angle)
+    sleep_ms(300)
+
+
+aller_a(0)
+barriere.set_angle(180 - 30)
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    countTypes: {actuators_steami_setJacdacServoAngle: 2, untranslatable_block: 0},
+    regenMustInclude: ['from jacdac import Servo\n', 'jacdac_servo_1 = Servo(output=1)\n', 'jacdac_servo_2 = Servo(output=2)\n',
+      '    jacdac_servo_1.set_angle(angle)\n', 'jacdac_servo_2.set_angle(180 - 30)\n'],
+    regenMustExclude: ['barriere', 'servo = '],
+  },
+  {
+    name: 'jacdac-servo-without-output-is-output-1',
+    code: `from jacdac import EnvSensor, Servo
+air = EnvSensor()
+aiguille = Servo()
+aiguille.set_angle(int(air.temperature()))
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    allowGeneric: true,
+    regenMustInclude: ['from jacdac import EnvSensor\n', 'from jacdac import Servo\n', 'jacdac_servo_1 = Servo(output=1)\n', 'jacdac_servo_1.set_angle('],
+    regenMustExclude: ['aiguille'],
+  },
+  {
+    name: 'jacdac-servo-never-turned-is-kept',
+    code: `from jacdac import Servo
+servo = Servo(output=1)
+repos = Servo(output=2)
+servo.set_angle(90)
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    allowGeneric: true,
+    regenMustInclude: ['jacdac_servo_1.set_angle(90)\n', 'repos = Servo(output=2)\n'],
+  },
+  ...[
+    ['a-computed-output', 'servo = Servo(output=n)\nservo.set_angle(90)'],
+    ['an-output-without-a-block', 'servo = Servo(output=3)\nservo.set_angle(90)'],
+    ['another-module-number', 'servo = Servo(1, output=1)\nservo.set_angle(90)'],
+    ['another-method', 'servo = Servo(output=1)\nservo.set_angle(90)\nservo.set_enabled(False)'],
+    ['an-object-given-to-a-function', 'servo = Servo(output=1)\nservo.set_angle(90)\ntourner(servo)'],
+    ['two-objects-on-an-output', 'servo = Servo(output=1)\nbras = Servo(output=1)\nservo.set_angle(90)\nbras.set_angle(9)'],
+    ['a-name-given-twice', 'servo = Servo(output=1)\nservo.set_angle(90)\nservo = Servo(output=2)\nservo.set_angle(9)'],
+    ['an-object-of-a-function', 'def f():\n    servo = Servo(output=1)\n    servo.set_angle(90)\nf()'],
+  ].map(([name, lines]) => ({
+    name: `jacdac-servo-stays-code-with-${name}`,
+    code: `from jacdac import Servo\nn = 1\n${lines}\n`,
+    expectTypes: ['call_expression'],
+    allowGeneric: true,
+    countTypes: {actuators_steami_setJacdacServoAngle: 0},
+    regenMustInclude: ['from jacdac import Servo\n', 'servo.set_angle(90)\n'],
+    regenMustExclude: ['jacdac_servo_'],
+  })),
+  {
     // steamicc/interfaces#153: value() draws str(x) and x alike unless x is a
     // float out of range ('nan' against '--'): the text conversion of a call
     // stays, as it does for a name.
