@@ -45,6 +45,17 @@
    "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=3)\nsteami_screen.show()\n"
   },
   {
+   "key": "display_steami_addColorText|{\"SCALE\":\"4\"}|toolbox|0",
+   "type": "display_steami_addColorText",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=4)\nsteami_screen.show()\n"
+  },
+  {
    "key": "display_steami_showCustomFace|{\"COMPACT\":\"False\"}|toolbox|0",
    "type": "display_steami_showCustomFace",
    "source": "toolbox",
