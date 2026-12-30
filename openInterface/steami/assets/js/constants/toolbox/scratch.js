@@ -358,7 +358,9 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'io_writePwm',
                 'io_setPwm',
                 'io_stopPwm',
-                'io_getVoltage'
+                'io_getVoltage',
+                'io_steami_readAnalog16',
+                'io_steami_writePwm16'
             ]
         },
         {

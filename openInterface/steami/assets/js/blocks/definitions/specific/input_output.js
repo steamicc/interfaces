@@ -70,6 +70,12 @@ Blockly.Constants.defineSteamiBlocks('io_blocks', {
     io_steami_pinOnOff: { args: [['STATE', ['on', 'off']], STEAMI_PIN_VARIABLE('led')] },
     io_steami_pinWrite: { args: [STEAMI_PIN_VARIABLE('led'), 'VALUE'] },
     io_steami_pinRead: { args: [STEAMI_PIN_VARIABLE('contact')], output: 'Number' },
+    // analog input and PWM output of `machine`, on 16 bits
+    io_steami_readAnalog16: { args: [['PIN', Blockly.Constants.Pins.analog_read[BOARD_DEFAULT]]], output: 'Number' },
+    io_steami_writePwm16: {
+        args: [['PIN', Blockly.Constants.Pins.PWM[BOARD_DEFAULT]], 'VALUE:Number'],
+        options: [[{ type: 'field_number', name: 'FREQUENCY', value: 1000, min: 1, precision: 1 }, '1000']]
+    },
     // board
     io_steami_getBoardInfo: { args: [['INFO', ['release_name()', 'revision()', 'origin()', 'board_name()']]], output: 'String' },
     io_steami_isV1c: { output: 'Boolean' },

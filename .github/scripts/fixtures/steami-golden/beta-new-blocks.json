@@ -914,6 +914,105 @@
    "python": "result = contact.value()\n"
   },
   {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P0'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p0 = ADC(Pin('P0'))\n\nresult = adc_p0.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P1'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p1 = ADC(Pin('P1'))\n\nresult = adc_p1.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P2'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p2 = ADC(Pin('P2'))\n\nresult = adc_p2.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P3'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p3 = ADC(Pin('P3'))\n\nresult = adc_p3.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P4'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p4 = ADC(Pin('P4'))\n\nresult = adc_p4.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P10'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p10 = ADC(Pin('P10'))\n\nresult = adc_p10.read_u16()\n"
+  },
+  {
+   "key": "io_steami_writePwm16|{\"PIN\":\"'P7'\"}|toolbox|0",
+   "type": "io_steami_writePwm16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import PWM\nfrom machine import Pin\n\npwm_p7_1000hz = PWM(Pin('P7'), freq=1000, duty_u16=0)\n\npwm_p7_1000hz.duty_u16(32768)\n"
+  },
+  {
+   "key": "io_steami_writePwm16|{\"PIN\":\"'P10'\"}|toolbox|0",
+   "type": "io_steami_writePwm16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import PWM\nfrom machine import Pin\n\npwm_p10_1000hz = PWM(Pin('P10'), freq=1000, duty_u16=0)\n\npwm_p10_1000hz.duty_u16(32768)\n"
+  },
+  {
+   "key": "io_steami_writePwm16|{\"PIN\":\"'P11'\"}|toolbox|0",
+   "type": "io_steami_writePwm16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import PWM\nfrom machine import Pin\n\npwm_p11_1000hz = PWM(Pin('P11'), freq=1000, duty_u16=0)\n\npwm_p11_1000hz.duty_u16(32768)\n"
+  },
+  {
    "key": "communication_steami_bleScan|{}|toolbox|0",
    "type": "communication_steami_bleScan",
    "source": "toolbox",

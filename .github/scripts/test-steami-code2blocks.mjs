@@ -3380,6 +3380,72 @@ servo_p10.duty_u16(int((1550 + min(max(0, -90), 90) * 950 / 90) * 65535 / 20000)
     regenMustExclude: ['pyb', 'setServoAngle'],
   },
   {
+    // The analog input and the PWM output of `machine`, as the examples of the library write them.
+    name: 'machine-adc-and-pwm-of-any-name',
+    code: `from time import sleep_ms
+from machine import ADC, PWM, Pin
+
+potentiometre = ADC(Pin('P3'))
+led = PWM(Pin('P10'), freq=1000, duty_u16=0)
+
+try:
+    while True:
+        valeur = potentiometre.read_u16()
+        led.duty_u16(valeur)
+        sleep_ms(20)
+finally:
+    led.duty_u16(0)
+`,
+    expectTypes: ['io_steami_readAnalog16', 'io_steami_writePwm16'],
+    countTypes: {io_steami_readAnalog16: 1, io_steami_writePwm16: 2, untranslatable_block: 0},
+    regenMustInclude: ["adc_p3 = ADC(Pin('P3'))\n", "pwm_p10_1000hz = PWM(Pin('P10'), freq=1000, duty_u16=0)\n",
+      'valeur = adc_p3.read_u16()\n', 'pwm_p10_1000hz.duty_u16(valeur)\n', 'pwm_p10_1000hz.duty_u16(0)\n'],
+    regenMustExclude: ['potentiometre', 'led'],
+  },
+  {
+    name: 'machine-adc-and-pwm-round-trip',
+    code: `from machine import ADC
+from machine import PWM
+from machine import Pin
+
+adc_p2 = ADC(Pin('P2'))
+pwm_p7_440hz = PWM(Pin('P7'), freq=440, duty_u16=0)
+
+pwm_p7_440hz.duty_u16(adc_p2.read_u16() // 2)
+`,
+    expectTypes: ['io_steami_readAnalog16', 'io_steami_writePwm16'],
+    regenMustInclude: ["adc_p2 = ADC(Pin('P2'))\n", "pwm_p7_440hz = PWM(Pin('P7'), freq=440, duty_u16=0)\n", 'pwm_p7_440hz.duty_u16(adc_p2.read_u16() // 2)\n'],
+  },
+  {
+    name: 'machine-adc-beside-a-pin-block-keeps-the-import-once',
+    code: `from machine import ADC, Pin
+led = Pin('P0', Pin.OUT)
+capteur = ADC(Pin('P3'))
+if capteur.read_u16() > 30000:
+    led.on()
+`,
+    expectTypes: ['io_steami_readAnalog16', 'io_steami_pin', 'io_steami_pinOnOff'],
+    countTypes: {untranslatable_block: 0},
+    regenMustInclude: ["led = Pin('P0', Pin.OUT)\n", "adc_p3 = ADC(Pin('P3'))\n", 'if adc_p3.read_u16() > 30000:\n'],
+  },
+  ...[
+    ['a-pin-without-an-analog-input', "x = ADC(Pin('P9'))\nprint(x.read_u16())", 'x.read_u16()'],
+    ['another-method', "x = ADC(Pin('P3'))\nprint(x.read_u16())\nprint(x.read_uv())", 'x.read_u16()'],
+    ['a-pin-given-by-its-name', "x = ADC('P3')\nprint(x.read_u16())", 'x.read_u16()'],
+    ['a-pin-with-a-mode', "x = ADC(Pin('P3', Pin.IN))\nprint(x.read_u16())", 'x.read_u16()'],
+    ['a-duty-at-the-start', "x = PWM(Pin('P10'), freq=1000, duty_u16=9)\nx.duty_u16(3)", 'x.duty_u16(3)'],
+    ['a-computed-frequency', "f = 100\nx = PWM(Pin('P10'), freq=f, duty_u16=0)\nx.duty_u16(3)", 'x.duty_u16(3)'],
+    ['a-frequency-that-changes', "x = PWM(Pin('P10'), freq=1000, duty_u16=0)\nx.duty_u16(3)\nx.freq(50)", 'x.duty_u16(3)'],
+    ['a-duty-that-is-read', "x = PWM(Pin('P10'), freq=1000, duty_u16=0)\nx.duty_u16(3)\nprint(x.duty_u16())", 'x.duty_u16(3)'],
+  ].map(([name, lines, kept]) => ({
+    name: `machine-object-stays-code-with-${name}`,
+    code: `from machine import ADC, PWM, Pin\n${lines}\n`,
+    expectTypes: [],
+    allowGeneric: true,
+    countTypes: {io_steami_readAnalog16: 0, io_steami_writePwm16: 0},
+    regenMustInclude: ['from machine import ', kept],
+  })),
+  {
     // The servo module of the Jacdac kit B: one object per output, named by the block.
     name: 'jacdac-servo-angle-round-trips',
     code: `from jacdac import Servo
