@@ -59,6 +59,8 @@ Blockly.Constants.defineSteamiBlocks('io_blocks', {
     io_steami_getButtonStateFromValue: { args: ['BUTTON:String', ['STATE', ['is_pressed', 'was_pressed', 'was_released']]], output: 'Boolean' },
     io_steami_getPressesFromValue: { args: ['BUTTON:String'], output: 'Number' },
     io_steami_waitForPress: {},
+    // was_pressed() whose answer is ignored
+    io_steami_forgetPress: { args: [STEAMI_BUTTONS_OPTIONS] },
     io_steami_getPressedButton: { args: ['TIMEOUT:Number'], output: 'String' },
     // pads and pins
     io_steami_readPad: { args: [STEAMI_PADS_OPTIONS], output: 'Boolean' },

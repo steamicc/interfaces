@@ -106,6 +106,10 @@ Blockly.Python.io_steami_waitForPress = function () {
     return `${getSteamiObject("Buttons")}.wait_for_press()` + NEWLINE;
 };
 
+Blockly.Python.io_steami_forgetPress = function (block) {
+    return `${getSteamiObject("Buttons")}.was_pressed('${block.getFieldValue("SWITCH")}')` + NEWLINE;
+};
+
 Blockly.Python.io_steami_writePad = function (block) {
     return `${getSteamiPad(block)}.write(${steamiInput(block, "STATE")})` + NEWLINE;
 };

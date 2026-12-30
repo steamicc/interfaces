@@ -2233,7 +2233,7 @@ for (const [method, blockType] of [
 	['was_released', 'io_steami_buttonWasReleased'],
 	['get_presses', 'io_steami_buttonPressCount'],
 ]) {
-	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
+	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
 		const info = steamiClassInfo(identifier, currentCallNode);
 		if (info?.shortName !== 'Buttons') return null;
 		if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
@@ -2242,6 +2242,8 @@ for (const [method, blockType] of [
 		const btn = stringLiteralValue(positional[0]);
 		markInstanceUsed(identifier);
 		if (btn && STEAMI_BUTTONS.has(btn)) {
+			// alone on its line, the answer is ignored: the program forgets a press
+			if (method === 'was_pressed' && isStatementContext(parent)) return makeBlock('io_steami_forgetPress', { SWITCH: btn });
 			return makeBlock(blockType, { BUTTON: btn });
 		}
 		if (method === 'get_presses') {

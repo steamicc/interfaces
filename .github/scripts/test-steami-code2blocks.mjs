@@ -4172,6 +4172,22 @@ print('x')
     regenMustExclude: ['steami_buttons = steami_buttons'],
   },
   {
+    // was_pressed() alone on its line: the answer is ignored, only to forget a press (io_steami_forgetPress)
+    name: 'was-pressed-alone-forgets-the-press',
+    code: `from steami import Buttons
+boutons = Buttons()
+boutons.was_pressed('A')
+while True:
+    boutons.was_pressed('MENU')  # oublie
+    if boutons.was_pressed('A'):
+        print('a')
+`,
+    expectTypes: ['io_steami_forgetPress', 'io_steami_getButtonState'],
+    countTypes: {io_steami_forgetPress: 2, io_steami_getButtonState: 1},
+    allowGeneric: false,
+    regenMustInclude: ["steami_buttons.was_pressed('A')\n", "    steami_buttons.was_pressed('MENU')  # oublie\n", "if steami_buttons.was_pressed('A'):\n"],
+  },
+  {
     // The drawings without a colour keep their Python: only a show() that follows is taken over by the block that shows.
     name: 'several-texts-then-one-show-gain-no-show',
     code: `from steami import Screen
