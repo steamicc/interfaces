@@ -1182,7 +1182,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'text_join',
                     'text_newline',
                     'text_append',
-                    'text_steami_formatDecimals'
+                    'text_steami_formatDecimals',
+                    'text_steami_formatInteger'
                 ]
             }]
         },

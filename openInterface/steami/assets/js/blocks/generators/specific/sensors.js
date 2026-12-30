@@ -226,10 +226,19 @@ Blockly.Python.text_steami_getCharacterCode = function (block) {
     return [`ord(${steamiValue(block, "TEXT", "'a'")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+const steamiNumberSign = (block) => block.getFieldValue("SIGN") === "TRUE" ? "+" : "";
+
 Blockly.Python.text_steami_formatDecimals = function (block) {
     // The field is clamped to the 0..6 the block offers, whatever a saved project holds
     const decimals = Math.min(6, Math.max(0, Math.round(Number(block.getFieldValue("DECIMALS"))) || 0));
-    return [`'{:.${decimals}f}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+    return [`'{:${steamiNumberSign(block)}.${decimals}f}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python.text_steami_formatInteger = function (block) {
+    const digits = Math.min(19, Math.max(1, Math.round(Number(block.getFieldValue("WIDTH"))) || 1));
+    // One digit is the number as it is: Python needs no width
+    const width = digits === 1 ? "" : (block.getFieldValue("FILL") === "SPACES" ? "" : "0") + digits;
+    return [`'{:${steamiNumberSign(block)}${width}d}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
 // Loops

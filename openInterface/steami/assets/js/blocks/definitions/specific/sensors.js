@@ -302,14 +302,24 @@ Blockly.Extensions.register('steami_decimals_limited', function () {
     });
 });
 
+// The sign of a positive number: a setting folded by default
+const STEAMI_NUMBER_SIGN = [{ type: 'field_checkbox', name: 'SIGN', checked: false }, 'FALSE'];
+
 Blockly.Constants.defineSteamiBlocks('text_blocks', {
     text_steami_getKeyFromText: { args: ['TEXT:String'], output: 'Array' },
     text_steami_getCharacterCode: { args: ['TEXT:String'], output: 'Number' },
-    // A number written with a fixed number of decimals: '{:.Nf}'.format(x), N from 0 to 6
+    // A number written with a fixed number of decimals: '{:.Nf}'.format(x), N from 0 to 6, or '{:+.Nf}'
     text_steami_formatDecimals: {
         args: ['VALUE:Number', { type: 'field_number', name: 'DECIMALS', value: 1, min: 0, max: 6, precision: 1 }],
+        options: [STEAMI_NUMBER_SIGN],
         output: 'String',
         extensions: ['steami_decimals_limited']
+    },
+    // An integer written on a number of digits: '{:02d}'.format(x), '{:3d}' with spaces, '{:+d}' with its sign
+    text_steami_formatInteger: {
+        args: ['VALUE:Number', { type: 'field_number', name: 'WIDTH', value: 2, min: 1, max: 19, precision: 1 }],
+        options: [[['FILL', ['ZEROS', 'SPACES']], 'ZEROS'], STEAMI_NUMBER_SIGN],
+        output: 'String'
     }
 });
 

@@ -1049,7 +1049,7 @@ print('x' f'{x:.1f}')
 w = 5
 a = f'{x!r}'
 b = f'{x=}'
-c = f'n {x:02d}'
+c = f'n {x:>2d}'
 d = f'{x:{w}}'
 e = f'{x, w}'
 f = f'{x:.7f}'
@@ -1060,7 +1060,7 @@ j = b'a' b'b'
     expectTypes: [],
     forbiddenTypes: ['text_join_simple', 'text_steami_formatDecimals', 'text'],
     allowGeneric: true,
-    regenMustInclude: ["a = f'{x!r}'\n", "b = f'{x=}'\n", "c = f'n {x:02d}'\n", "d = f'{x:{w}}'\n", "e = f'{x, w}'\n", "f = f'{x:.7f}'\n",
+    regenMustInclude: ["a = f'{x!r}'\n", "b = f'{x=}'\n", "c = f'n {x:>2d}'\n", "d = f'{x:{w}}'\n", "e = f'{x, w}'\n", "f = f'{x:.7f}'\n",
       "g = 'a' f'{x!r}'\n", "i = f'{x}\\x41'\n", "j = b'a' b'b'\n"],
   },
   {
@@ -5944,13 +5944,57 @@ z = '{:.1f}'.format(x * 2)
 a = '{:6.1f}'.format(x)
 b = 'T = {:6.1f} C'.format(x)
 c = '{:.7f}'.format(x)
-d = '{:+.1f}'.format(x)
+d = '{:+6.1f}'.format(x)
 e = '{:.1f} {:e}'.format(x, x)
 `,
     expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     forbiddenTypes: ['text_steami_formatDecimals', 'text_join_simple'],
-    regenMustInclude: ["'{:6.1f}'.format(x)", "'T = {:6.1f} C'.format(x)", "'{:.7f}'.format(x)", "'{:+.1f}'.format(x)", "'{:.1f} {:e}'.format(x, x)"],
+    regenMustInclude: ["'{:6.1f}'.format(x)", "'T = {:6.1f} C'.format(x)", "'{:.7f}'.format(x)", "'{:+6.1f}'.format(x)", "'{:.1f} {:e}'.format(x, x)"],
+  },
+  {
+    // the sign is an option of the decimals block
+    name: 'decimals-with-a-sign',
+    code: `x = 0.5
+print(f'X:{x:+.2f}g')
+print('{:+.0f}'.format(x))
+`,
+    expectTypes: ['text_steami_formatDecimals', 'text_join_simple'],
+    countTypes: {text_steami_formatDecimals: 2},
+    allowGeneric: false,
+    regenMustInclude: ["print('X:' + '{:+.2f}'.format(x) + 'g')", "print('{:+.0f}'.format(x))"],
+  },
+  {
+    // Integers (text_steami_formatInteger): '{:0Nd}', '{:Nd}', '{:d}' and their sign
+    name: 'integers-on-a-number-of-digits',
+    code: `s = 65
+print(f'{s // 60:02d}:{s % 60:02d}')
+a = 'Angle : {:3d}°'.format(s)
+b = '{:+d} cents'.format(s)
+c = '{:d}'.format(s)
+d = f'{s:+04d}'
+e = f'{s:+4d}'
+`,
+    expectTypes: ['text_steami_formatInteger', 'text_join_simple'],
+    countTypes: {text_steami_formatInteger: 7},
+    allowGeneric: false,
+    regenMustInclude: ["print('{:02d}'.format(s // 60) + ':' + '{:02d}'.format(s % 60))\n", "a = 'Angle : ' + '{:3d}'.format(s) + '°'\n",
+      "b = '{:+d}'.format(s) + ' cents'\n", "c = '{:d}'.format(s)\n", "d = '{:+04d}'.format(s)\n", "e = '{:+4d}'.format(s)\n"],
+  },
+  {
+    name: 'integers-that-the-block-cannot-write-stay-raw',
+    code: `s = 65
+a = '{:0d}'.format(s)
+b = '{:20d}'.format(s)
+c = '{:<3d}'.format(s)
+d = '{: d}'.format(s)
+e = '{:02x}'.format(s)
+f = f'{s:1d}'
+`,
+    expectTypes: ['untranslatable_expression'],
+    forbiddenTypes: ['text_steami_formatInteger', 'text_join_simple'],
+    allowGeneric: true,
+    regenMustInclude: ["'{:0d}'.format(s)", "'{:20d}'.format(s)", "'{:<3d}'.format(s)", "'{: d}'.format(s)", "'{:02x}'.format(s)", "f'{s:1d}'"],
   },
   // BEGIN pin blocks (steamicc/interfaces#326)
   {
@@ -9166,7 +9210,8 @@ try {
   // 0..6 is brought back into it, and every toolbox and message holds the block.
   {
     const num = value => `<block type="math_number"><field name="NUM">${value}</field></block>`;
-    const decimals = (count, value) => `<block type="text_steami_formatDecimals"><field name="DECIMALS">${count}</field>${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
+    const integer = (width, value, options = '') => `<block type="text_steami_formatInteger"><field name="WIDTH">${width}</field>${options}${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
+    const decimals = (count, value, options = '') => `<block type="text_steami_formatDecimals"><field name="DECIMALS">${count}</field>${options}${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
     const write = value => stmt('communication_serialWrite', `<value name="TEXT">${value}</value>`);
     const DECIMALS_PROGRAMS = [
       {name: 'one decimal', xml: write(decimals(1, num('21.456')))(null), printed: '21.5\n'},
@@ -9175,6 +9220,13 @@ try {
       {name: 'an empty input gives 0', xml: write(decimals(2, null))(null), printed: '0.00\n'},
       {name: 'a field above 6 is brought back to 6', xml: write(decimals(9, num('1')))(null), printed: '1.000000\n'},
       {name: 'a negative field is brought back to 0', xml: write(decimals(-3, num('1.6')))(null), printed: '2\n'},
+      {name: 'with a sign', xml: write(decimals(1, num('21.456'), '<field name="SIGN">TRUE</field>'))(null), printed: '+21.5\n'},
+      {name: 'an integer on two digits', xml: write(integer(2, num('7')))(null), printed: '07\n'},
+      {name: 'an integer with spaces', xml: write(integer(4, num('-7'), '<field name="FILL">SPACES</field>'))(null), printed: '  -7\n'},
+      {name: 'an integer with zeros and a sign', xml: write(integer(4, num('7'), '<field name="SIGN">TRUE</field>'))(null), printed: '+007\n'},
+      {name: 'an integer on one digit', xml: write(integer(1, num('123')))(null), printed: '123\n'},
+      {name: 'a number of digits out of 1 to 19', xml: write(integer(0, num('5')))(null), printed: '5\n'},
+      {name: 'an integer block without a value', xml: write(integer(2, null))(null), printed: '00\n'},
     ];
     for (const op of DECIMALS_PROGRAMS) {
       const code = await tab.evaluate(`(() => {
@@ -9197,11 +9249,12 @@ try {
         console.log(code);
       }
     }
-    const messages = await tab.evaluate(`['TEXT_STEAMI_FORMATDECIMALS_TITLE', 'TEXT_STEAMI_FORMATDECIMALS_TOOLTIP'].map(k => !!Blockly.Msg[k])`);
+    const messages = await tab.evaluate(`['TEXT_STEAMI_FORMATDECIMALS_TITLE', 'TEXT_STEAMI_FORMATDECIMALS_TOOLTIP', 'TEXT_STEAMI_FORMATDECIMALS_OPTIONS',
+      'TEXT_STEAMI_FORMATINTEGER_TITLE', 'TEXT_STEAMI_FORMATINTEGER_TOOLTIP', 'TEXT_STEAMI_FORMATINTEGER_OPTIONS'].map(k => !!Blockly.Msg[k])`);
     const okMessages = messages.every(Boolean);
     console.log(`${okMessages ? 'PASS' : 'FAIL'} Decimals block: its messages are defined`);
     if (!okMessages) failed += 1;
-    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_formatDecimals'))`);
+    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_formatDecimals') && t.includes('text_steami_formatInteger'))`);
     const okToolboxes = inToolboxes.every(Boolean);
     console.log(`${okToolboxes ? 'PASS' : 'FAIL'} Decimals block: it is in the Vittascience and Scratch toolboxes`);
     if (!okToolboxes) failed += 1;
