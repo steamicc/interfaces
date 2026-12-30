@@ -409,6 +409,11 @@ Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_TOOLTIP'] = 'Écrit un nombre avec un no
 Blockly.Msg['TEXT_STEAMI_FORMATDECIMALS_WARNING'] = 'Ce projet enregistrait %1 décimales, que le bloc ne propose pas (de 0 à 6) : il en écrit %2.';
 Blockly.Msg['LOGIC_COMPARE_IN'] = 'est dans';
 Blockly.Msg['LOGIC_COMPARE_NOTIN'] = 'n\'est pas dans';
+Blockly.Msg['LOOPS_STEAMI_FOREACHVALUES_TITLE'] = 'pour chaque %1 dans la liste %2';
+Blockly.Msg['LOOPS_STEAMI_FOREACHVALUES_TOOLTIP'] = 'Parcourt une liste dont chaque élément contient plusieurs valeurs, par exemple une note et sa durée : chaque valeur va dans sa variable.';
+// the shared block says « tuple »
+Blockly.Msg['VARIABLES_TUPLE_TITLE'] = 'valeurs groupées';
+Blockly.Msg['VARIABLES_TUPLE_TOOLTIP'] = 'Groupe plusieurs valeurs en un seul élément, par exemple une note et sa durée.';
 Blockly.Msg['MATH_STEAMI_QUOTIENT_TITLE'] = 'quotient de la division entière de %1 par %2';
 Blockly.Msg['MATH_STEAMI_QUOTIENT_TOOLTIP'] = 'Renvoie le quotient de la division entière de deux nombres.';
 Blockly.Msg['MATH_STEAMI_ISNAN_TITLE'] = '%1 n\'est pas un nombre (NaN)';

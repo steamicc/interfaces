@@ -5,6 +5,7 @@ Blockly.Constants.LOOP_TYPES = [
   'scratch_forever',
   'controls_repeat',
   'controls_forEach',
+  'loops_steami_forEachValues',
   'controls_for',
   'controls_whileUntil'
 ];
