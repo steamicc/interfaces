@@ -1605,6 +1605,87 @@ def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
+def _jacdac_servo_output(value: ast.AST) -> int | None:
+    """The output of `Servo(output=1)`, `Servo(output=2)` or `Servo()` (output 1), the servos the block can write."""
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "Servo" and not value.args):
+        return None
+    if not value.keywords:
+        return 1
+    keyword = value.keywords[0]
+    if len(value.keywords) != 1 or keyword.arg != "output" or not isinstance(keyword.value, ast.Constant):
+        return None
+    return keyword.value.value if type(keyword.value.value) is int and keyword.value.value in (1, 2) else None
+
+
+def _canonicalize_jacdac_servos(tree: ast.Module, taken: set[str]) -> None:
+    """Name `servo = Servo(output=1)` of `from jacdac import Servo` as the block of the servo does (`jacdac_servo_1`).
+
+    Only an object that the block can stand for, as the conversion checks it: a name bound once, at the top level, that
+    the program uses for `set_angle(angle)` alone, and one object per output. `taken` is updated."""
+    imported = [
+        stmt
+        for stmt in ast.walk(tree)
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)) and any((a.asname or a.name) == "Servo" for a in stmt.names)
+    ]
+    if len(imported) != 1 or imported[0] not in tree.body:
+        return
+    if not isinstance(imported[0], ast.ImportFrom) or imported[0].module != "jacdac" or imported[0].level:
+        return
+    if not any(a.name == "Servo" and a.asname is None for a in imported[0].names):
+        return
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    uses: dict[str, list[ast.Name]] = {}
+    other_bindings: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            uses.setdefault(node.id, []).append(node)
+        elif isinstance(node, ast.arg):
+            other_bindings.add(node.arg)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            other_bindings.update(node.names)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            other_bindings.add(node.name)
+    if "Servo" in other_bindings or any(not isinstance(n.ctx, ast.Load) for n in uses.get("Servo", [])):
+        return
+
+    def sets_angle(name: ast.Name) -> bool:
+        method = parents[name]
+        call = parents[method]
+        return (
+            isinstance(method, ast.Attribute)
+            and method.attr == "set_angle"
+            and isinstance(call, ast.Call)
+            and call.func is method
+            and isinstance(parents[call], ast.Expr)
+            and len(call.args) == 1
+            and not isinstance(call.args[0], ast.Starred)
+            and not call.keywords
+        )
+
+    servos: dict[int, list[ast.Assign]] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            output = _jacdac_servo_output(stmt.value)
+            if output is not None:
+                servos.setdefault(output, []).append(stmt)
+    for output, stmts in servos.items():
+        target = stmts[0].targets[0]
+        old, new = target.id, f"jacdac_servo_{output}"
+        others = [n for n in uses[old] if n is not target]
+        if len(stmts) != 1 or old in other_bindings or not others or not all(sets_angle(n) for n in others):
+            continue
+        if old != new and new in taken:
+            continue
+        stmts[0].value = ast.Call(
+            func=ast.Name(id="Servo", ctx=ast.Load()),
+            args=[],
+            keywords=[ast.keyword(arg="output", value=ast.Constant(value=output))],
+        )
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
 IMMUTABLE_RESULT_BUILTINS = {"int", "float", "str", "bool", "round", "abs", "len", "ord", "chr"}
 
 
@@ -2611,6 +2692,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         _qualify_tick_imports(tree)
         _canonicalize_steami_names(tree, self._all_names)
         _canonicalize_machine_pins(tree, self._all_names)
+        _canonicalize_jacdac_servos(tree, self._all_names)
         _canonicalize_screen_colours(tree)
 
         # First pass: collect genuine, single-instance, un-rebound STeaMi variables (#175)

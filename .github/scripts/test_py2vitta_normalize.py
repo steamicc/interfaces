@@ -1407,6 +1407,40 @@ class ScreenColorTests(unittest.TestCase):
             self.assertEqual(run(src + out + "\nprint(calls)\n"), run(src + call + "\nprint(calls)\n"), call)
 
 
+class JacdacServoTests(unittest.TestCase):
+    """The servos of `from jacdac import Servo`, named as the block names them: one object per output."""
+
+    def test_servos_are_named_after_their_output(self):
+        out = normalize(
+            "from jacdac import Servo\nservo = Servo(output=1)\nbras = Servo(output=2)\nservo.set_angle(0)\nbras.set_angle(90)\n"
+        )
+        self.assertEqual(
+            out,
+            "from jacdac import Servo\njacdac_servo_1 = Servo(output=1)\njacdac_servo_2 = Servo(output=2)\n"
+            "jacdac_servo_1.set_angle(0)\njacdac_servo_2.set_angle(90)\n",
+        )
+
+    def test_servo_of_a_function_and_default_output(self):
+        out = normalize("from jacdac import Servo\nservo = Servo()\ndef f(a):\n    servo.set_angle(a)\nf(3)\n")
+        self.assertIn("jacdac_servo_1 = Servo(output=1)\n", out)
+        self.assertIn("    jacdac_servo_1.set_angle(a)\n", out)
+
+    def test_other_servos_keep_their_name(self):
+        for lines in (
+            "servo = Servo(output=3)\nservo.set_angle(90)",
+            "servo = Servo(1, output=1)\nservo.set_angle(90)",
+            "servo = Servo(output=1)\nservo.set_angle(90)\nservo.set_enabled(False)",
+            "servo = Servo(output=1)\nservo.set_angle(90)\nprint(servo)",
+            "servo = Servo(output=1)\nbras = Servo(output=1)\nservo.set_angle(90)\nbras.set_angle(9)",
+            "servo = Servo(output=1)\nservo.set_angle(90)\nservo = Servo(output=2)",
+            "servo = Servo(output=1)\ndef f(servo):\n    servo.set_angle(90)\nf(1)",
+            "jacdac_servo_1 = 3\nservo = Servo(output=1)\nservo.set_angle(90)",
+        ):
+            with self.subTest(lines=lines):
+                self.assertIn("servo.set_angle(90)", normalize(f"from jacdac import Servo\n{lines}\n").replace("jacdac_servo_1.", "X."))
+        self.assertIn("servo.set_angle(90)", normalize("from robot import Servo\nservo = Servo(output=1)\nservo.set_angle(90)\n"))
+
+
 class MachinePinTests(unittest.TestCase):
     """`from machine import Pin` written as the pin blocks write it (steamicc/interfaces#134)."""
 

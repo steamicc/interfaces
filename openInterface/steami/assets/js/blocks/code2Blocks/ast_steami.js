@@ -1110,6 +1110,8 @@ function cleanupSteamiBoilerplate(p2b) {
 	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
 	const machineImport = (code) => parseFromImport(code, ['machine']);
 	const mathImport = (code) => parseFromImport(code, ['math', 'random']);
+	const jacdacImport = (code) => parseFromImport(code, ['jacdac']);
+	const isServo = (code) => [...(state.servos?.keys() || [])].some((name) => new RegExp(`^${name}\\s*=\\s*Servo\\s*\\(`).test(code));
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
 		if (m && STEAMI_EXPORT_NAMES.has(m[2]) && state.consumedInstances.has(m[1])) return true;
@@ -1120,6 +1122,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		// the import of `Pin` the pin blocks write themselves: not a use of the name
 		if (state.consumedPinImport && machineImport(code)?.names.some((n) => n.name === 'Pin')) return true;
 		if (state.consumedMathNames.size && mathImport(code)) return true;
+		if (state.servos?.size && (jacdacImport(code) || isServo(code))) return true;
 		return false;
 	};
 
@@ -1216,6 +1219,16 @@ function cleanupSteamiBoilerplate(p2b) {
 	};
 	for (const { block, code } of rawBlocks) {
 		if (toRemove.includes(block)) continue;
+		// the servo blocks write their object and its import themselves
+		if (state.servos?.size && isServo(code)) {
+			toRemove.push(block);
+			continue;
+		}
+		const fromJacdac = jacdacImport(code);
+		if (fromJacdac && state.servos?.size) {
+			pruneImport(block, fromJacdac, ({ bound }) => bound === 'Servo' && !otherReferences('Servo'));
+			continue;
+		}
 		const moduleImport = code.match(/^import\s+(steami|steami_screen)$/)?.[1];
 		if (moduleImport && state.consumedSteamiModule && remainingClasses.size === 0
 			&& !otherReferences(moduleImport)) {
@@ -4764,7 +4777,8 @@ function generatorKeepsName(name) {
 }
 
 function analyzePins(p2b) {
-	const result = { variables: new Map(), assignments: new Map(), previous: new Set() };
+	// `bindings`: name -> the nodes that bind it, null when an import of every name of a module may bind any
+	const result = { variables: new Map(), assignments: new Map(), previous: new Set(), bindings: null };
 	const top = p2b?._moduleChildren;
 	if (!Array.isArray(top)) return result;
 	const bindings = new Map();
@@ -4865,6 +4879,7 @@ function analyzePins(p2b) {
 	};
 	walk({ children: top });
 	if (unknown) return result;
+	result.bindings = bindings;
 	// the variables whose `.on()` and `.off()` keep the previous conversion: bound once, to a plain output pin
 	for (const [name, nodes] of bindings) {
 		if (nodes.length === 1 && plainOutputs.has(nodes[0])) result.previous.add(name);
@@ -4970,6 +4985,69 @@ wrapPrototype('value', function (type, identifier, values, mutations, statements
 	});
 });
 // END pin blocks
+
+// BEGIN Jacdac servos: `servo = Servo(output=1)`, `servo.set_angle(90)`
+// The block writes its own object for each output of the module (`jacdac_servo_1`), so it can stand for the object of the
+// program only when nothing else uses it: a name bound once, at the start of a line, that the program uses for
+// `set_angle(angle)` alone, and one object per output. Anything else stays code.
+function servoOutput(call) {
+	if (call?.type !== 'call' || call.children[0]?.text !== 'Servo') return null;
+	const output = callArgs(call).map((arg) => arg.text.replace(/\s+/g, '')).join(',').match(/^(?:output=([12]))?$/);
+	return output ? output[1] || '1' : null;
+}
+
+function analyzeServos(p2b) {
+	const servos = new Map();
+	const top = p2b?._moduleChildren;
+	const bindings = getPinAnalysis(p2b)?.bindings;
+	const imports = bindings?.get('Servo') || [];
+	if (imports.length !== 1 || !top.includes(imports[0]) || imports[0].type !== 'import_from_statement') return servos;
+	if (!parseFromImport(imports[0].text, ['jacdac'])?.names.some(({ name, bound }) => name === 'Servo' && bound === 'Servo')) return servos;
+	for (const statement of top) {
+		const assign = statement.type === 'expression_statement' ? statement.children[0] : null;
+		if (assign?.type !== 'assignment' || assign.children.length !== 3 || assign.children[0].type !== 'identifier') continue;
+		const output = servoOutput(assign.children[2]);
+		if (output && bindings.get(assign.children[0].text).length === 1) servos.set(assign.children[0].text, { output, assign });
+	}
+	const turned = new Set();
+	const refused = new Set();
+	const walk = (node, parent, grandparent) => {
+		if (node.type === 'identifier' && servos.has(node.text) && servos.get(node.text).assign !== parent) {
+			// `<name>.set_angle(<angle>)`, a statement of its own
+			const call = grandparent?.node;
+			const args = call?.type === 'call' && call.children[0] === parent ? callArgs(call) : [];
+			const angle = parent?.type === 'attribute' && parent.children.length === 3 && parent.children[0] === node
+				&& parent.children[2].text === 'set_angle' && grandparent.parent?.type === 'expression_statement'
+				&& args.length === 1 && !/argument$|splat$/.test(args[0].type);
+			(angle ? turned : refused).add(node.text);
+		}
+		for (const child of node.children || []) walk(child, node, parent && { node: parent, parent: grandparent?.node });
+	};
+	for (const statement of top) walk(statement, null, null);
+	for (const [name, { output }] of servos) {
+		if (!turned.has(name) || [...servos].some(([other, servo]) => other !== name && servo.output === output)) refused.add(name);
+	}
+	for (const name of refused) servos.delete(name);
+	return servos;
+}
+
+function getServos(p2b) {
+	const state = getSteamiState();
+	if (!state) return new Map();
+	if (!state.servos) state.servos = analyzeServos(p2b);
+	return state.servos;
+}
+
+// Kept as code for now: cleanupSteamiBoilerplate removes it with the import, once the blocks are there.
+utils.assignmentInterceptors.unshift((node, p2b) => ([...getServos(p2b).values()].some((servo) => servo.assign === node)
+	? p2b.untranslatableBlock(node) : null));
+
+wrapPrototype('set_angle', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const servo = getServos(utils.python2Blocks).get(identifier);
+	if (!servo || !isStatementContext(parent)) return null;
+	return makeBlock('actuators_steami_setJacdacServoAngle', { OUTPUT: servo.output }, { ANGLE: callArgs(currentCallNode)[0] });
+});
+// END Jacdac servos
 
 // An assignment that the conversion leaves without a block (a pin of another module, an object of a driver whose
 // initialization the blocks write again where they use it) is deleted inside a function, a loop, a test: only the
