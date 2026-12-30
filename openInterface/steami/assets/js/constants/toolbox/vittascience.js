@@ -913,7 +913,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'sensors_steami_getOrientation',
                         'sensors_steami_isOrientation',
                         'sensors_steami_isShaken',
-                        'sensors_steami_isFalling'
+                        'sensors_steami_isFalling',
+                        'sensors_steami_getAxis'
                     ]
                 },
                 {

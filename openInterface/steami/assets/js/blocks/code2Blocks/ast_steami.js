@@ -2116,6 +2116,19 @@ for (const method of ZERO_ARG_METHODS) {
 	});
 }
 
+// `a.x` when `a` only holds readings of a sensor with three axes (`a = accelerometer.read()`)
+utils.attributeInterceptors.push((node, parent, p2b) => {
+	const [target, , axis] = node.children;
+	if (target.type !== 'identifier' || !['x', 'y', 'z'].includes(axis.text)) return null;
+	const values = namesOfProgram(p2b).values.get(target.text) || [];
+	const isReading = (value) => {
+		const [sensor, , method] = value.type === 'call' && value.children[0].type === 'attribute' ? value.children[0].children : [];
+		return method?.text === 'read' && sensor.type === 'identifier' && callArgs(value).length === 0
+			&& ['Accelerometer', 'Gyroscope', 'Magnetometer'].includes(steamiClassInfo(sensor.text, value)?.shortName);
+	};
+	return values.length && values.every(isReading) ? makeBlock('sensors_steami_getAxis', { AXIS: axis.text }, { VALUE: target }) : null;
+});
+
 // Intercept `title` before Python's builtin `str.title()` handler in `list_built_in`.
 wrapPrototype('list_built_in', function (method, identifier, statementsNode) {
 	return method === 'title' ? screenTitle(identifier, statementsNode) : null;

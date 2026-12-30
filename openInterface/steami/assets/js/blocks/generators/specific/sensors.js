@@ -125,6 +125,8 @@ Blockly.Python.sensors_steami_ism330dl_readData = function (block) {
 addSteamiValues({
     // motion and compass
     sensors_steami_getAxes: (block) => `${getSteamiObject(STEAMI_AXES_CLASSES.has(block.getFieldValue("SENSOR")) ? block.getFieldValue("SENSOR") : "Accelerometer")}.read()`,
+    // an empty input reads the accelerometer
+    sensors_steami_getAxis: (block) => `${Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_MEMBER) || `${getSteamiObject("Accelerometer")}.read()`}.${block.getFieldValue("AXIS")}`,
     sensors_steami_getStrength: (block) => `${getSteamiObject(block.getFieldValue("SENSOR"))}.strength()`,
     // the thresholds are written only when they are not the ones of the library
     sensors_steami_isShaken: (block) => `${getSteamiObject("Accelerometer")}.is_shaken(${steamiDefaultOmitted(block, "THRESHOLD", "2")})`,

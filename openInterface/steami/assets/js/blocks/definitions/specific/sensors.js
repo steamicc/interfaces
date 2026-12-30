@@ -229,6 +229,8 @@ const STEAMI_AXES_SENSORS = STEAMI_SENSORS_OPTIONS[1].filter(([, sensor]) => ['A
 Blockly.Constants.defineSteamiBlocks('sensors_blocks', {
     // motion and compass
     sensors_steami_getAxes: { args: [['SENSOR', STEAMI_AXES_SENSORS]], output: 'Array' },
+    // one axis of a reading kept in a variable: `a.x`
+    sensors_steami_getAxis: { args: [['AXIS', [['x', 'x'], ['y', 'y'], ['z', 'z']]], 'VALUE'], output: 'Number' },
     sensors_steami_getStrength: { args: [['SENSOR', STEAMI_AXES_SENSORS.filter(([, sensor]) => sensor !== 'Gyroscope')]], output: 'Number' },
     sensors_steami_isShaken: { args: ['THRESHOLD:Number'], output: 'Boolean' },
     sensors_steami_isFalling: { args: ['THRESHOLD:Number'], output: 'Boolean' },
