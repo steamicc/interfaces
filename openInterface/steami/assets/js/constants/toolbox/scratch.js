@@ -417,11 +417,11 @@ const TOOLBOX_SCRATCH_CONTENT = {
             "label": "%{BKY_SUBCATEGORY_MOTORS}",
             "blocks": [
                 'actuators_setServoAngle',
-                'actuators_steami_setJacdacServoAngle',
                 'actuators_continuousServo_setSpeed',
                 'actuators_setMotorPower',
                 'actuators_setVibrationMotorState',
-                'actuators_setGroveRelayState'
+                'actuators_setGroveRelayState',
+                'actuators_steami_setJacdacServoAngle'
             ]
         },
         // {
