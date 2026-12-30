@@ -5926,6 +5926,34 @@ p.x = 3
     allowGeneric: true,
     regenMustInclude: ['a.x', 'p.y', 'p.x = 3'],
   },
+  {
+    name: 'three-axis-sensor-begin-as-a-condition',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+if not acc.begin():
+    print('absent :', acc.error())
+a = acc.read()
+print(a.x)
+`,
+    expectTypes: ['sensors_steami_isAvailable', 'sensors_steami_getAxes', 'sensors_steami_getAxis'],
+    allowGeneric: false,
+    regenMustInclude: ['if not steami_accelerometer.begin():\n', 'a = steami_accelerometer.read()\n'],
+  },
+  {
+    // nothing follows a break block: the comment of its line goes just before it
+    name: 'comment-after-break-and-continue',
+    code: `for i in range(5):
+    if i == 3:
+        break  # fini
+    if i == 1:
+        continue  # suivant
+    print(i)
+`,
+    expectTypes: ['controls_flow_statements', 'text_comment'],
+    countTypes: {controls_flow_statements: 2, text_comment: 2},
+    allowGeneric: false,
+    regenMustInclude: ['        # fini\n        break\n', '        # suivant\n        continue\n'],
+  },
   // Absolute value (math_steami_abs): abs(x), which keeps an integer an integer, unlike math.fabs(x).
   {
     name: 'abs-of-a-number',
