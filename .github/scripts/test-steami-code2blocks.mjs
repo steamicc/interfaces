@@ -2127,7 +2127,7 @@ s.pixel(1, 2, c)
     forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_showSubtitle',
       'display_steami_setOledPixel'],
     regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
-      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.pixel(1, 2, c)'],
+      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 'steami_screen.pixel(1, 2, color=c)'],
   },
   {
     // text() without `at` is centred by the library: the block of the named
@@ -2289,25 +2289,49 @@ s.show()
     regenMustInclude: ['steami_screen.u(4), color=(r, g, b), fill=True)'],
   },
   {
-    // Shapes in real pixels (coordinates not in screen.u()): the blocks draw in the
-    // 128 grid and would scale them on the V1c, so they stay code, as a text in
-    // pixels has its own block.
-    name: 'screen-shapes-in-pixels-stay-code',
+    // The shape blocks have a unit: the grid of 128 x 128 (`u(...)` everywhere) or the pixels (steamicc/interfaces#434).
+    name: 'screen-shapes-in-pixels',
     code: `from steami import Screen
 from steami_screen import RED
 s = Screen()
+cx, cy = s.center
+demi = s.radius // 2
 s.rect(0, 10, 128, 10, RED, fill=True)
-s.circle(64, 64, 8)
+s.circle(cx, cy - demi, demi)
 s.triangle(0, 0, 10, 0, 5, 8)
 s.line(0, 0, s.u(10), s.u(10), RED)
+s.line(0, 1, 2, 3)
+s.pixel(cx, 20)
+s.arc(cx, cy, 30, 0, 180, width=3)
+s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=4)
+s.circle(s.u(64), s.u(64), s.u(8))
 s.show()
 `,
+    expectTypes: ['display_steami_drawRectangle', 'display_steami_drawCircle', 'display_steami_drawTriangle', 'display_steami_drawLine',
+      'display_steami_setPixelColor', 'display_steami_drawArc', 'display_steami_convertToPixels'],
+    fieldsMustInclude: ['display_steami_drawRectangle.UNIT=PIXELS', 'display_steami_drawCircle.UNIT=PIXELS', 'display_steami_drawCircle.UNIT=GRID',
+      'display_steami_drawTriangle.UNIT=PIXELS', 'display_steami_drawLine.UNIT=PIXELS', 'display_steami_setPixelColor.UNIT=PIXELS',
+      'display_steami_drawArc.UNIT=PIXELS'],
+    regenMustInclude: ['steami_screen.rect(0, 10, 128, 10, color=(255, 85, 85), fill=True)\n', 'steami_screen.circle(cx, cy - demi, demi)\n',
+      'steami_screen.triangle(0, 0, 10, 0, 5, 8, fill=False)\n',
+      'steami_screen.line(0, 0, steami_screen.u(10), steami_screen.u(10), color=(255, 85, 85))\n', 'steami_screen.line(0, 1, 2, 3)\n',
+      'steami_screen.pixel(cx, 20)\n', 'steami_screen.arc(cx, cy, 30, 0, 180, width=3)\n',
+      'steami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(30), 0, 180, width=4)\n',
+      'steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(8))\n'],
+  },
+  {
+    // A shape filled or not by a value: the block has a menu.
+    name: 'screen-shape-with-a-computed-fill-stays-code',
+    code: `from steami import Screen
+s = Screen()
+i = 2
+s.circle(64, 64, 8, fill=i == 2)
+s.rect(0, 0, 8, 8, fill=i == 2)
+`,
     expectTypes: [],
-    forbiddenTypes: ['display_steami_drawRectangle', 'display_steami_drawCircle', 'display_steami_drawTriangle',
-      'display_steami_drawOledLine'],
+    forbiddenTypes: ['display_steami_drawCircle', 'display_steami_drawRectangle'],
     allowGeneric: true,
-    regenMustInclude: ['s.rect(0, 10, 128, 10, RED, fill=True)', 's.circle(64, 64, 8)', 's.triangle(0, 0, 10, 0, 5, 8)',
-      's.line(0, 0, s.u(10), s.u(10), RED)'],
+    regenMustInclude: ['s.circle(64, 64, 8, fill=i == 2)', 's.rect(0, 0, 8, 8, fill=i == 2)'],
   },
   {
     // The subtitle block generates a splat: converting its code back keeps every text.
@@ -4507,24 +4531,17 @@ s.show()
     ],
   },
   {
-    // steamicc/interfaces#154: arc() and pixel() in raw pixel coordinates stay raw code.
-    name: 'arc-and-pixel-raw-pixels-stay-raw',
+    // Raw pixels, not scaled again; the pixel block has a colour, not a state.
+    name: 'arc-and-pixel-in-raw-pixels',
     code: `from steami import Screen
 
 s = Screen()
 s.pixel(10, 20)
-s.pixel(10, 20, ((255, 255, 255) if (1) else (0, 0, 0)))
 s.arc(64, 64, 30, 0, 180)
-s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=3)
 `,
-    expectTypes: [],
-    allowGeneric: true,
-    forbiddenTypes: ['display_steami_setOledPixel', 'display_steami_drawArc'],
-    regenMustInclude: [
-      's.pixel(10, 20)',
-      's.arc(64, 64, 30, 0, 180)',
-      'width=3)',
-    ],
+    expectTypes: ['display_steami_setPixelColor', 'display_steami_drawArc'],
+    forbiddenTypes: ['display_steami_setOledPixel'],
+    regenMustInclude: ['steami_screen.pixel(10, 20)\n', 'steami_screen.arc(64, 64, 30, 0, 180, width=1)\n'],
   },
   {
     // steamicc/interfaces#175: classes imported from another module stay raw.
