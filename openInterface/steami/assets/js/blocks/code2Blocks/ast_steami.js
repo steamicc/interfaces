@@ -3549,6 +3549,190 @@ function intIndex(node) {
 	return { where: 'FROM_START', at: args[0] };
 }
 
+// Functions whose result is an integer, by their full name.
+const INTEGER_FUNCTIONS = new Set(['len', 'int', 'ord', 'random.randint', 'random.randrange', 'random.getrandbits', 'math.floor', 'math.ceil',
+	'time.ticks_ms', 'time.ticks_us', 'time.ticks_diff', 'time.ticks_add', 'utime.ticks_ms', 'utime.ticks_us', 'utime.ticks_diff', 'utime.ticks_add']);
+const INTEGER_OPERATORS = new Set(['+', '-', '*', '//', '%', '&', '|', '^', '<<', '>>']);
+
+/**
+ * What the program gives to each name, whatever the function it is in: two variables of the same name are one. A value
+ * is a node, `{ item: node }` (an item of this value), `{ parameter, of }`, `{ imported }`, 'integer' or 'unknown'.
+ */
+function namesOfProgram(p2b) {
+	const known = p2b._steamiNames;
+	if (known && known.program === p2b._moduleChildren) return known;
+	const names = { program: p2b._moduleChildren, values: new Map(), calls: new Map(), escaped: new Set() };
+	const give = (name, value) => names.values.set(name, [...(names.values.get(name) || []), value]);
+	const giveAll = (target, value) => {
+		const targets = [];
+		getTargetIdentifiers(target, targets);
+		for (const name of targets) give(name, value);
+	};
+	const elements = (node) => node.children.filter((child) => !['(', ')', '[', ']', ',', 'comment'].includes(child.type));
+	const giveValue = (target, value) => {
+		if (target.type === 'identifier') {
+			give(target.text, value);
+			return;
+		}
+		const [targets, parts] = [target, value].map((node) => (/^(pattern_list|tuple_pattern|expression_list|tuple)$/.test(node.type) ? elements(node) : []));
+		if (targets.length && targets.length === parts.length && targets.every((child) => child.type === 'identifier')) {
+			targets.forEach((child, i) => give(child.text, parts[i]));
+		} else giveAll(target, 'unknown');
+	};
+	const loop = (target, sequence) => {
+		const callee = sequence?.type === 'call' ? sequence.children[0].text : null;
+		if (callee === 'range' && target.type === 'identifier') give(target.text, { builtin: 'range' });
+		else if (callee === 'enumerate' && /^(pattern_list|tuple_pattern)$/.test(target.type) && elements(target)[0].type === 'identifier') {
+			const [index, ...others] = elements(target);
+			give(index.text, { builtin: 'enumerate' });
+			for (const other of others) giveAll(other, 'unknown');
+		} else if (['list', 'tuple'].includes(sequence?.type) && target.type === 'identifier') {
+			for (const element of elements(sequence)) give(target.text, element);
+		} else giveAll(target, 'unknown');
+	};
+	const walk = (node, parent) => {
+		const children = node.children || [];
+		if (node.type === 'assignment') {
+			const equal = children.findIndex((child) => child.type === '=');
+			if (equal > 0) giveValue(children[0], children[children.length - 1]);
+		} else if (node.type === 'augmented_assignment') {
+			const operator = children[1].text.slice(0, -1);
+			giveAll(children[0], INTEGER_OPERATORS.has(operator) ? children[children.length - 1] : 'unknown');
+		} else if (node.type === 'named_expression') {
+			giveAll(children[0], children[children.length - 1]);
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const start = children.findIndex((child) => child.type === 'for');
+			const middle = children.findIndex((child) => child.type === 'in');
+			loop(children[start + 1], children[middle + 1]);
+		} else if (node.type === 'function_definition' || node.type === 'lambda') {
+			const name = node.type === 'lambda' ? null : children.find((child) => child.type === 'identifier').text;
+			if (name) give(name, { definition: node });
+			const parameters = children.find((child) => /parameters$/.test(child.type));
+			const list = elements(parameters || { children: [] });
+			const plain = name && parent === null && list.every((child) => ['identifier', 'default_parameter'].includes(child.type));
+			const own = [];
+			getParamIdentifiers(parameters, own);
+			own.forEach((parameter, i) => give(parameter, plain
+				? { parameter, position: i, of: name, preset: list[i].type === 'default_parameter' ? list[i].children[list[i].children.length - 1] : null }
+				: 'unknown'));
+		} else if (node.type === 'class_definition') {
+			give(children.find((child) => child.type === 'identifier').text, 'unknown');
+		} else if (node.type === 'import_from_statement') {
+			const { module, names: imported } = importedNames(node);
+			for (const [local, original] of imported) give(local, { imported: `${module}.${original}` });
+			return;
+		} else if (node.type === 'import_statement') {
+			for (const child of children) {
+				if (child.type === 'dotted_name') give(child.text.split('.')[0], { module: child.text });
+				if (child.type === 'aliased_import') give(child.children[child.children.length - 1].text, { module: child.children[0].text });
+			}
+			return;
+		} else if (node.type === 'delete_statement') {
+			// `del l[i]` reads i, `del i` removes it
+			for (const child of children) giveAll(child.type === 'expression_list' ? { ...child, type: 'pattern_list' } : child, 'unknown');
+		} else if (['as_pattern_target', 'case_pattern'].includes(node.type)) {
+			const inside = (child) => {
+				if (child.type === 'identifier') give(child.text, 'unknown');
+				(child.children || []).forEach(inside);
+			};
+			inside(node);
+		} else if (node.type === 'call' && children[0].type === 'identifier') {
+			names.calls.set(children[0].text, [...(names.calls.get(children[0].text) || []), node]);
+		} else if (node.type === 'identifier') {
+			const definition = parent?.type === 'function_definition';
+			const callee = parent?.type === 'call' && parent.children[0] === node;
+			const label = ['attribute', 'keyword_argument'].includes(parent?.type) && (parent.children[0] === node) === (parent.type === 'keyword_argument');
+			if (!definition && !callee && !label) names.escaped.add(node.text);
+		}
+		for (const child of children) walk(child, node);
+	};
+	for (const child of p2b._moduleChildren || []) walk(child, null);
+	p2b._steamiNames = names;
+	return names;
+}
+
+/** The module and the names, [local, original], of `from module import name, other as local`. */
+function importedNames(node) {
+	const at = node.children.findIndex((child) => child.type === 'import');
+	const names = [];
+	for (const child of node.children.slice(at + 1)) {
+		if (child.type === 'dotted_name') names.push([child.text, child.text]);
+		if (child.type === 'aliased_import') names.push([child.children[child.children.length - 1].text, child.children[0].text]);
+	}
+	return { module: node.children[1].text, names };
+}
+
+/** The full name of what is called, `len` or `random.randint`, or null when the program gives the name another meaning. */
+function calledFunction(callee, names) {
+	if (callee.type === 'identifier') {
+		const values = names.values.get(callee.text);
+		if (!values) return callee.text;
+		return values.length === 1 ? values[0].imported || null : null;
+	}
+	if (callee.type !== 'attribute' || callee.children[0].type !== 'identifier') return null;
+	const values = names.values.get(callee.children[0].text);
+	return values?.length === 1 && values[0].module ? `${values[0].module}.${callee.children[2].text}` : null;
+}
+
+/** True when an expression can only be an integer: every value that the program gives to its variables is one. */
+function isSurelyInteger(node, p2b, seen = new Set()) {
+	const names = namesOfProgram(p2b);
+	const all = (nodes) => nodes.every((child) => isSurelyInteger(child, p2b, seen));
+	const n = unwrapParens(node);
+	const children = (n?.children || []).filter((child) => child.type !== 'comment');
+	switch (n?.type) {
+		case 'integer': return true;
+		case 'unary_operator': return all([children[1]]);
+		case 'binary_operator': return INTEGER_OPERATORS.has(children[1].text) && all([children[0], children[2]]);
+		case 'conditional_expression': return all([children[0], children[4]]);
+		case 'assignment': return all([children[children.length - 1]]);
+		case 'call': {
+			const name = calledFunction(children[0], names);
+			const args = callArgs(n);
+			if (['abs', 'min', 'max'].includes(name)) return args.length > (name === 'abs' ? 0 : 1) && all(args);
+			return name === 'round' ? args.length === 1 : INTEGER_FUNCTIONS.has(name);
+		}
+		case 'identifier': break;
+		default: return false;
+	}
+	if (seen.has(n.text)) return true;
+	seen.add(n.text);
+	const values = names.values.get(n.text) || [];
+	return values.length > 0 && values.every((value) => {
+		if (value.builtin) return !names.values.has(value.builtin);
+		if (value.of) return parameterValues(value, names).every((given) => given && isSurelyInteger(given, p2b, seen));
+		return !!value.type && isSurelyInteger(value, p2b, seen);
+	});
+}
+
+/** The values that the calls of the program give to a parameter; null for one that is not known. */
+function parameterValues({ parameter, position, of, preset }, names) {
+	const calls = names.calls.get(of) || [];
+	if (!calls.length || names.escaped.has(of) || names.values.get(of).length !== 1) return [null];
+	return calls.map((call) => {
+		const args = callArgs(call);
+		if (args.some((arg) => ['list_splat', 'dictionary_splat'].includes(arg.type))) return null;
+		const named = args.find((arg) => arg.type === 'keyword_argument' && arg.children[0].text === parameter);
+		if (named) return named.children[2];
+		const plain = args.filter((arg) => arg.type !== 'keyword_argument');
+		return plain[position] || preset;
+	});
+}
+
+/**
+ * Position of an index that is not a literal, or null: `int(expression)`, or an integer, which int() does not change
+ * (steamicc/interfaces#430). A dictionary has keys, not positions.
+ */
+function computedIndex(list, index, p2b) {
+	const position = intIndex(index);
+	if (position || !index) return position;
+	// `+1`, `int(2)`: the block would hold a number, and write l[1]
+	if (!/[A-Za-z_]/.test(index.text.replace(/\bint\b/g, ''))) return null;
+	const values = list.type === 'identifier' ? namesOfProgram(p2b).values.get(list.text) || [] : [];
+	if (values.some((value) => /^dictionary/.test(value.type) || (value.type === 'call' && /dict$/i.test(value.children[0].text)))) return null;
+	return isSurelyInteger(index, p2b) ? { where: 'FROM_START', at: index } : null;
+}
+
 /** The block of an item of `list` at `position`: read (lists_getIndex, text_charAt) or written (lists_setIndex). */
 function itemBlock(type, list, position, extra = {}) {
 	const listInput = type === 'lists_setIndex' ? 'LIST' : 'VALUE';
@@ -3592,7 +3776,7 @@ function itemBlock(type, list, position, extra = {}) {
 			if (index.type === 'string') return list.type === 'call' ? this.untranslatableExpression(node) : generic.call(this, node, ...rest);
 			const literal = literalIndex(index);
 			if (literal && (list.type === 'identifier' || list.type === 'string')) return generic.call(this, node, ...rest);
-			const position = literal || intIndex(index);
+			const position = literal || computedIndex(list, index, this);
 			if (!position || !['identifier', 'subscript'].includes(list.type)) return this.untranslatableExpression(node);
 			if (list.type === 'identifier' && this._variables[list.text]?.type === 'string') {
 				return itemBlock('text_charAt', list, position);
@@ -3616,7 +3800,7 @@ utils.assignmentInterceptors.push((node, p2b) => {
 	if (index.type === 'string') return null;
 	const literal = literalIndex(index);
 	if (literal && list.type === 'identifier') return null;
-	const position = literal || intIndex(index);
+	const position = literal || computedIndex(list, index, p2b);
 	if (!position || !['identifier', 'subscript'].includes(list.type)) return p2b.untranslatableBlock(node);
 	return itemBlock('lists_setIndex', list, position, { fields: { MODE: 'SET' }, statementsNode: { TO: value } });
 });
@@ -3635,7 +3819,7 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	if (args.length === 0) {
 		position = { where: 'LAST' };
 	} else {
-		position = intIndex(args[0]);
+		position = computedIndex(list, args[0], p2b);
 		const literal = literalIndex(args[0]);
 		// pop(-1) is written « depuis la fin » n° 0, which the block writes as pop(-1)
 		if (literal?.where === 'LAST') position = { where: 'FROM_END', at: numNode(0) };
@@ -3646,7 +3830,7 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	const standAlone = parent?.type === 'block' || parent?.type === 'statement'
 		|| (parent?.type === 'expression_statement' && parent.children?.[0]?.text === node.text);
 	if (standAlone) {
-		if (!intIndex(args[0])) return null;
+		if (!computedIndex(list, args[0], p2b) || literalIndex(args[0])) return null;
 		return itemBlock('lists_getIndex', list, position, { fields: { MODE: 'REMOVE' }, mutations: { statement: 'true', mode: 'true' } });
 	}
 	if (!position) return p2b.untranslatableExpression(node);
