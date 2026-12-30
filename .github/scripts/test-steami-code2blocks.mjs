@@ -5857,6 +5857,39 @@ print(math.isnan(1))
     allowGeneric: true,
     regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
   },
+  {
+    // several names for one value: one block for each name
+    name: 'several-names-for-one-value',
+    code: `import time
+a = b = 0
+c = d = e = time.ticks_ms()
+f = g = []
+
+def lire(n):
+    x = y = -1
+    if n:
+        i = j = n
+    return x + y
+
+print(lire(a))
+`,
+    expectTypes: ['variables_set'],
+    countTypes: {variables_set: 11},
+    allowGeneric: false,
+    regenMustInclude: ['a = 0\nb = 0\n', 'c = utime.ticks_ms()\nd = c\ne = c\n', 'f = []\ng = f\n', '    x = -1\n    y = -1\n', '        i = n\n        j = i\n'],
+  },
+  {
+    name: 'several-targets-that-stay-code',
+    code: `l = [1, 2]
+l[0] = m = 3
+u, v = w = (1, 2)
+o = p = Capteur()
+q = q = 4
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['m = 3', 'w = (1, 2)', 'p = Capteur()', 'q = 4'],
+  },
   // Absolute value (math_steami_abs): abs(x), which keeps an integer an integer, unlike math.fabs(x).
   {
     name: 'abs-of-a-number',

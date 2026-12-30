@@ -5778,6 +5778,31 @@ function placeComments(node) {
 	});
 }
 
+// `a = b = 0` has several names for one value, and a block has one: it is read as `a = 0` then `b = 0`, or `a = f()` then
+// `b = a` when the value is not a constant (computed once, and one list for both names). Names only, each one once; an
+// object (`a = b = Led()`) stays code.
+const CONSTANT_VALUES = new Set(['integer', 'float', 'string', 'true', 'false', 'none']);
+function splitAssignments(node) {
+	if (!Array.isArray(node?.children)) return;
+	node.children = node.children.flatMap((child) => {
+		splitAssignments(child);
+		const parts = child.type === 'expression_statement' && child.children.length === 1 ? [child.children[0]] : [];
+		while (parts.at(-1)?.type === 'assignment' && parts.at(-1).children.length === 3) parts.push(parts.at(-1).children[2]);
+		if (parts.length < 3) return [child];
+		const value = parts.pop();
+		const names = parts.map((part) => part.children[0]);
+		if (names.some((name) => name.type !== 'identifier') || new Set(names.map((name) => name.text)).size !== names.length
+			|| value.type === 'assignment' || (value.type === 'call' && /^(\w+\.)*[A-Z]\w*$/.test(value.children[0].text))) return [child];
+		const constant = CONSTANT_VALUES.has((value.type === 'unary_operator' ? value.children[1] : value).type)
+			&& !(value.children || []).some((part) => part.type === 'interpolation');
+		return names.map((name, index) => {
+			const given = index === 0 ? value : structuredClone(constant ? value : names[0]);
+			const text = `${name.text} = ${given.text}`;
+			return { ...child, text, children: [{ ...parts[index], text, children: [name, parts[index].children[1], given] }] };
+		});
+	});
+}
+
 function commentPlace(node) {
 	if (node.steamiPlace) return node.steamiPlace;
 	const before = node.steamiAfter;
@@ -5799,6 +5824,7 @@ function commentPlace(node) {
 	};
 	wrap('parseCode', (parse) => function (...args) {
 		const ast = parse.apply(this, args);
+		splitAssignments(ast);
 		placeComments(ast);
 		return ast;
 	});
