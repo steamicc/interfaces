@@ -63,7 +63,8 @@ const STEAMI_PROJECT_BLOCKS = (() => {
         display_steami_title: simple('display_steami_showTitle', {}, { COLOR: 'GRAY' }),
         display_steami_subtitle: simple('display_steami_showSubtitle', {}, { COLOR: 'DARK' }),
         display_steami_scroll: simple('display_steami_scrollText', {}, { DELAY: number(80), COLOR: 'WHITE' }),
-        display_steami_value: simple('display_steami_showValue', {}, { COLOR: 'WHITE' }, { AT: 'CENTER' }),
+        // the projects of before the position have none: the centre
+        display_steami_value: ({ AT = 'CENTER' }) => ({ type: 'display_steami_showValue', fields: { AT }, inputs: { COLOR: 'WHITE' } }),
         display_steami_gauge: simple('display_steami_showGauge', {}, { COLOR: 'LIGHT' }),
         display_steami_bar: simple('display_steami_showBar', {}, { OFFSET: number(0), COLOR: 'LIGHT' }),
         display_steami_graph: simple('display_steami_showGraph', { DATA: 'LIST' }, { COLOR: 'LIGHT' }),

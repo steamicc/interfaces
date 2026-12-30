@@ -2559,11 +2559,19 @@ utils.callInterceptors.push((node, parent) => {
 	return strBlock(node);
 });
 
+// The positions of the list of the value block (AT), fewer than those of the library.
+const STEAMI_VALUE_AT = new Set(['CENTER', 'N', 'S', 'E', 'W']);
+
 wrapPrototype('value', function (type, identifier, values, mutations, statementsNode) {
-	// The label drawn above the value is an optional input (steamicc/interfaces#164).
-	return screenCall('value', identifier, statementsNode, ['val', 'unit'], { required: 1, keywords: ['label', 'color'] },
-		({ val, unit, label, color }) => makeBlock('display_steami_value', {},
-			withColor({ VALUE: keepTextOfCall(val), UNIT: unit || strNode(''), ...(label ? { LABEL: label } : {}) }, color)));
+	// The label drawn above the value is an optional input (steamicc/interfaces#164), the position a field
+	// (steamicc/interfaces#404).
+	return screenCall('value', identifier, statementsNode, ['val', 'unit', 'at'], { required: 1, keywords: ['label', 'color'] },
+		({ val, unit, at, label, color }) => {
+			const anchor = at ? stringLiteralValue(at) : 'CENTER';
+			if (!STEAMI_VALUE_AT.has(anchor)) return null;
+			return makeBlock('display_steami_value', { AT: anchor },
+				withColor({ VALUE: keepTextOfCall(val), UNIT: unit || strNode(''), ...(label ? { LABEL: label } : {}) }, color));
+		});
 });
 
 wrapPrototype('gauge', function (type, identifier, values, mutations, statementsNode) {

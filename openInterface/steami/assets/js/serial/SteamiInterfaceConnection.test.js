@@ -181,7 +181,7 @@ function createContext({
 		monitor: {
 			setup() {},
 			writeConsole(msg, color) {
-				consoleMessages.push({ msg, color });
+				consoleMessages.push({ msg, color, at: events.length });
 			}
 		},
 		pseudoModal: globalModal ? undefined : modalApi,
@@ -202,7 +202,8 @@ function createContext({
 		interruptDelayMs: 2,
 		rawReplTimeoutMs: 40,
 		softResetTimeoutMs: 80,
-		breakMs: 12
+		breakMs: 12,
+		quietMs: 20
 	});
 
 	return { conn, events, consoleMessages, notifications, dom, state, port, modalApi };
@@ -591,6 +592,54 @@ test('a board already stuck is restarted before the firmware dialog or the Reset
 			assertConsoleGivenBack(ctx);
 		}
 	}
+});
+
+// What the console got from the board after the message of the restart
+const printedAfterRestart = (ctx) => {
+	const { at } = ctx.consoleMessages.find(({ msg }) => /restarting it/.test(msg));
+	return ctx.events.slice(at).filter((e) => e.startsWith('repl.print:')).map((e) => e.slice('repl.print:'.length));
+};
+const banners = (printed) => printed.filter((text) => text.startsWith('MicroPython v')).length;
+
+test('after a restart, an upload shows neither the end of the old main.py nor a banner, only a prompt', async () => {
+	for (const options of [{ mode: 'hung' }, { mode: 'busy' }, { resetMode: 'hang' }]) {
+		const ctx = await connected({ ...options, breakMode: 'restarts' });
+		assert.strictEqual(await ctx.conn.uploadPython(), true);
+		// The prompt keeps the first command of the upload off the line of the message
+		assert.deepStrictEqual(printedAfterRestart(ctx), ['>>> '], JSON.stringify(options));
+		assertConsoleGivenBack(ctx);
+	}
+});
+
+test('after a restart, the REPL and the file panel show one banner and the prompt', async () => {
+	for (const mode of ['hung', 'busy']) {
+		for (const action of ['openRepl', 'toggleFileSystem']) {
+			const ctx = await connected({ mode, breakMode: 'restarts' });
+			await ctx.conn[action]();
+			const printed = printedAfterRestart(ctx);
+			assert.strictEqual(banners(printed), 1, `${mode} ${action}`);
+			assert.ok(!printed.some((text) => /Traceback|KeyboardInterrupt/.test(text)), `${mode} ${action}`);
+			assert.strictEqual(printed.at(-1), '>>> ');
+			assert.strictEqual(ctx.conn.repl.isOpen, true);
+		}
+	}
+});
+
+test('an error of the new program, after a restart, stays visible', async () => {
+	const ctx = await connected({ mode: 'hung', breakMode: 'restarts' });
+	await ctx.conn.uploadPython();
+	await ctx.conn.repl.write('raise ValueError(1)\r\n');
+	await ctx.conn._waitUntil(() => printedAfterRestart(ctx).at(-1) === '>>> ' && printedAfterRestart(ctx).length > 2, 500);
+	const printed = printedAfterRestart(ctx).join('');
+	assert.match(printed, /Traceback[^]*ValueError: 1/);
+});
+
+test('a board that answers keeps the output of before in the console', async () => {
+	const ctx = await connected();
+	ctx.conn.repl.serial.write(new TextEncoder().encode('\x04')); // main.py runs
+	await ctx.conn.openRepl();
+	const printed = ctx.events.filter((e) => e.startsWith('repl.print:')).join('');
+	assert.match(printed, /KeyboardInterrupt/, 'the interrupt asked by the user is shown');
 });
 
 test('"Later" on an outdated firmware, after a restart, opens the REPL without running main.py', async () => {

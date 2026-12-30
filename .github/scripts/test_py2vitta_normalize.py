@@ -1286,6 +1286,13 @@ class ScreenCallTests(unittest.TestCase):
         self.assertEqual(self.screen("s.value(h, unit='C')"), "steami_screen.value(h, unit='C')")
         # The label has an input of the block since steamicc/interfaces#164.
         self.assertEqual(self.screen("s.value(h, label='T')"), "steami_screen.value(h, unit='', label='T')")
+        # The position is a field of the block, whose centre writes nothing (steamicc/interfaces#404).
+        self.assertEqual(self.screen("s.value(h, at='W')"), "steami_screen.value(h, unit='', at='W')")
+        self.assertEqual(self.screen("s.value(h, 'C', 'W')"), "steami_screen.value(h, unit='C', at='W')")
+        self.assertEqual(self.screen("s.value(h, label='T', at='E', unit='C')"),
+                         "steami_screen.value(h, unit='C', at='E', label='T')")
+        self.assertEqual(self.screen("s.value(h, at='CENTER')"), "steami_screen.value(h, unit='')")
+        self.assertEqual(self.screen("s.value(h, at='NE')"), "steami_screen.value(h, at='NE')")
         self.assertEqual(self.screen("s.value(h, scale=3)"), "steami_screen.value(h, scale=3)")
 
     def test_menu_selection_is_a_keyword(self):
