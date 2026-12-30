@@ -2095,7 +2095,7 @@ s = Screen()
 s.circle(10, 10, 5, s.RED, flag)
 s.rect(1, 2, 3, 4, fill=flag)
 s.pixel(1, 2, (255, 0, 0))
-s.text('a', at='N', color=s.RED, scale=2)
+s.text('a', at='N', color=s.RED, scale=flag)
 s.value(3, unit='C', label='T', scale=3)
 s.gauge(3, 0, 10, s.RED, 4)
 s.clear(s.RED)
@@ -2105,7 +2105,7 @@ s.clear(s.RED)
     forbiddenTypes: ['display_steami_drawCircle', 'display_steami_drawRectangle', 'display_steami_drawOledLine',
       'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_addTextAt', 'display_steami_showValue',
       'display_steami_showGauge', 'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
-    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T', scale=3)",
+    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=flag)', "label='T', scale=3)",
       'gauge(3, 0, 10, s.RED, 4)', 'steami_screen.clear(s.RED)'],
   },
   {
@@ -2308,6 +2308,41 @@ s.show()
     countTypes: {display_steami_fillScreen: 3},
     regenMustInclude: ["steami_screen.clear((255, 85, 85))\nsteami_screen.title('A')\nsteami_screen.show()\n", 'steami_screen.clear(c)\n',
       'steami_screen.clear((4, 5, 6))\n', 'steami_screen.clear((255, 255, 255))\n'],
+  },
+  {
+    // The size of a text (steamicc/interfaces#437).
+    name: 'screen-text-size',
+    code: `from steami import Screen
+from steami_screen import YELLOW
+s = Screen()
+s.text('a', scale=2)
+s.text('b', color=YELLOW, scale=2)
+s.text('c', 'N', YELLOW, 3)
+s.text('d', at=(s.u(3), s.u(4)), scale=3)
+s.text('e', at=(s.u(3), s.u(4)), color=YELLOW, scale=2)
+s.text('f', scale=1)
+s.show()
+`,
+    expectTypes: ['display_steami_addTextAt', 'display_steami_addColorText'],
+    countTypes: {display_steami_addTextAt: 4, display_steami_addColorText: 2},
+    regenMustInclude: ["steami_screen.text('a', at='CENTER', scale=2)\n", "steami_screen.text('b', at='CENTER', color=(255, 255, 85), scale=2)\n",
+      "steami_screen.text('c', at='N', color=(255, 255, 85), scale=3)\n", "steami_screen.text('d', at=(steami_screen.u(3), steami_screen.u(4)), scale=3)\n",
+      "steami_screen.text('e', at=(steami_screen.u(3), steami_screen.u(4)), color=(255, 255, 85), scale=2)\n", "steami_screen.text('f', at='CENTER')\n"],
+  },
+  {
+    name: 'screen-text-size-without-block-stays-code',
+    code: `from steami import Screen
+s = Screen()
+n = 2
+s.text('a', scale=n)
+s.text('b', scale=4)
+s.text('c', at=(10, 20), scale=2)
+s.show()
+`,
+    expectTypes: [],
+    forbiddenTypes: ['display_steami_addTextAt', 'display_steami_addPixelText'],
+    allowGeneric: true,
+    regenMustInclude: ["s.text('a', scale=n)", "s.text('b', scale=4)", "s.text('c', at=(10, 20), scale=2)"],
   },
   {
     // The shape blocks have a unit: the grid of 128 x 128 (`u(...)` everywhere) or the pixels (steamicc/interfaces#434).
