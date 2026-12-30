@@ -313,6 +313,46 @@ Blockly.Constants.defineSteamiBlocks('text_blocks', {
     }
 });
 
+// « for a, b in list »: one variable for each value of an item. The conversion of a program makes this block, with as many
+// variables as the program has (mutation `items`): it is not in the toolbox.
+Blockly.Extensions.registerMutator('loops_steami_forEachValues_mutator', {
+    itemCount_: 2,
+    mutationToDom: function () {
+        const container = Blockly.utils.xml.createElement('mutation');
+        container.setAttribute('items', this.itemCount_);
+        return container;
+    },
+    domToMutation: function (xmlElement) {
+        this.itemCount_ = Math.max(2, parseInt(xmlElement.getAttribute('items'), 10) || 2);
+        this.updateShape_();
+    },
+    updateShape_: function () {
+        const names = this.getInput('NAMES');
+        for (let i = 0; this.getField('VAR' + i) || i < this.itemCount_; i++) {
+            const shown = !!this.getField('VAR' + i);
+            if (i >= this.itemCount_) names.removeField('VAR' + i);
+            else if (!shown) names.appendField(new Blockly.FieldVariable(null), 'VAR' + i);
+        }
+    }
+}, function () {
+    this.updateShape_();
+});
+
+Blockly.defineBlocksWithJsonArray([{
+    type: 'loops_steami_forEachValues',
+    message0: '%{BKY_LOOPS_STEAMI_FOREACHVALUES_TITLE}',
+    args0: [{ type: 'input_dummy', name: 'NAMES' }, { type: 'input_value', name: 'LIST' }],
+    message1: '%1',
+    args1: [{ type: 'input_statement', name: 'DO' }],
+    inputsInline: true,
+    previousStatement: null,
+    nextStatement: null,
+    style: 'loops_blocks',
+    tooltip: '%{BKY_LOOPS_STEAMI_FOREACHVALUES_TOOLTIP}',
+    extensions: ['block_init_helpurl'],
+    mutator: 'loops_steami_forEachValues_mutator'
+}]);
+
 Blockly.Constants.defineSteamiBlocks('math_blocks', {
     math_steami_quotient: { args: ['DIVIDEND:Number', 'DIVISOR:Number'], output: 'Number' },
     math_steami_isNaN: { args: ['NUM:Number'], output: 'Boolean' }

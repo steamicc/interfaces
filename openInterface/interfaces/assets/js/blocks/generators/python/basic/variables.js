@@ -25,7 +25,11 @@ Blockly.Python.variables_set_tuple = function (block) {
   // On STeaMi the code is written like ast.unparse: `a, b = value`.
   if (INTERFACE_NAME === 'steami') {
     const targets = elements.length === 1 ? '(' + elements[0] + ',)' : elements.join(', ');
-    return targets + " = " + argument0 + NEWLINE;
+    // `a, b = b, a`: no parentheses around the values
+    const value = block.getInputTargetBlock("VALUE");
+    const values = value?.type === 'variables_tuple' && value.itemCount_ > 1 && value.isEnabled() && argument0.startsWith('(')
+      ? argument0.slice(1, -1) : argument0;
+    return targets + " = " + values + NEWLINE;
   }
   return '(' + elements + ')' + " = " + argument0 + NEWLINE;
 };
@@ -60,6 +64,10 @@ Blockly.Python.variables_tuple = function (block) {
     elements[i] = Blockly.Python.valueToCode(block, "ITEM" + i, Blockly.Python.ORDER_NONE) || "0";
   }
 
+  // On STeaMi the code is written like ast.unparse: `(a, b)`.
+  if (INTERFACE_NAME === 'steami') {
+    return ['(' + elements.join(', ') + (elements.length === 1 ? ',' : '') + ')', Blockly.Python.ORDER_ATOMIC];
+  }
   return ['(' + elements + ')', Blockly.Python.ORDER_NONE];
 };
 

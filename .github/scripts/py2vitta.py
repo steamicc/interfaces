@@ -35,6 +35,8 @@ import tokenize
 from io import StringIO
 from pathlib import Path
 
+from equivalent_python import equivalent
+
 INTERFACES_ROOT = Path(__file__).resolve().parents[2]
 
 STEAMI_CLASSES = {
@@ -416,6 +418,7 @@ def _error_result(src: Path, out_path: Path | None, message: str) -> dict:
         "regenCode": "",
         "xml": "",
         "equal": False,
+        "equivalent": False,
         "error": message,
     }
 
@@ -4177,6 +4180,10 @@ def convert_files(
                     # runner: it must not count as equal.
                     "equal": not conv["regenError"] and code_equal(job["normalizedCode"], conv["regenCode"]),
                 }
+                # The same program, perhaps written another way (steamicc/interfaces#418).
+                result["equivalent"] = result["equal"] or (
+                    not conv["regenError"] and equivalent(job["normalizedCode"], conv["regenCode"])
+                )
                 to_verify.append((job, result))
             if to_verify:
                 verified = run_phase("verify", [{"projectFile": j["projectFile"]} for j, _ in to_verify])
@@ -4249,9 +4256,14 @@ def main() -> int:
         help="Exit non-zero if the regenerated code differs from the normalized code",
     )
     parser.add_argument(
+        "--require-equivalent",
+        action="store_true",
+        help="Exit non-zero if the regenerated code may do something else than the normalized code",
+    )
+    parser.add_argument(
         "--report",
         type=Path,
-        help="Write a JSON report (input, output, blockCount, generic, equal, error per file)",
+        help="Write a JSON report (input, output, blockCount, generic, equal, equivalent, error per file)",
     )
     args = parser.parse_args()
 
@@ -4277,6 +4289,7 @@ def main() -> int:
                 "blockCount": r["blockCount"],
                 "generic": r["generic"],
                 "equal": r["equal"],
+                "equivalent": r["equivalent"],
                 "error": r.get("error"),
                 "injectErrors": r.get("injectErrors", []),
             }
@@ -4287,6 +4300,7 @@ def main() -> int:
     any_generic = False
     any_failure = False
     any_unequal = False
+    any_different = False
     for r in results:
         if r.get("error"):
             any_failure = True
@@ -4299,8 +4313,9 @@ def main() -> int:
         print(
             f"[{status}] {Path(r['input']).name} -> {r['output']} "
             f"({r['blockCount']} blocks, generic={len(r['generic'])}, synced={r['verify']['synced']}, "
-            f"equal={r['equal']})"
+            f"equal={r['equal']}, equivalent={r['equivalent']})"
         )
+        any_different = any_different or not r["equivalent"]
         if not r["equal"]:
             any_unequal = True
             print("    ! regenerated code differs from the normalized code:")
@@ -4326,7 +4341,13 @@ def main() -> int:
 
     # A file that could not be converted at all always fails the run;
     # generic blocks or unsynced code only with --strict.
-    return 1 if any_failure or (args.strict and any_generic) or (args.require_equal and any_unequal) else 0
+    failed = (
+        any_failure
+        or (args.strict and any_generic)
+        or (args.require_equal and any_unequal)
+        or (args.require_equivalent and any_different)
+    )
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

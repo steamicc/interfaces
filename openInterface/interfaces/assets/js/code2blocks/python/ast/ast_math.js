@@ -322,7 +322,8 @@ utils.prototypeBlocks['atan2'] = function (type, fields, values, mutations, stat
 		fields: null,
 		values: { X: null, Y: null },
 		mutations: null,
-		statementsNode: { X: statementsNode[0], Y: statementsNode[1] },
+		// atan2(y, x)
+		statementsNode: { X: statementsNode[1], Y: statementsNode[0] },
 		statement: null,
 	};
 };

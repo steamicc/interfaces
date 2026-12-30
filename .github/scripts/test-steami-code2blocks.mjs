@@ -510,7 +510,7 @@ print(r, g, b)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
+    forbiddenTypes: ['sensors_steami_getColorRGB'],
     regenMustInclude: ['couleur = Color(custom_bus)', 'r, g, b = couleur.read()'],
   },
   {
@@ -523,7 +523,7 @@ print(r, g, b)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getColorRGB'],
+    forbiddenTypes: ['sensors_steami_getColorRGB'],
     regenMustInclude: ['couleur = Color()', 'r, g, b = couleur.read()'],
   },
   {
@@ -577,7 +577,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['acc = Accelerometer(custom_bus)', 'x, y, z = acc.read()'],
   },
   {
@@ -590,7 +590,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -646,7 +646,7 @@ def read_axes(acc):
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -659,7 +659,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['mag = Magnetometer()', 'x, y, z = mag.read()'],
   },
   {
@@ -672,7 +672,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = a1.read()'],
   },
   {
@@ -686,7 +686,7 @@ print(x, y, z)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: ['x, y, z = acc.read()'],
   },
   {
@@ -701,7 +701,7 @@ print(x, a, head, ny, nz)
 `,
     expectTypes: ['untranslatable_block'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple', 'sensors_steami_getAxes'],
+    forbiddenTypes: ['sensors_steami_getAxes'],
     regenMustInclude: [
       'x, y, z = gyro.read(1)',
       'a, b = gyro.read()',
@@ -710,15 +710,15 @@ print(x, a, head, ny, nz)
     ],
   },
   {
-    name: 'non-three-axis-tuple-unpacking-stays-raw',
+    name: 'non-three-axis-tuple-unpacking-is-a-block',
     code: `def comfort_label(temp, hum, pres):
     return 'OK', 1
 label, color = comfort_label(20, 50, 1013)
 print(label, color)
 `,
-    expectTypes: ['untranslatable_block'],
+    expectTypes: ['variables_set_tuple', 'variables_tuple'],
     allowGeneric: true,
-    forbiddenTypes: ['variables_set_tuple'],
+    forbiddenTypes: ['untranslatable_block'],
     regenMustInclude: ['label, color = comfort_label(20, 50, 1013)'],
   },
   {
@@ -728,9 +728,11 @@ print(label, color)
 if 1 < read_value() <= 5:
     print('ok')
 `,
-    expectTypes: ['untranslatable_expression'],
+    expectTypes: ['logic_compare_2'],
+    fieldsMustInclude: ['logic_compare_2.OP0=LT', 'logic_compare_2.OP1=LTE'],
     allowGeneric: true,
-    regenMustInclude: ['1 < read_value() <= 5'],
+    forbiddenTypes: ['untranslatable_expression'],
+    regenMustInclude: ['if 1 < read_value() <= 5:'],
   },
   {
     name: 'parenthesized-chain-keeps-all-bounds',
@@ -740,9 +742,443 @@ high = 5
 if value > 0 and (low < value <= high):
     print('ok')
 `,
-    expectTypes: ['untranslatable_expression', 'logic_operation'],
+    expectTypes: ['logic_compare_2', 'logic_operation'],
+    regenMustInclude: ['value > 0 and low < value <= high'],
+  },
+  {
+    name: 'chain-of-more-than-three-values-stays-code',
+    code: `x = 3
+a = 1 < x < 5 < 9
+b = 1 < x in [2, 3]
+c = (1 < x < 5) == True
+`,
+    expectTypes: ['untranslatable_expression', 'logic_compare_2'],
     allowGeneric: true,
-    regenMustInclude: ['value > 0 and (low < value <= high)'],
+    genericMustInclude: ['untranslatable_expression: (1 < x < 5 < 9)'],
+    regenMustInclude: ['a = (1 < x < 5 < 9)\n', 'b = 1 < x in [2, 3]\n', 'c = (1 < x < 5) == True\n'],
+  },
+  {
+    name: 'opposite-of-an-expression-is-the-math-block',
+    code: `x = 3
+y = -x
+z = -(x + 2)
+w = 4 * -x
+v = 5 - -x
+u = -x ** 2
+t = (-x) ** 2
+s = -5
+if x < -y:
+    print(-x)
+`,
+    expectTypes: ['math_single'],
+    countTypes: {math_single: 8},
+    fieldsMustInclude: ['math_single.OP=NEG', 'math_number.NUM=-5'],
+    regenMustInclude: ['y = -x\n', 'z = -(x + 2)\n', 'w = 4 * -x\n', 'v = 5 - -x\n', 't = (-x) ** 2\n', 's = -5\n', 'if x < -y:\n', 'print(str(-x))\n'],
+    regenMustMatch: ['u = -\\(?x \\*\\* 2\\)?\\n'],
+    regenMustExclude: ['import math'],
+  },
+  {
+    // the number input of the block refuses a condition
+    name: 'opposite-of-a-condition-stays-code',
+    code: `x = 3
+r = -(x < 2)
+s = +x
+t = ~x
+`,
+    expectTypes: ['untranslatable_expression'],
+    forbiddenTypes: ['math_single'],
+    allowGeneric: true,
+    regenMustInclude: ['r = -(x < 2)\n', 's = +x\n', 't = ~x\n'],
+  },
+  {
+    name: 'in-and-not-in-are-comparison-blocks',
+    code: `names = ['a', 'b']
+name = 'a'
+if name in names:
+    print('yes')
+if name not in names and 'i' in name:
+    print('no')
+`,
+    expectTypes: ['logic_compare'],
+    countTypes: {logic_compare: 3},
+    fieldsMustInclude: ['logic_compare.OP=IN', 'logic_compare.OP=NOTIN'],
+    regenMustInclude: ['if name in names:\n', "if name not in names and 'i' in name:\n"],
+  },
+  {
+    // the value between parentheses was lost: `2 - 0`, `x - 0`
+    name: 'values-between-parentheses-are-kept',
+    code: `x = 3
+a = (-3) ** 2
+b = 2 - (-3)
+c = x - (1 if x else 2)
+d = x > (1 if x else 2)
+`,
+    expectTypes: ['logic_ternary'],
+    regenMustInclude: ['a = (-3) ** 2\n', 'b = 2 - -3\n', 'c = x - (1 if x else 2)\n', 'd = x > (1 if x else 2)\n'],
+  },
+  {
+    name: 'augmented-assignments-set-the-variable',
+    code: `def step():
+    global x
+    x -= 1
+def left(n):
+    n -= 1
+    return n
+x = 10
+x -= x - 2
+x *= x + 1
+x /= 2
+x //= 3
+x %= 5
+x -= (1 if x else 2)
+`,
+    expectTypes: ['variables_set', 'math_steami_quotient'],
+    forbiddenTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    regenMustInclude: ['    x = x - 1\n', '    n = n - 1\n', 'x = x - (x - 2)\n', 'x = x * (x + 1)\n', 'x = x / 2\n', 'x = x // 3\n', 'x = x % 5\n', 'x = x - (1 if x else 2)\n'],
+  },
+  {
+    // Python changes the list or the set itself: another name of it sees the change
+    name: 'augmented-assignments-in-place-stay-code',
+    code: `def double(values):
+    values *= 2
+items = [1, 2]
+same = items
+items *= 2
+same *= 2
+seen = {1, 2}
+seen -= {1}
+x = 4
+x >>= 1
+items[0] -= 1
+`,
+    expectTypes: ['untranslatable_block'],
+    allowGeneric: true,
+    genericMustInclude: ['values *= 2', 'items *= 2', 'same *= 2', 'seen -= {1}', 'x >>= 1', 'items[0] -= 1'].map(code => `untranslatable_block: ${code}`),
+    regenMustInclude: ['values *= 2\n', 'items *= 2\n', 'same *= 2\n', 'seen -= {1}\n', 'x >>= 1\n', 'items[0] -= 1\n'],
+  },
+  {
+    // a melody: a list of pairs, read by a loop with two variables
+    name: 'list-of-pairs-and-loop-with-two-variables',
+    code: `from time import sleep_ms
+from steami import tone
+melody = [(262, 200), (330, 400)]
+for note, duration in melody:
+    if note == 0:
+        continue
+    tone(note, duration)
+    sleep_ms(50)
+`,
+    expectTypes: ['variables_tuple', 'loops_steami_forEachValues', 'controls_flow_statements', 'actuators_steami_tone'],
+    countTypes: {variables_tuple: 2},
+    regenMustInclude: ['melody = [(262, 200), (330, 400)]\n', 'for note, duration in melody:\n    if note == 0:\n        continue\n'],
+  },
+  {
+    name: 'several-variables-set-at-once',
+    code: `def limits(x):
+    low, high = x - 1, x + 1
+    return low, high
+a, b = 1, 2
+a, b = b, a
+(c, d) = limits(a)
+pair = a, b
+first, last = pair
+`,
+    expectTypes: ['variables_set_tuple', 'variables_tuple'],
+    countTypes: {variables_set_tuple: 5, variables_tuple: 5},
+    allowGeneric: true,
+    forbiddenTypes: ['untranslatable_block', 'untranslatable_expression'],
+    regenMustInclude: ['    low, high = x - 1, x + 1\n', '    return (low, high)\n', 'a, b = 1, 2\n', 'a, b = b, a\n', 'c, d = limits(a)\n',
+      'pair = (a, b)\n', 'first, last = pair\n'],
+  },
+  {
+    name: 'loop-variables-of-a-function-stay-local',
+    code: `points = [(1, 2, 3)]
+def total():
+    s = 0
+    for x, y, z in points:
+        s += x * y * z
+    return s
+print(total())
+`,
+    expectTypes: ['loops_steami_forEachValues'],
+    allowGeneric: true,
+    forbiddenTypes: ['untranslatable_block'],
+    regenMustInclude: ['    for x, y, z in points:\n'],
+    regenMustExclude: ['global'],
+  },
+  {
+    // no block for a target that is not a name, for a loop with else, for a tuple of no or one value
+    name: 'other-unpackings-stay-code',
+    code: `l = [1, 2]
+l[0], b = 3, 4
+a, *rest = l
+places = [('x', (1, 2))]
+for name, (x, y) in places:
+    print(name)
+for a, b in places:
+    print(a)
+else:
+    print('end')
+one = (1,)
+none = ()
+`,
+    expectTypes: ['untranslatable_block', 'untranslatable_expression'],
+    forbiddenTypes: ['variables_set_tuple', 'loops_steami_forEachValues'],
+    allowGeneric: true,
+    regenMustInclude: ['l[0], b = 3, 4\n', 'a, *rest = l\n', 'for name, (x, y) in places:\n', 'else:\n    print(\'end\')', 'one = (1,)\n', 'none = ()\n'],
+  },
+  {
+    name: 'names-imported-from-math-and-random-are-blocks',
+    code: `from math import cos, pi, sqrt as root, isnan
+from random import choice, randint, random
+names = ['a', 'b']
+a = choice(names)
+b = randint(1, 6)
+c = random()
+d = cos(2 * pi)
+e = root(4)
+f = isnan(d)
+`,
+    expectTypes: ['math_on_list', 'math_random_int', 'math_random_float', 'math_trig_rad', 'math_constant', 'math_single', 'math_steami_isNaN'],
+    regenMustInclude: ['import math\n', 'import random\n', 'a = random.choice(names)\n', 'b = random.randint(1, 6)\n', 'c = random.random()\n',
+      'd = math.cos((2 * math.pi))\n', 'e = math.sqrt(4)\n', 'f = math.isnan(d)\n'],
+    regenMustExclude: ['from math', 'from random'],
+  },
+  {
+    // no block: the function keeps its import, the others lose theirs
+    name: 'imported-function-without-a-block-keeps-its-import',
+    code: `from math import cos, radians
+from random import randrange
+a = cos(radians(30))
+b = randrange(3)
+`,
+    expectTypes: ['math_trig_rad'],
+    allowGeneric: true,
+    regenMustInclude: ['from math import radians\n', 'from random import randrange\n', 'a = math.cos(radians(30))\n', 'b = randrange(3)\n'],
+  },
+  {
+    name: 'imported-name-with-another-meaning-stays-code',
+    code: `from math import cos, sin, pi
+from random import choice
+def f(cos):
+    return cos(1)
+sin = 3
+pi = 4
+def choice(l):
+    return l[0]
+a = f(abs)
+b = choice([1])
+c = pi
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_trig_rad', 'math_on_list', 'math_constant'],
+    allowGeneric: true,
+    regenMustInclude: ['from math import cos, sin, pi\n', '    return cos(1)\n'],
+  },
+  {
+    // atan2(y, x): the arguments were swapped
+    name: 'atan2-keeps-the-order-of-its-arguments',
+    code: `import math
+from math import atan2
+a = atan2(1, 2)
+b = math.atan2(3, 4)
+`,
+    expectTypes: ['math_atan2_rad'],
+    countTypes: {math_atan2_rad: 2},
+    regenMustInclude: ['a = math.atan2(1, 2)\n', 'b = math.atan2(3, 4)\n'],
+    regenMustExclude: ['from math'],
+  },
+  {
+    // set_group() on a radio of any name, like send() (steamicc/interfaces#426).
+    name: 'radio-group-any-name',
+    code: 'from steami import Radio\nGROUPE = 4\nradio = Radio()\nradio.set_group(GROUPE)\nradio.set_group(group=GROUPE + 1)\nradio.send(\'salut\')\n',
+    expectTypes: ['communication_steami_radioConfig', 'communication_steami_radioSendString'],
+    countTypes: {communication_steami_radioConfig: 2, communication_steami_radioSendString: 1},
+    regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.set_group(GROUPE)\n', 'steami_radio.set_group(GROUPE + 1)\n',
+      "steami_radio.send('salut')\n"],
+    regenMustExclude: ['\nradio = Radio()'],
+  },
+  {
+    // What the block cannot hold stays code: a value, no argument, two arguments, another object.
+    name: 'radio-group-kept-as-code',
+    code: 'from steami import Radio\nclass Equipe:\n    def set_group(self, n):\n        self.n = n\nradio = Radio()\nequipe = Equipe()\n'
+      + 'equipe.set_group(2)\nx = radio.set_group(3)\nradio.set_group()\nradio.set_group(1, 2)\n',
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radioConfig'],
+    allowGeneric: true,
+    regenMustInclude: ['equipe.set_group(2)\n', 'x = radio.set_group(3)\n', 'radio.set_group()\n', 'radio.set_group(1, 2)\n',
+      'radio = Radio()\n'],
+  },
+  {
+    // An f-string gives the blocks of its .format() (steamicc/interfaces#428).
+    name: 'f-string-as-a-join',
+    code: `from steami import Screen
+screen = Screen()
+x = 3
+print(f'v {x} {{ok}} {x / 2:.1f}')
+screen.title(f"T {x + 1:.2f}")
+a = f'{x}'
+b = f'{x:.0f}'
+c = f'plain'
+d = f"{x!s} l'eau"
+e = f'''two
+lines {x}'''
+`,
+    expectTypes: ['text_join_simple', 'text_steami_formatDecimals', 'display_steami_showTitle', 'communication_serialWrite'],
+    countTypes: {text_steami_formatDecimals: 3},
+    regenMustInclude: ["print('v ' + str(x) + ' {ok} ' + '{:.1f}'.format(x / 2))\n",
+      "steami_screen.title('T ' + '{:.2f}'.format(x + 1))\n", 'a = str(x)\n', "b = '{:.0f}'.format(x)\n", "c = 'plain'\n",
+      `d = str(x) + " l'eau"\n`, "e = 'two\\nlines ' + str(x)\n"],
+  },
+  {
+    name: 'texts-side-by-side',
+    code: `x = 3
+a = 'a' f'{x}' "b" 'c'
+b = ('one '
+     'two')
+print('x' f'{x:.1f}')
+`,
+    expectTypes: ['text_join_simple', 'text_steami_formatDecimals', 'text'],
+    regenMustInclude: ["a = 'a' + str(x) + 'bc'\n", "b = 'one two'\n", "print('x' + '{:.1f}'.format(x))\n"],
+  },
+  {
+    // The fields that no block writes: the whole text stays as it is.
+    name: 'f-string-kept-as-code',
+    code: String.raw`x = 3
+w = 5
+a = f'{x!r}'
+b = f'{x=}'
+c = f'n {x:02d}'
+d = f'{x:{w}}'
+e = f'{x, w}'
+f = f'{x:.7f}'
+g = 'a' f'{x!r}'
+i = f'{x}\x41'
+j = b'a' b'b'
+`,
+    expectTypes: [],
+    forbiddenTypes: ['text_join_simple', 'text_steami_formatDecimals', 'text'],
+    allowGeneric: true,
+    regenMustInclude: ["a = f'{x!r}'\n", "b = f'{x=}'\n", "c = f'n {x:02d}'\n", "d = f'{x:{w}}'\n", "e = f'{x, w}'\n", "f = f'{x:.7f}'\n",
+      "g = 'a' f'{x!r}'\n", "i = f'{x}\\x41'\n", "j = b'a' b'b'\n"],
+  },
+  {
+    // print() reads the end of a join to find its line breaks: nothing of an f-string is lost
+    name: 'f-string-in-a-printed-join',
+    code: String.raw`x = 3
+y = 4
+print('a' + f'b{x}')
+print(str(x) + f'\n{y}')
+print(str(x) + f'{y}\n')
+print(str(x) + f'\n')
+print('u' f'{y!r}' + str(x))
+`,
+    expectTypes: ['communication_serialWrite', 'text_join_simple'],
+    allowGeneric: true,
+    regenMustInclude: ["print('a' + str('b' + str(x)))\n", "print(str(x) + str('\\n' + str(y)))\n", "print(str(x) + str(str(y) + '\\n'))\n",
+      "f'{y!r}'"],
+    genericMustInclude: ["untranslatable_expression: 'u' f'{y!r}'"],
+  },
+  {
+    // An f-string in the places where a text is read from its quotes
+    name: 'f-string-in-other-blocks',
+    code: `from steami import Screen
+screen = Screen()
+x = 3
+d = {}
+d[f'k{x}'] = 1
+if f'{x}' == '3':
+    print('a' + f'b{x}')
+n = len(f'{x}')
+u = f'a{x}'.upper()
+screen.subtitle(f'{x} mm', f'{x} cm')
+t = [f'{x}', 'b']
+`,
+    expectTypes: ['text_join_simple', 'display_steami_showSubtitle'],
+    allowGeneric: true,
+    regenMustInclude: ["str(x) == '3'"],
+  },
+  {
+    // An index that is certainly an integer: int(i) is i (steamicc/interfaces#430).
+    name: 'list-item-at-an-integer-index',
+    code: `from random import randint
+import time
+notes = [1, 2, 3]
+i = 0
+a = notes[i]
+for k in range(3):
+    b = notes[k]
+    b = notes[(k + 1) % 3]
+i += 1
+i = (i + 1) % len(notes)
+notes[i] = 4
+c = notes[randint(0, 2)]
+for n, note in enumerate(notes):
+    d = notes[n]
+j, m = 1, 2
+e = notes[j] + notes[m - 1]
+f = notes.pop(i)
+for p in (0, 2):
+    g = notes[p]
+h = notes[time.ticks_ms() % 3]
+def lire(q, r):
+    return notes[q] + notes[r]
+lire(1, 0)
+lire(i, r=k)
+grille = [[1], [2]]
+o = grille[i][j]
+notes[i] += 1
+del notes[j]
+`,
+    expectTypes: ['lists_getIndex', 'lists_setIndex'],
+    allowGeneric: true,
+    regenMustInclude: ['a = notes[int(i)]\n', '    b = notes[int(k)]\n', '    b = notes[int((k + 1) % 3)]\n', 'notes[int(i)] = 4\n',
+      'c = notes[int(random.randint(0, 2))]\n', '    d = notes[int(n)]\n', 'e = notes[int(j)] + notes[int(m - 1)]\n', 'f = notes.pop(int(i))\n',
+      '    g = notes[int(p)]\n', '    return notes[int(q)] + notes[int(r)]\n', 'o = grille[int(i)][int(j)]\n'],
+  },
+  {
+    // In doubt the item stays code: a value that may not be an integer, a dictionary, a name with another meaning.
+    name: 'list-item-at-an-unknown-index-stays-code',
+    code: `def len(x):
+    return 'a'
+notes = {'a': 1}
+liste = [1, 2]
+x = 1
+x = 'a'
+a = liste[x]
+y = 4 / 2
+b = liste[y]
+for z in liste:
+    c = liste[z]
+n = 1
+d = notes[n]
+e = liste[len(liste)]
+def lire(q):
+    return liste[q]
+lire(1)
+lire(y)
+def passe(r):
+    return liste[r]
+passe(1)
+g = passe
+w = 1
+w /= 2
+f = liste[w]
+import machine as t
+h = liste[t]
+u = 3
+def autre(u):
+    return liste[u]
+v = 1
+k = liste[v]
+del v
+`,
+    expectTypes: [],
+    forbiddenTypes: ['lists_getIndex'],
+    allowGeneric: true,
+    regenMustInclude: ['a = liste[x]\n', 'b = liste[y]\n', '    c = liste[z]\n', 'd = notes[n]\n', 'e = liste[len(liste)]\n', '    return liste[q]\n',
+      '    return liste[r]\n', 'f = liste[w]\n', 'h = liste[t]\n', '    return liste[u]\n', 'k = liste[v]\n'],
   },
   {
     name: 'screen-color-import-kept-for-variable-reference',
@@ -818,7 +1254,7 @@ i = l[:-1]
     regenMustInclude: [
       String.raw`a = l[-n:]`,
       String.raw`b = l[:-n]`,
-      String.raw`c = l[-n]`,
+      String.raw`c = l[int(-n)]`,
       String.raw`d = l[-n:-1]`,
       String.raw`e = l[-(n + 1):]`,
       String.raw`f = l[:]`,
@@ -1525,7 +1961,7 @@ while True:
     ],
   },
   {
-    name: 'screen-geometry-centered-text-for-loop-stays-raw',
+    name: 'screen-geometry-centered-text-in-a-loop-with-two-variables',
     code: `from steami import Screen, Temperature
 from time import sleep
 
@@ -1542,11 +1978,10 @@ while True:
     screen.show()
     sleep(1)
 `,
-    expectTypes: ['variables_set_tuple', 'display_steami_getCenter', 'display_steami_getTextHeight', 'untranslatable_block'],
-    allowGeneric: true,
+    expectTypes: ['variables_set_tuple', 'display_steami_getCenter', 'display_steami_getTextHeight', 'loops_steami_forEachValues', 'variables_tuple'],
     regenMustInclude: [
-      'for texte, y in (("Température", cy - h), (str(t) + " °C", cy)):',
-      'screen.text(texte, at=(cx - screen.text_width(texte) // 2, y))',
+      "for texte, y in (('Température', cy - h), (str(t) + ' °C', cy)):",
+      'steami_screen.text(str(texte), at=(cx - steami_screen.text_width(texte) // 2, y))',
     ],
   },
   {
@@ -1815,7 +2250,7 @@ s.show()
   {
     // A tuple of three bytes is an RGB block only as a colour: given to a colour
     // input, or held by a name the program draws with (directly, in a list of
-    // colours or a branch of a conditional value). Other tuples stay code.
+    // colours or a branch of a conditional value). Other tuples are no colour.
     name: 'rgb-literal-only-where-the-program-uses-a-colour',
     code: `from steami import Screen
 from steami_screen import RED
@@ -1836,7 +2271,6 @@ s.show()
     expectTypes: ['display_steami_getColorRGB'],
     countTypes: { display_steami_getColorRGB: 4 },
     allowGeneric: true,
-    genericMustInclude: ['untranslatable_expression: (1, 0, 2)'],
     regenMustInclude: ['version = (1, 0, 2)', 'for i in (1, 2, 3):', 'FOND = (10, 20, 30)', 'couleurs = [(255, 85, 85), (0, 0, 255)]',
       'JAUGE = (255, 85, 85) if version[0] > 0 else (170, 170, 170)', 'color=(1, 2, 3))'],
   },
@@ -1934,8 +2368,7 @@ ecran.subtitle(*str('Pas de jauge' + str("\\n") + str(batterie.error())).split('
     regenMustInclude: [String.raw`steami_screen.subtitle(*str('Pas de jauge' + str("\n") + str(steami_battery.error())).split('\n'))`],
   },
   {
-    // steamicc/interfaces#305: x is None / x is not None are comparison blocks; a
-    // chain of comparisons stays code (steamicc/interfaces#186).
+    // steamicc/interfaces#305: x is None / x is not None are comparison blocks.
     name: 'is-none-and-is-not-none-are-comparison-blocks',
     code: `x = None
 if x is None:
@@ -1949,7 +2382,7 @@ z = 1 < x < 5
     countTypes: {logic_compare: 3},
     fieldsMustInclude: ['logic_compare.OP=IS', 'logic_compare.OP=ISNOT'],
     allowGeneric: true,
-    regenMustInclude: ['if x is None:\n', 'if x is not None:\n', 'y = x is None\n', 'z = (1 < x < 5)\n'],
+    regenMustInclude: ['if x is None:\n', 'if x is not None:\n', 'y = x is None\n', 'z = 1 < x < 5\n'],
   },
   {
     // steamicc/interfaces#305: max(a, b) and min(a, b) are the min / max block.
@@ -3323,6 +3756,26 @@ steami_radio.show_activity(steami_screen)
     regenMustInclude: ["steami_screen.value(5, unit='')\n", "steami_screen.face('happy', compact=False)\n"],
   },
   {
+    // The radio and the screen can have any name (steamicc/interfaces#432).
+    name: 'radio-activity-any-name',
+    code: `from steami import Radio, Screen, tone
+GROUPE = 4
+ecran = Screen()
+ecran.begin()
+radio = Radio()
+radio.set_group(GROUPE)
+radio.show_activity(ecran)
+while True:
+    ecran.clear()
+    ecran.title('Client')
+    ecran.show()
+    radio.send('ok')
+`,
+    expectTypes: ['communication_steami_radioShowActivity', 'communication_steami_radioConfig', 'display_steami_showTitle'],
+    regenMustInclude: ['steami_radio.set_group(GROUPE)\n', 'steami_radio.show_activity(steami_screen)\n', "    steami_radio.send('ok')\n"],
+    regenMustExclude: ['radio = steami_radio', 'ecran'],
+  },
+  {
     // steamicc/interfaces#228: Screen.scroll(text) is the « faire défiler le texte » block, a delay or a colour keep the call as code.
     name: 'scroll-text-block',
     code: `from steami import Screen
@@ -3419,15 +3872,17 @@ steami_radio.show_activity(steami_screen)
     regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
   },
   {
-    // Another name for the radio: no block writes it, the call is not the activity block.
-    name: 'radio-activity-other-radio-name',
-    code: `from steami import Radio
-from steami import Screen
+    // An object that is not a radio: the call is not the activity block.
+    name: 'radio-activity-of-another-object',
+    code: `from steami import Screen
+
+class Poste:
+    def show_activity(self, ecran):
+        pass
 
 steami_screen = Screen()
 steami_screen.begin()
-radio = Radio()
-radio.set_group(1)
+radio = Poste()
 steami_screen.title('x')
 radio.show_activity(steami_screen)
 `,
@@ -3798,7 +4253,7 @@ f = m[1][-1]
     name: 'list-item-read-at-another-index-stays-code',
     code: `l = [1, 2, 3]
 s = 'abc'
-i = 1
+i = lire()
 a = l[i]
 b = l[i + 1]
 c = l[-i]
@@ -3845,7 +4300,7 @@ l[-2] = 12
     // instead of becoming l[0] = v.
     name: 'list-item-written-at-another-index-stays-code',
     code: `l = [1, 2, 3]
-i = 1
+i = lire()
 l[i] = 5
 l[i + 1] = 6
 l[-i] = 7
@@ -3885,7 +4340,7 @@ print(l.pop())
     // steamicc/interfaces#159: pop() at an index the block cannot write stays code.
     name: 'pop-at-another-index-stays-code',
     code: `l = [1, 2, 3]
-i = 1
+i = lire()
 a = l.pop(i)
 b = l.pop(int(2))
 l.pop(i)
@@ -4985,7 +5440,7 @@ print(isnan(cap))
 `,
     expectTypes: ['math_steami_isNaN'],
     allowGeneric: true,
-    regenMustInclude: ['from math import isnan', 'math.isnan(cap)'],
+    regenMustInclude: ['import math\n', 'math.isnan(cap)'],
   },
   {
     // `math` is not the module here: the call stays code
@@ -6346,7 +6801,7 @@ print(sqrt(4))
     expectTypes: ['math_single'],
     allowGeneric: true,
     countTypes: { untranslatable_block: 1 },
-    regenMustInclude: ['from math import (\n    sqrt,\n    floor,\n)\n'],
+    regenMustInclude: ['from math import floor\n'],
   },
   {
     // the blocks write `utime.*`: a variable `time` does not matter when the program only uses utime
@@ -6435,9 +6890,9 @@ steami_screen.begin()
 
 steami_screen.title('A')
 steami_screen.show()
-x, y = steami_screen.width, steami_screen.height
+sizes = [steami_screen.width for i in range(2)]
 `,
-    expectTypes: ['untranslatable_block'],
+    expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     regenExact: `from steami import Screen
 
@@ -6446,7 +6901,7 @@ steami_screen.begin()
 
 steami_screen.title('A')
 steami_screen.show()
-x, y = steami_screen.width, steami_screen.height
+sizes = [steami_screen.width for i in range(2)]
 `,
   },
   // steamicc/interfaces#343: a method named like a block that takes its name by its last part (`sleep`) was cut after
@@ -6814,8 +7269,8 @@ a, b = [sum for sum in range(3)], sum
 `,
     expectTypes: [],
     allowGeneric: true,
-    regenExact: `sum = 4
-a, b = [sum for sum in range(3)], sum
+    regenExact: `sum2 = 4
+a, b = [sum for sum in range(3)], sum2
 `,
   },
   {
@@ -6825,8 +7280,8 @@ a, b = (lambda sum: sum + 1), sum
 `,
     expectTypes: [],
     allowGeneric: true,
-    regenExact: `sum = 4
-a, b = (lambda sum: sum + 1), sum
+    regenExact: `sum2 = 4
+a, b = lambda sum: sum + 1, sum2
 `,
   },
   // steamicc/interfaces#343: a comment inside the brackets of an expression: the operand after it was lost
@@ -8612,6 +9067,20 @@ try {
   console.log(`${readIntoDefault ? 'PASS' : 'FAIL'} toolbox: the samples block holds a buffer of 1600 samples`);
   if (!readIntoDefault) failed += 1;
 
+  // The blocks of the comparisons made by the conversion have the colour of the others and speak the language of the page.
+  const comparisons = await tab.evaluate(`(() => {
+    const ws = Blockly.getMainWorkspace();
+    SteamiRoundTrip.toBlocks('x = 1 < 2 < 3\\ny = 1 in [1]\\nz = 1 < 2\\n');
+    const [chain] = ws.getBlocksByType('logic_compare_2');
+    const [inside, simple] = ws.getBlocksByType('logic_compare');
+    return {colour: chain?.getColour(), same: chain?.getColour() === simple?.getColour(), text: inside?.getField('OP').getText()};
+  })()`);
+  const comparisonsOk = comparisons.same && ['est dans', 'is in'].includes(comparisons.text);
+  console.log(`${comparisonsOk ? 'PASS' : 'FAIL'} the comparison blocks of the conversion have their colour and their words`);
+  if (!comparisonsOk) {
+    console.log(' ', comparisons);
+    failed += 1;
+  }
   // The pin block is offered in a « set variable » block named like the variable of the other pin blocks, and alone
   // (steamicc/interfaces#333).
   const pinInVariable = await tab.evaluate(`(() => {
@@ -8755,7 +9224,8 @@ print(tous(1, 2))
   })()`);
   const overridden = ['determineSubscriptExpressionBlockType', 'determineGlobalBlockType',
     'determineStringLiteralBlockType', 'determineIdentifierBlockType', 'determineTupleBlockType',
-    'determineCallExpressionBlockType', 'determineKeywordArgumentBlockType'];
+    'determineCallExpressionBlockType', 'determineKeywordArgumentBlockType',
+    'determineUnaryExpressionBlockType', 'determineAugmentedAssignmentBlockType', 'detectForStatementBlockType'];
   const unwarned = overridden.filter(name => !missing.some(w => w.includes(name)));
   console.log(`${unwarned.length === 0 ? 'PASS' : 'FAIL'} a missing Python2Blocks override warns`);
   if (unwarned.length) {

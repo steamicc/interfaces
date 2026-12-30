@@ -993,6 +993,7 @@ function getSteamiState() {
 			consumedInstances: new Set(),
 			consumedTimeImport: false,
 			consumedSteamiModule: false,
+			consumedMathNames: new Set(),
 		};
 		p2b.interface_specific_end.steamiCleanup = () => cleanupSteamiBoilerplate(p2b);
 		p2b.interface_specific_end.steamiTrailingStatements = () => absorbTrailingStatements(p2b);
@@ -1108,6 +1109,7 @@ function cleanupSteamiBoilerplate(p2b) {
 	const steamiImport = (code) => parseFromImport(code, ['steami', 'steami_screen']);
 	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
 	const machineImport = (code) => parseFromImport(code, ['machine']);
+	const mathImport = (code) => parseFromImport(code, ['math', 'random']);
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
 		if (m && STEAMI_EXPORT_NAMES.has(m[2]) && state.consumedInstances.has(m[1])) return true;
@@ -1117,6 +1119,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (code === 'import time' || code === 'import utime' || timeImport(code)) return true;
 		// the import of `Pin` the pin blocks write themselves: not a use of the name
 		if (state.consumedPinImport && machineImport(code)?.names.some((n) => n.name === 'Pin')) return true;
+		if (state.consumedMathNames.size && mathImport(code)) return true;
 		return false;
 	};
 
@@ -1235,6 +1238,11 @@ function cleanupSteamiBoilerplate(p2b) {
 		const fromTime = timeImport(code);
 		if (fromTime && state.consumedTimeImport) {
 			pruneImport(block, fromTime, timeNameUnused);
+		}
+		// the blocks import math and random themselves
+		const fromMath = mathImport(code);
+		if (fromMath && state.consumedMathNames.size) {
+			pruneImport(block, fromMath, ({ bound }) => state.consumedMathNames.has(bound) && !otherReferences(bound));
 		}
 		// `from machine import Pin`: the pin blocks import it again, other names stay
 		const fromMachine = machineImport(code);
@@ -1847,6 +1855,55 @@ function steamiAssignment(node, p2b) {
 }
 
 utils.assignmentInterceptors.push(steamiAssignment);
+
+/** The names of `a, b` before `=` or `in`, or null: fewer than two, something else than a name, an instance or a function of the program. */
+function unpackedNames(pattern, p2b) {
+	if (!['pattern_list', 'tuple_pattern'].includes(pattern?.type)) return null;
+	const names = pattern.children.filter((child) => ![',', '(', ')', 'comment'].includes(child.type));
+	const reserved = reservedPythonWords();
+	const plain = names.length > 1 && names.every((name) => name.type === 'identifier' && name.text !== 'on_start' && !reserved.has(name.text)
+		&& !Object.hasOwn(p2b._classes || {}, name.text) && !Object.hasOwn(p2b._functions || {}, name.text));
+	return plain ? names : null;
+}
+
+/** The block of a group of two values or more, or null: `(1,)`, `()` and `(*a, b)` have none. */
+function tupleBlock(node) {
+	const items = (node.children || []).filter((child) => !['(', ')', ',', 'comment'].includes(child.type));
+	if (items.length < 2 || items.some((item) => ['list_splat', 'yield', 'named_expression'].includes(item.type))) return null;
+	return { ...makeBlock('variables_tuple', {}, Object.fromEntries(items.map((item, i) => ['ITEM' + i, item]))), mutations: { items: items.length } };
+}
+
+// `a, b = value`: the block that sets several variables.
+utils.assignmentInterceptors.push((node, p2b) => {
+	if (node.children?.length !== 3 || node.children[1]?.type !== '=') return null;
+	const names = unpackedNames(node.children[0], p2b);
+	if (!names || node.children[2].type === 'assignment') return null;
+	const inputs = Object.fromEntries(names.map((name, i) => ['ITEM' + i, name]));
+	return { ...makeBlock('variables_set_tuple', {}, { VALUE: node.children[2], ...inputs }), mutations: { items: names.length } };
+});
+
+// `for a, b in list:`: a loop with one variable for each value of an item.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.detectForStatementBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('detectForStatementBlockType');
+	if (typeof generic === 'function' && !generic.steamiSeveralVariables) {
+		const severalVariables = function (node, ...rest) {
+			const inIndex = node.children.findIndex((child) => child.type === 'in');
+			const names = unpackedNames(node.children[inIndex - 1], this);
+			const body = node.children.find((child) => child.type === 'block');
+			if (!names || !body || node.children.some((child) => child.type === 'else_clause')) return generic.call(this, node, ...rest);
+			const fields = {};
+			names.forEach((name, i) => {
+				const id = this.getVariableID(name.text) || this.declareBlocklyVariable(name.text, null);
+				fields['VAR' + i] = { name: 'VAR' + i, id, value: name.text };
+			});
+			return { ...makeBlock('loops_steami_forEachValues', fields, { LIST: node.children[inIndex + 1] }), mutations: { items: names.length }, statements: { DO: body } };
+		};
+		severalVariables.steamiSeveralVariables = true;
+		p2b.detectForStatementBlockType = severalVariables;
+	}
+}
 
 // Steami board methods, called on `Steami` (from steami import Steami) or on
 // `steami.Steami` (import steami).
@@ -2985,15 +3042,13 @@ wrapPrototype('name', function (type, identifier, values, mutations, statementsN
 		() => makeBlock('communication_steami_radio_name'));
 });
 
-// The radio activity block: `steami_radio.show_activity(screen)`, written as the block writes it. Its generator also
-// writes the screen init, so it has its own translation (and is an authorized block): the learned translation of a
+// The radio activity block: `radio.show_activity(screen)`, whatever the names of the radio and the screen. Its generator
+// also writes the screen init, so it has its own translation (and is an authorized block): the learned translation of a
 // block ignores the inits of the block in the next pass, and the screen blocks of the program would stay code
-// (steamicc/interfaces#224). The radio is checked by its name only, not as an instance: the learned blocks of the
-// radio (config, send...) make the next pass ignore the radio's own init, so `steami_radio` is not an instance in
-// that pass (requiring it brings back the learned translation of radio-message-blocks). The block writes its own
-// radio init; the tests pin the odd cases (no init, two constructors, raw code using the radio).
+// (steamicc/interfaces#224). The receiver is checked like the one of the message blocks (isRadioMessageReceiver): the
+// name `steami_radio` is enough, the tests pin the odd cases (no init, two constructors, raw code using the radio).
 wrapPrototype('show_activity', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	if (!isStatementContext(parent) || identifier !== 'steami_radio') return null;
+	if (!isStatementContext(parent) || !isRadioMessageReceiver(identifier)) return null;
 	const args = allCallArgs(statementsNode);
 	if (args.length < 1 || args.length > 2 || args[0].type !== 'identifier' || lostArguments(statementsNode)) return null;
 	const screen = args[0].text;
@@ -3007,11 +3062,10 @@ wrapPrototype('show_activity', function (type, identifier, values, mutations, st
 	return makeBlock('communication_steami_radioShowActivity', { STATE: state });
 });
 
-// The radio message blocks (send, send_value). Their generators take any expression in each socket (a cipher of a
+// The radio message blocks (set_group, send, send_value). Their generators take any expression in each socket (a cipher of a
 // text, the text of a key...), which a learned translation cannot read back: it would leave the call generic, and drag
-// the radio's import and init into generic code (steamicc/interfaces#226). Like show_activity, the radio is checked by
-// the name the block writes as well as by its class: after the learned blocks of the radio (config...) the next pass
-// ignores the radio's own init.
+// the radio's import and init into generic code (steamicc/interfaces#226). The radio is checked by the name the
+// block writes as well as by its class: a learned block of the radio makes the next pass ignore the radio's own init.
 function isRadioMessageReceiver(identifier) {
 	return identifier === 'steami_radio' || steamiClassInfo(identifier, currentCallNode)?.shortName === 'Radio';
 }
@@ -3038,6 +3092,13 @@ function radioMessageArgs(identifier, statementsNode, parent, params) {
 	if (!isStatementContext(parent) || !isRadioMessageReceiver(identifier) || lostArguments(statementsNode)) return null;
 	return bindArgs(statementsNode, params);
 }
+
+wrapPrototype('set_group', function (type, identifier, values, mutations, statementsNode, statement, parent) {
+	const a = radioMessageArgs(identifier, statementsNode, parent, ['group']);
+	if (!a) return null;
+	markInstanceUsed(identifier);
+	return makeBlock('communication_steami_radioConfig', {}, { GROUP: a.group });
+});
 
 wrapPrototype('send', function (type, identifier, values, mutations, statementsNode, statement, parent) {
 	const a = radioMessageArgs(identifier, statementsNode, parent, ['message']);
@@ -3318,6 +3379,90 @@ function fromMathBinds(code, name) {
 	});
 }
 
+// The functions of math and random with a block, and the number of arguments that the block takes; the constants of math.
+const MODULE_FUNCTIONS = {
+	math: { sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, sqrt: 1, exp: 1, log: 1, log10: 1, floor: 1, ceil: 1, fabs: 1, atan2: 2, isnan: 1 },
+	random: { choice: 1, randint: 2, random: 0 },
+};
+const MODULE_CONSTANTS = { math: new Set(['pi', 'e']) };
+
+/**
+ * The module and the name in it of a name that the program imports from math or random (`from math import cos`, also with
+ * `as`), or null: a name bound a second time by the program, or hidden by a function, has another meaning.
+ */
+function importedMathName(bound, node, p2b) {
+	const analysis = getSteamiClassAnalysis(p2b);
+	if (!analysis || analysis.moduleBindingCount(bound) !== 1 || analysis.isShadowed(bound, node)) return null;
+	for (const statement of p2b._moduleChildren || []) {
+		if (statement.type !== 'import_from_statement') continue;
+		const parsed = parseFromImport(statement.text.replace(/\s*\n\s*/g, ' '), Object.keys(MODULE_FUNCTIONS));
+		const found = parsed?.names.find((item) => item.bound === bound);
+		if (found) return { module: parsed.module, name: found.name };
+	}
+	return null;
+}
+
+/** `module.name` in place of an imported name. */
+function moduleAttribute(node, { module, name }) {
+	const attribute = Object.create(node);
+	const part = (type, text, children = []) => {
+		const made = type === 'attribute' ? attribute : Object.create(node);
+		for (const [key, value] of Object.entries({ type, text, children, namedChildren: children.filter((child) => child.type !== '.') })) {
+			Object.defineProperty(made, key, { value, enumerable: true });
+		}
+		return made;
+	};
+	return part('attribute', `${module}.${name}`, [part('identifier', module), part('.', '.'), part('identifier', name)]);
+}
+
+const consumeMathName = (name) => getSteamiState()?.consumedMathNames.add(name);
+
+// `from math import cos` then `cos(a)`: the block of `math.cos(a)`, which imports math itself. A function without a block
+// stays code, with its import (steamicc/interfaces#424).
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node?.children?.[0];
+	if (callee?.type === 'attribute' && callee.text === 'math.atan2' && mathImports(p2b.code, 'module') && !isMathNameRebound(p2b.code, 'math')) {
+		const [y, x, ...others] = callArgs(node);
+		return x && !others.length && !lostArguments([y, x]) ? makeBlock('math_atan2_rad', {}, { X: x, Y: y }) : null;
+	}
+	if (callee?.type !== 'identifier') return null;
+	const imported = importedMathName(callee.text, node, p2b);
+	const args = callArgs(node);
+	if (!imported || MODULE_FUNCTIONS[imported.module][imported.name] !== args.length || !Object.hasOwn(MODULE_FUNCTIONS[imported.module], imported.name)
+		|| lostArguments(args) || args.some((arg) => arg.type === 'keyword_argument')) return null;
+	let block;
+	if (imported.name === 'isnan') block = makeBlock('math_steami_isNaN', {}, { NUM: args[0] });
+	else if (imported.name === 'atan2') block = makeBlock('math_atan2_rad', {}, { X: args[1], Y: args[0] });
+	else {
+		const call = Object.create(node);
+		const attribute = moduleAttribute(callee, imported);
+		Object.defineProperty(call, 'children', { value: [attribute, ...node.children.slice(1)], enumerable: true });
+		Object.defineProperty(call, 'text', { value: attribute.text + node.text.slice(callee.text.length), enumerable: true });
+		block = p2b.determineCallExpressionBlockType(call, parent);
+	}
+	// without a block of its own, the call would name a module that the program does not import
+	if (!block || /^(call_expression|untranslatable)/.test(block.type)) return null;
+	consumeMathName(callee.text);
+	return block;
+});
+
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineIdentifierBlockType;
+	if (typeof generic === 'function' && !generic.steamiMathConstants) {
+		const mathConstants = function (node, ...rest) {
+			const imported = typeof node?.text === 'string' ? importedMathName(node.text, node, this) : null;
+			if (!imported || !MODULE_CONSTANTS[imported.module]?.has(imported.name)) return generic.call(this, node, ...rest);
+			const block = this.determineAttributeBlockType(moduleAttribute(node, imported), ...rest);
+			if (block?.type !== 'math_constant') return generic.call(this, node, ...rest);
+			consumeMathName(node.text);
+			return block;
+		};
+		mathConstants.steamiMathConstants = true;
+		p2b.determineIdentifierBlockType = mathConstants;
+	}
+}
+
 utils.callInterceptors.push((node, parent, p2b) => {
 	const callee = node?.children?.[0];
 	const name = callee?.type === 'identifier' ? callee.text : null;
@@ -3401,6 +3546,190 @@ function intIndex(node) {
 	return { where: 'FROM_START', at: args[0] };
 }
 
+// Functions whose result is an integer, by their full name.
+const INTEGER_FUNCTIONS = new Set(['len', 'int', 'ord', 'random.randint', 'random.randrange', 'random.getrandbits', 'math.floor', 'math.ceil',
+	'time.ticks_ms', 'time.ticks_us', 'time.ticks_diff', 'time.ticks_add', 'utime.ticks_ms', 'utime.ticks_us', 'utime.ticks_diff', 'utime.ticks_add']);
+const INTEGER_OPERATORS = new Set(['+', '-', '*', '//', '%', '&', '|', '^', '<<', '>>']);
+
+/**
+ * What the program gives to each name, whatever the function it is in: two variables of the same name are one. A value
+ * is a node, `{ item: node }` (an item of this value), `{ parameter, of }`, `{ imported }`, 'integer' or 'unknown'.
+ */
+function namesOfProgram(p2b) {
+	const known = p2b._steamiNames;
+	if (known && known.program === p2b._moduleChildren) return known;
+	const names = { program: p2b._moduleChildren, values: new Map(), calls: new Map(), escaped: new Set() };
+	const give = (name, value) => names.values.set(name, [...(names.values.get(name) || []), value]);
+	const giveAll = (target, value) => {
+		const targets = [];
+		getTargetIdentifiers(target, targets);
+		for (const name of targets) give(name, value);
+	};
+	const elements = (node) => node.children.filter((child) => !['(', ')', '[', ']', ',', 'comment'].includes(child.type));
+	const giveValue = (target, value) => {
+		if (target.type === 'identifier') {
+			give(target.text, value);
+			return;
+		}
+		const [targets, parts] = [target, value].map((node) => (/^(pattern_list|tuple_pattern|expression_list|tuple)$/.test(node.type) ? elements(node) : []));
+		if (targets.length && targets.length === parts.length && targets.every((child) => child.type === 'identifier')) {
+			targets.forEach((child, i) => give(child.text, parts[i]));
+		} else giveAll(target, 'unknown');
+	};
+	const loop = (target, sequence) => {
+		const callee = sequence?.type === 'call' ? sequence.children[0].text : null;
+		if (callee === 'range' && target.type === 'identifier') give(target.text, { builtin: 'range' });
+		else if (callee === 'enumerate' && /^(pattern_list|tuple_pattern)$/.test(target.type) && elements(target)[0].type === 'identifier') {
+			const [index, ...others] = elements(target);
+			give(index.text, { builtin: 'enumerate' });
+			for (const other of others) giveAll(other, 'unknown');
+		} else if (['list', 'tuple'].includes(sequence?.type) && target.type === 'identifier') {
+			for (const element of elements(sequence)) give(target.text, element);
+		} else giveAll(target, 'unknown');
+	};
+	const walk = (node, parent) => {
+		const children = node.children || [];
+		if (node.type === 'assignment') {
+			const equal = children.findIndex((child) => child.type === '=');
+			if (equal > 0) giveValue(children[0], children[children.length - 1]);
+		} else if (node.type === 'augmented_assignment') {
+			const operator = children[1].text.slice(0, -1);
+			giveAll(children[0], INTEGER_OPERATORS.has(operator) ? children[children.length - 1] : 'unknown');
+		} else if (node.type === 'named_expression') {
+			giveAll(children[0], children[children.length - 1]);
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const start = children.findIndex((child) => child.type === 'for');
+			const middle = children.findIndex((child) => child.type === 'in');
+			loop(children[start + 1], children[middle + 1]);
+		} else if (node.type === 'function_definition' || node.type === 'lambda') {
+			const name = node.type === 'lambda' ? null : children.find((child) => child.type === 'identifier').text;
+			if (name) give(name, { definition: node });
+			const parameters = children.find((child) => /parameters$/.test(child.type));
+			const list = elements(parameters || { children: [] });
+			const plain = name && parent === null && list.every((child) => ['identifier', 'default_parameter'].includes(child.type));
+			const own = [];
+			getParamIdentifiers(parameters, own);
+			own.forEach((parameter, i) => give(parameter, plain
+				? { parameter, position: i, of: name, preset: list[i].type === 'default_parameter' ? list[i].children[list[i].children.length - 1] : null }
+				: 'unknown'));
+		} else if (node.type === 'class_definition') {
+			give(children.find((child) => child.type === 'identifier').text, 'unknown');
+		} else if (node.type === 'import_from_statement') {
+			const { module, names: imported } = importedNames(node);
+			for (const [local, original] of imported) give(local, { imported: `${module}.${original}` });
+			return;
+		} else if (node.type === 'import_statement') {
+			for (const child of children) {
+				if (child.type === 'dotted_name') give(child.text.split('.')[0], { module: child.text });
+				if (child.type === 'aliased_import') give(child.children[child.children.length - 1].text, { module: child.children[0].text });
+			}
+			return;
+		} else if (node.type === 'delete_statement') {
+			// `del l[i]` reads i, `del i` removes it
+			for (const child of children) giveAll(child.type === 'expression_list' ? { ...child, type: 'pattern_list' } : child, 'unknown');
+		} else if (['as_pattern_target', 'case_pattern'].includes(node.type)) {
+			const inside = (child) => {
+				if (child.type === 'identifier') give(child.text, 'unknown');
+				(child.children || []).forEach(inside);
+			};
+			inside(node);
+		} else if (node.type === 'call' && children[0].type === 'identifier') {
+			names.calls.set(children[0].text, [...(names.calls.get(children[0].text) || []), node]);
+		} else if (node.type === 'identifier') {
+			const definition = parent?.type === 'function_definition';
+			const callee = parent?.type === 'call' && parent.children[0] === node;
+			const label = ['attribute', 'keyword_argument'].includes(parent?.type) && (parent.children[0] === node) === (parent.type === 'keyword_argument');
+			if (!definition && !callee && !label) names.escaped.add(node.text);
+		}
+		for (const child of children) walk(child, node);
+	};
+	for (const child of p2b._moduleChildren || []) walk(child, null);
+	p2b._steamiNames = names;
+	return names;
+}
+
+/** The module and the names, [local, original], of `from module import name, other as local`. */
+function importedNames(node) {
+	const at = node.children.findIndex((child) => child.type === 'import');
+	const names = [];
+	for (const child of node.children.slice(at + 1)) {
+		if (child.type === 'dotted_name') names.push([child.text, child.text]);
+		if (child.type === 'aliased_import') names.push([child.children[child.children.length - 1].text, child.children[0].text]);
+	}
+	return { module: node.children[1].text, names };
+}
+
+/** The full name of what is called, `len` or `random.randint`, or null when the program gives the name another meaning. */
+function calledFunction(callee, names) {
+	if (callee.type === 'identifier') {
+		const values = names.values.get(callee.text);
+		if (!values) return callee.text;
+		return values.length === 1 ? values[0].imported || null : null;
+	}
+	if (callee.type !== 'attribute' || callee.children[0].type !== 'identifier') return null;
+	const values = names.values.get(callee.children[0].text);
+	return values?.length === 1 && values[0].module ? `${values[0].module}.${callee.children[2].text}` : null;
+}
+
+/** True when an expression can only be an integer: every value that the program gives to its variables is one. */
+function isSurelyInteger(node, p2b, seen = new Set()) {
+	const names = namesOfProgram(p2b);
+	const all = (nodes) => nodes.every((child) => isSurelyInteger(child, p2b, seen));
+	const n = unwrapParens(node);
+	const children = (n?.children || []).filter((child) => child.type !== 'comment');
+	switch (n?.type) {
+		case 'integer': return true;
+		case 'unary_operator': return all([children[1]]);
+		case 'binary_operator': return INTEGER_OPERATORS.has(children[1].text) && all([children[0], children[2]]);
+		case 'conditional_expression': return all([children[0], children[4]]);
+		case 'assignment': return all([children[children.length - 1]]);
+		case 'call': {
+			const name = calledFunction(children[0], names);
+			const args = callArgs(n);
+			if (['abs', 'min', 'max'].includes(name)) return args.length > (name === 'abs' ? 0 : 1) && all(args);
+			return name === 'round' ? args.length === 1 : INTEGER_FUNCTIONS.has(name);
+		}
+		case 'identifier': break;
+		default: return false;
+	}
+	if (seen.has(n.text)) return true;
+	seen.add(n.text);
+	const values = names.values.get(n.text) || [];
+	return values.length > 0 && values.every((value) => {
+		if (value.builtin) return !names.values.has(value.builtin);
+		if (value.of) return parameterValues(value, names).every((given) => given && isSurelyInteger(given, p2b, seen));
+		return !!value.type && isSurelyInteger(value, p2b, seen);
+	});
+}
+
+/** The values that the calls of the program give to a parameter; null for one that is not known. */
+function parameterValues({ parameter, position, of, preset }, names) {
+	const calls = names.calls.get(of) || [];
+	if (!calls.length || names.escaped.has(of) || names.values.get(of).length !== 1) return [null];
+	return calls.map((call) => {
+		const args = callArgs(call);
+		if (args.some((arg) => ['list_splat', 'dictionary_splat'].includes(arg.type))) return null;
+		const named = args.find((arg) => arg.type === 'keyword_argument' && arg.children[0].text === parameter);
+		if (named) return named.children[2];
+		const plain = args.filter((arg) => arg.type !== 'keyword_argument');
+		return plain[position] || preset;
+	});
+}
+
+/**
+ * Position of an index that is not a literal, or null: `int(expression)`, or an integer, which int() does not change
+ * (steamicc/interfaces#430). A dictionary has keys, not positions.
+ */
+function computedIndex(list, index, p2b) {
+	const position = intIndex(index);
+	if (position || !index) return position;
+	// `+1`, `int(2)`: the block would hold a number, and write l[1]
+	if (!/[A-Za-z_]/.test(index.text.replace(/\bint\b/g, ''))) return null;
+	const values = list.type === 'identifier' ? namesOfProgram(p2b).values.get(list.text) || [] : [];
+	if (values.some((value) => /^dictionary/.test(value.type) || (value.type === 'call' && /dict$/i.test(value.children[0].text)))) return null;
+	return isSurelyInteger(index, p2b) ? { where: 'FROM_START', at: index } : null;
+}
+
 /** The block of an item of `list` at `position`: read (lists_getIndex, text_charAt) or written (lists_setIndex). */
 function itemBlock(type, list, position, extra = {}) {
 	const listInput = type === 'lists_setIndex' ? 'LIST' : 'VALUE';
@@ -3444,7 +3773,7 @@ function itemBlock(type, list, position, extra = {}) {
 			if (index.type === 'string') return list.type === 'call' ? this.untranslatableExpression(node) : generic.call(this, node, ...rest);
 			const literal = literalIndex(index);
 			if (literal && (list.type === 'identifier' || list.type === 'string')) return generic.call(this, node, ...rest);
-			const position = literal || intIndex(index);
+			const position = literal || computedIndex(list, index, this);
 			if (!position || !['identifier', 'subscript'].includes(list.type)) return this.untranslatableExpression(node);
 			if (list.type === 'identifier' && this._variables[list.text]?.type === 'string') {
 				return itemBlock('text_charAt', list, position);
@@ -3468,7 +3797,7 @@ utils.assignmentInterceptors.push((node, p2b) => {
 	if (index.type === 'string') return null;
 	const literal = literalIndex(index);
 	if (literal && list.type === 'identifier') return null;
-	const position = literal || intIndex(index);
+	const position = literal || computedIndex(list, index, p2b);
 	if (!position || !['identifier', 'subscript'].includes(list.type)) return p2b.untranslatableBlock(node);
 	return itemBlock('lists_setIndex', list, position, { fields: { MODE: 'SET' }, statementsNode: { TO: value } });
 });
@@ -3487,7 +3816,7 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	if (args.length === 0) {
 		position = { where: 'LAST' };
 	} else {
-		position = intIndex(args[0]);
+		position = computedIndex(list, args[0], p2b);
 		const literal = literalIndex(args[0]);
 		// pop(-1) is written « depuis la fin » n° 0, which the block writes as pop(-1)
 		if (literal?.where === 'LAST') position = { where: 'FROM_END', at: numNode(0) };
@@ -3498,7 +3827,7 @@ utils.callInterceptors.push((node, parent, p2b) => {
 	const standAlone = parent?.type === 'block' || parent?.type === 'statement'
 		|| (parent?.type === 'expression_statement' && parent.children?.[0]?.text === node.text);
 	if (standAlone) {
-		if (!intIndex(args[0])) return null;
+		if (!computedIndex(list, args[0], p2b) || literalIndex(args[0])) return null;
 		return itemBlock('lists_getIndex', list, position, { fields: { MODE: 'REMOVE' }, mutations: { statement: 'true', mode: 'true' } });
 	}
 	if (!position) return p2b.untranslatableExpression(node);
@@ -3575,13 +3904,62 @@ function formatTemplateValue(node) {
 	// the escape sequences are inside the string_content parts: read the text of the literal itself
 	if (!parts.slice(1, -1).every((part) => part.type === 'string_content')) return null;
 	const content = parts.slice(1, -1).map((part) => part.text).join('');
-	if (raw) return content;
+	return raw ? content : decodeTemplate(content);
+}
+
+function decodeTemplate(content) {
 	let supported = true;
 	const text = content.replace(/\\([\s\S])/g, (escape) => {
 		if (!(escape in TEMPLATE_ESCAPES)) supported = false;
 		return TEMPLATE_ESCAPES[escape] ?? escape;
 	});
 	return supported ? text : null;
+}
+
+// The items of the text join that says an f-string, or texts written side by side (`'a' f'{x}'`), like the ones of a
+// format(): the texts, the values, and the decimals block around a value for `{x:.Nf}`. Null for what the blocks cannot
+// say (`{x!r}`, `{x=}`, any other format, an escape that the text block does not write, bytes): the text stays code
+// (steamicc/interfaces#428).
+function joinedTextItems(node) {
+	const items = [];
+	let text = '';
+	const endText = () => {
+		if (text !== '') items.push({ ...templateTextNode(text), joinedText: text });
+		text = '';
+	};
+	for (const string of node.type === 'concatenated_string' ? node.children : [node]) {
+		if (string.type === 'comment') return null;
+		const parts = string.children || [];
+		const prefix = /^([rRuUfF]*)("|'|"""|''')$/.exec(parts[0]?.text || '')?.[1];
+		if (prefix === undefined || parts[parts.length - 1]?.type !== 'string_end') return null;
+		for (const part of parts.slice(1, -1)) {
+			if (part.type === 'string_content') {
+				const content = /r/i.test(prefix) ? part.text : decodeTemplate(part.text);
+				if (content === null) return null;
+				text += /f/i.test(prefix) ? content.replace(/([{}])\1/g, '$1') : content;
+				continue;
+			}
+			if (part.type !== 'interpolation') return null;
+			const [value, ...rest] = part.children.filter((child) => child.type !== '{' && child.type !== '}');
+			if (!value || rest.length > 1 || ['expression_list', 'yield', 'list_splat', 'comment'].includes(value.type)) return null;
+			const format = rest[0]?.text ?? '';
+			const decimals = /^:\.([0-6])f$/.exec(format)?.[1];
+			if (format !== '' && format !== '!s' && decimals === undefined) return null;
+			endText();
+			items.push(decimals === undefined ? value : decimalsNode(value, decimals));
+		}
+	}
+	endText();
+	return items;
+}
+
+function joinedTextBlock(node) {
+	const items = joinedTextItems(node);
+	if (!items) return null;
+	// a text alone, without any value
+	if (items.every((item) => item.joinedText)) return makeBlock('text', { TEXT: items[0]?.joinedText ?? '' });
+	if (items.length === 1 && items[0].type === 'learned_block') return items[0].block;
+	return utils.prototypeBlocks['text_join_simple']('text_join', null, null, null, items, null);
 }
 
 // A text of the template, as a text block when it holds a character that a program writes with an escape.
@@ -3618,6 +3996,10 @@ function hasEscapedText(node) {
 	return (node.children || []).some((child) => child.type === 'string'
 		&& child.children?.[1]?.children?.some((part) => part.type === 'escape_sequence'));
 }
+// The shared translation reads the first text of an f-string only: `print(x + f'\n{y}')` lost y.
+function holdsFString(node) {
+	return (node.type === 'string_start' && /f/i.test(node.text)) || (node.children || []).some(holdsFString);
+}
 function isValueThenNewlines(node) {
 	const [value, operator, text] = node.children || [];
 	const parts = text?.type === 'string' ? text.children?.[1]?.children : null;
@@ -3632,7 +4014,7 @@ if (typeof sharedPrint === 'function') {
 		// the join: `print('a\tb' + str(n))` became `print(str(n) + '\n')`. Any
 		// other join is printed as it is.
 		const joined = statementsNode?.length === 1 && statementsNode[0]?.type === 'binary_operator' ? statementsNode[0] : null;
-		if (joined && hasEscapedText(joined) && !isValueThenNewlines(joined)) {
+		if (joined && (holdsFString(joined) || (hasEscapedText(joined) && !isValueThenNewlines(joined)))) {
 			return {
 				type: 'communication_serialWrite',
 				fields: {},
@@ -3656,11 +4038,51 @@ if (typeof sharedPrint === 'function') {
 	};
 }
 
+// Options of the comparison blocks (the last four are offered in Python only).
+const COMPARISON_OPTIONS = {
+	'==': 'EQ', '!=': 'NEQ', '<': 'LT', '<=': 'LTE', '>': 'GT', '>=': 'GTE', is: 'IS', 'is not': 'ISNOT', in: 'IN', 'not in': 'NOTIN',
+};
+
+/** The values and the operators of a comparison: `is not` and `not in` are one operator, in one or two nodes. */
+function comparisonParts(node) {
+	const operands = [];
+	const operators = [];
+	let words = [];
+	for (const child of node.children) {
+		if (child.type === 'comment') continue;
+		if (Object.hasOwn(COMPARISON_OPTIONS, child.type) || child.type === 'not') {
+			words.push(child.text);
+			continue;
+		}
+		if (words.length) operators.push(words.join(' '));
+		words = [];
+		operands.push(child);
+	}
+	return { operands, operators };
+}
+
+/** A value of a comparison without its parentheses: the block writes them again where Python needs them. */
+function comparisonOperand(node) {
+	const inner = unwrapParens(node);
+	return ['identifier', 'integer', 'float', 'call', 'attribute', 'binary_operator', 'unary_operator', 'subscript', 'comparison_operator',
+		'boolean_operator', 'not_operator'].includes(inner?.type) ? inner : node;
+}
+
 utils.binaryExpressionInterceptors.push((node, p2b) => {
-	// A comparison block is binary. Keep chained comparisons as Python so
-	// each middle operand is evaluated once and later operands short-circuit.
-	if (node.type === 'comparison_operator' && node.children.length > 3) {
-		return p2b.untranslatableExpression({ ...node, text: `(${node.text})` });
+	if (node.type === 'comparison_operator') {
+		const { operands, operators } = comparisonParts(node);
+		const names = operators.map((operator) => COMPARISON_OPTIONS[operator]);
+		// `a < b < c`: the block of two comparisons writes it as it is, so its middle operand is evaluated once and the
+		// last one only if needed. A longer chain has no block: code.
+		if (operators.length === 2 && names.every(Boolean)) {
+			const [A, B, C] = operands.map(comparisonOperand);
+			return makeBlock('logic_compare_2', { OP0: names[0], OP1: names[1] }, { A, B, C });
+		}
+		if (operators.length > 1) return p2b.untranslatableExpression({ ...node, text: `(${node.text})` });
+		if (['IN', 'NOTIN'].includes(names[0])) {
+			const [A, B] = operands.map(comparisonOperand);
+			return makeBlock('logic_compare', { OP: names[0] }, { A, B });
+		}
 	}
 	// Integer quotient: a dedicated block.
 	if (node.children?.[1]?.text === '//') {
@@ -3677,9 +4099,117 @@ utils.binaryExpressionInterceptors.push((node, p2b) => {
 	return null;
 });
 
+// `-x`, `-(a + b)`: the opposite, an option of the maths block. A negative number is a number block (shared
+// translation). The input of the block takes a number: the opposite of a condition stays code, as `+x` and `~x`.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineUnaryExpressionBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineUnaryExpressionBlockType');
+	if (typeof generic === 'function' && !generic.steamiOpposite) {
+		const opposite = function (node, ...rest) {
+			const parts = (node.children || []).filter((child) => child.type !== 'comment');
+			const value = unwrapParens(parts[1]);
+			if (parts.length !== 2 || parts[0].type !== '-' || ['integer', 'float'].includes(parts[1].type)
+				|| !['identifier', 'call', 'attribute', 'subscript', 'binary_operator', 'unary_operator', 'integer', 'float'].includes(value?.type)) {
+				return generic.call(this, node, ...rest);
+			}
+			return makeBlock('math_single', { OP: 'NEG' }, { NUM: value });
+		};
+		opposite.steamiOpposite = true;
+		p2b.determineUnaryExpressionBlockType = opposite;
+	}
+}
+
+// Calls that give a new list, set...: `x *= 2` changes such an object itself.
+const MUTABLE_CONSTRUCTORS = new Set(['list', 'sorted', 'set', 'dict', 'bytearray', 'array', 'deque']);
+
+/** True when a variable of the program may hold an object that `x *= y` or `x -= y` changes in place (a list, a set...). */
+function mayHoldMutable(name, p2b) {
+	const values = [];
+	let unknown = false;
+	const functions = new Set();
+	const walk = (node) => {
+		if (node.type === 'function_definition' || node.type === 'lambda') {
+			if (node.type === 'function_definition') functions.add(node.children.find((child) => child.type === 'identifier')?.text);
+			const parameters = [];
+			getParamIdentifiers(node.children.find((child) => /parameters$/.test(child.type)), parameters);
+			if (parameters.includes(name)) unknown = true;
+		} else if (node.type === 'assignment' || node.type === 'named_expression') {
+			const targets = [];
+			getTargetIdentifiers(node.children[0], targets);
+			if (targets.includes(name)) {
+				if (node.children[0].type === 'identifier') values.push(node.children[node.children.length - 1]);
+				else unknown = true;
+			}
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const targets = [];
+			getTargetIdentifiers(node.children[node.children.findIndex((child) => child.type === 'for') + 1], targets);
+			// the numbers of range()
+			const sequence = node.children[node.children.findIndex((child) => child.type === 'in') + 1];
+			if (targets.includes(name) && !(sequence?.type === 'call' && sequence.children[0].text === 'range')) unknown = true;
+		}
+		for (const child of node.children || []) walk(child);
+	};
+	for (const child of p2b._moduleChildren || []) walk(child);
+	if (unknown) return true;
+	// what gives a number, a text or a condition, whatever the names in it
+	const immutable = (value) => {
+		const node = unwrapParens(value);
+		if (['integer', 'float', 'string', 'true', 'false', 'none', 'comparison_operator', 'not_operator', 'unary_operator'].includes(node?.type)) return true;
+		if (node?.type === 'identifier') return node.text === name;
+		if (node?.type === 'binary_operator') return ['/', '//', '%', '-', '**'].includes(node.children[1].type) || immutable(node.children[0]) && immutable(node.children[2]);
+		if (node?.type === 'conditional_expression') return immutable(node.children[0]) && immutable(node.children[node.children.length - 1]);
+		if (node?.type !== 'call') return false;
+		const callee = node.children[0];
+		return callee.type === 'attribute' || (callee.type === 'identifier' && !MUTABLE_CONSTRUCTORS.has(callee.text) && !functions.has(callee.text));
+	};
+	return !values.every(immutable);
+}
+
+/** True when the program gives a set to the variable. */
+function holdsSet(name, p2b) {
+	const gives = (node) => (node.type === 'assignment' && node.children[0].text === name
+		&& /^(\{(?![^{}]*:)|(frozen)?set\()/.test(node.children[node.children.length - 1].text))
+		|| (node.children || []).some(gives);
+	return (p2b._moduleChildren || []).some(gives);
+}
+
+// `x -= 1`, `x *= 2`, `x /= 2`, `x //= 2`, `x %= 2`: set the variable to `x - 1`... (`x += 1` has its own block). On a
+// list or a set, Python changes the object itself, which its other names see: such a statement stays code.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineAugmentedAssignmentBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineAugmentedAssignmentBlockType');
+	if (typeof generic === 'function' && !generic.steamiOperations) {
+		const operations = function (node, ...rest) {
+			const [target, operator, value] = (node.children || []).filter((child) => child.type !== 'comment');
+			const name = target?.text;
+			if (target?.type !== 'identifier' || !['-=', '*=', '/=', '//=', '%='].includes(operator?.type) || !value) return generic.call(this, node, ...rest);
+			// only a list has `*=`, only a set has `-=`: a parameter is a number for the others
+			if (operator.type === '*=' && mayHoldMutable(name, this)) return generic.call(this, node, ...rest);
+			if (operator.type === '-=' && holdsSet(name, this)) return generic.call(this, node, ...rest);
+			const derived = (type, text, children) => {
+				const made = Object.create(node);
+				for (const [key, own] of Object.entries({ type, text, children, namedChildren: children.filter((child) => /^[a-z]/.test(child.type)) })) {
+					Object.defineProperty(made, key, { value: own, enumerable: true });
+				}
+				return made;
+			};
+			const sign = (text) => derived(text, text, []);
+			const right = ['identifier', 'integer', 'float', 'call', 'attribute', 'subscript', 'parenthesized_expression'].includes(value.type)
+				? value : derived('parenthesized_expression', `(${value.text})`, [sign('('), value, sign(')')]);
+			const operation = derived('binary_operator', `${name} ${operator.type.slice(0, -1)} ${right.text}`, [target, sign(operator.type.slice(0, -1)), right]);
+			const id = this.getVariableID(name) || this.declareBlocklyVariable(name, null);
+			return makeBlock('variables_set', { VAR: { name: 'VAR', id, value: name } }, { VALUE: operation });
+		};
+		operations.steamiOperations = true;
+		p2b.determineAugmentedAssignmentBlockType = operations;
+	}
+}
+
 // Parenthesized comparisons, boolean operations and negations are operands of
 // the arithmetic and logic blocks (ast.unparse writes `a and (not b)`).
-utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_operator');
+utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_operator', 'unary_operator', 'conditional_expression');
 
 // `try: ... finally:` (e.g. turning the LED off) uses the finally option of the try block.
 utils.translateFinallyClause = true;
@@ -3853,6 +4383,9 @@ function decodePythonEscapes(text) {
 	if (typeof generic !== 'function') warnMissingOverride('determineStringLiteralBlockType');
 	if (typeof generic === 'function' && !generic.steamiKeepsQuotes) {
 		const keepsQuotes = function (node, ...rest) {
+			if (/f/i.test(node.children?.[0]?.type === 'string_start' ? node.children[0].text : '')) {
+				return joinedTextBlock(node) || this.untranslatableExpression(node);
+			}
 			const result = generic.call(this, node, ...rest);
 			// Line breaks alone between texts joined with + (steamicc/interfaces#164): the
 			// « saut de ligne » block is written "\n" and the join adds str() around it;
@@ -4095,7 +4628,7 @@ function screenColorTuples(p2b) {
 
 // An RGB tuple is the RGB colour block where the program uses it as a colour:
 // three numbers from 0 to 255, or, given to the colour input of a drawing, any
-// three numeric items. Other tuples stay code.
+// three numeric items. Any other tuple is the block of values put together.
 {
 	const p2b = window.Python2Blocks;
 	const generic = p2b?.determineTupleBlockType;
@@ -4110,7 +4643,7 @@ function screenColorTuples(p2b) {
 			if (isRgb) {
 				return makeBlock('display_steami_screenColorRgb', {}, { R: items[0], G: items[1], B: items[2] });
 			}
-			return generic.call(this, node, ...rest);
+			return tupleBlock(node) || generic.call(this, node, ...rest);
 		};
 		rgb.steamiScreenColors = true;
 		p2b.determineTupleBlockType = rgb;
@@ -4727,6 +5260,9 @@ function nestedFunctionsNeedOuterScope(node, p2b) {
 	const blockType = p2b?.getBlockType;
 	if (typeof blockType === 'function' && !blockType.steamiNestedFunctions) {
 		const keepsOuter = function (node, ...rest) {
+			// `return a, b`, `x = a, b`: a tuple without parentheses
+			if (node?.type === 'expression_list') return tupleBlock(node) || this.untranslatableExpression(node);
+			if (node?.type === 'concatenated_string') return joinedTextBlock(node) || this.untranslatableExpression(node);
 			const block = blockType.call(this, node, ...rest);
 			// only a function that becomes a procedure block: the functions that the blocks write themselves keep theirs
 			if (node?.type === 'function_definition' && /^procedures_def/.test(block?.type) && nestedFunctionsNeedOuterScope(node, this)) {
