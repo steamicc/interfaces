@@ -3042,15 +3042,13 @@ wrapPrototype('name', function (type, identifier, values, mutations, statementsN
 		() => makeBlock('communication_steami_radio_name'));
 });
 
-// The radio activity block: `steami_radio.show_activity(screen)`, written as the block writes it. Its generator also
-// writes the screen init, so it has its own translation (and is an authorized block): the learned translation of a
+// The radio activity block: `radio.show_activity(screen)`, whatever the names of the radio and the screen. Its generator
+// also writes the screen init, so it has its own translation (and is an authorized block): the learned translation of a
 // block ignores the inits of the block in the next pass, and the screen blocks of the program would stay code
-// (steamicc/interfaces#224). The radio is checked by its name only, not as an instance: the learned blocks of the
-// radio (config, send...) make the next pass ignore the radio's own init, so `steami_radio` is not an instance in
-// that pass (requiring it brings back the learned translation of radio-message-blocks). The block writes its own
-// radio init; the tests pin the odd cases (no init, two constructors, raw code using the radio).
+// (steamicc/interfaces#224). The receiver is checked like the one of the message blocks (isRadioMessageReceiver): the
+// name `steami_radio` is enough, the tests pin the odd cases (no init, two constructors, raw code using the radio).
 wrapPrototype('show_activity', function (type, identifier, values, mutations, statementsNode, statement, parent) {
-	if (!isStatementContext(parent) || identifier !== 'steami_radio') return null;
+	if (!isStatementContext(parent) || !isRadioMessageReceiver(identifier)) return null;
 	const args = allCallArgs(statementsNode);
 	if (args.length < 1 || args.length > 2 || args[0].type !== 'identifier' || lostArguments(statementsNode)) return null;
 	const screen = args[0].text;
@@ -3066,9 +3064,8 @@ wrapPrototype('show_activity', function (type, identifier, values, mutations, st
 
 // The radio message blocks (set_group, send, send_value). Their generators take any expression in each socket (a cipher of a
 // text, the text of a key...), which a learned translation cannot read back: it would leave the call generic, and drag
-// the radio's import and init into generic code (steamicc/interfaces#226). Like show_activity, the radio is checked by
-// the name the block writes as well as by its class: after the learned blocks of the radio (config...) the next pass
-// ignores the radio's own init.
+// the radio's import and init into generic code (steamicc/interfaces#226). The radio is checked by the name the
+// block writes as well as by its class: a learned block of the radio makes the next pass ignore the radio's own init.
 function isRadioMessageReceiver(identifier) {
 	return identifier === 'steami_radio' || steamiClassInfo(identifier, currentCallNode)?.shortName === 'Radio';
 }

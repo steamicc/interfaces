@@ -3756,6 +3756,26 @@ steami_radio.show_activity(steami_screen)
     regenMustInclude: ["steami_screen.value(5, unit='')\n", "steami_screen.face('happy', compact=False)\n"],
   },
   {
+    // The radio and the screen can have any name (steamicc/interfaces#432).
+    name: 'radio-activity-any-name',
+    code: `from steami import Radio, Screen, tone
+GROUPE = 4
+ecran = Screen()
+ecran.begin()
+radio = Radio()
+radio.set_group(GROUPE)
+radio.show_activity(ecran)
+while True:
+    ecran.clear()
+    ecran.title('Client')
+    ecran.show()
+    radio.send('ok')
+`,
+    expectTypes: ['communication_steami_radioShowActivity', 'communication_steami_radioConfig', 'display_steami_showTitle'],
+    regenMustInclude: ['steami_radio.set_group(GROUPE)\n', 'steami_radio.show_activity(steami_screen)\n', "    steami_radio.send('ok')\n"],
+    regenMustExclude: ['radio = steami_radio', 'ecran'],
+  },
+  {
     // steamicc/interfaces#228: Screen.scroll(text) is the « faire défiler le texte » block, a delay or a colour keep the call as code.
     name: 'scroll-text-block',
     code: `from steami import Screen
@@ -3852,15 +3872,17 @@ steami_radio.show_activity(steami_screen)
     regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.show_activity(steami_screen)\n'],
   },
   {
-    // Another name for the radio: no block writes it, the call is not the activity block.
-    name: 'radio-activity-other-radio-name',
-    code: `from steami import Radio
-from steami import Screen
+    // An object that is not a radio: the call is not the activity block.
+    name: 'radio-activity-of-another-object',
+    code: `from steami import Screen
+
+class Poste:
+    def show_activity(self, ecran):
+        pass
 
 steami_screen = Screen()
 steami_screen.begin()
-radio = Radio()
-radio.set_group(1)
+radio = Poste()
 steami_screen.title('x')
 radio.show_activity(steami_screen)
 `,
