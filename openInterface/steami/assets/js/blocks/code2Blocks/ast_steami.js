@@ -2332,6 +2332,17 @@ wrapPrototype('ord', function (type, identifier, values, mutations, statementsNo
 	return makeBlock('text_steami_ord', {}, { CHAR: positional[0] });
 });
 
+// The block « absolute value »: abs(x), under the same conditions.
+wrapPrototype('abs', function (type, identifier, values, mutations, statementsNode, statement) {
+	// a call alone on its line has no use for the block, which gives a value
+	if (identifier || statement || lostArguments(statementsNode)) return null;
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (!analysis || analysis.isShadowed('abs', currentCallNode) || analysis.isModuleBound('abs')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length !== 1 || Object.keys(kwargs).length) return null;
+	return makeBlock('math_steami_abs', {}, { NUM: positional[0] });
+});
+
 wrapPrototype('no_tone', function (type, identifier) {
 	if (!isSteamiToneFunction('no_tone', identifier)) return null;
 	markSteamiUsed();
@@ -3418,7 +3429,7 @@ wrapPrototype('isnan', function (type, identifier, values, mutations, args) {
 // The call then stays code. `from math import sqrt` (the only binding of the name) keeps the block. A function that the
 // program defines is handled by the call of that function (steamicc/interfaces#343).
 const BARE_FUNCTION_BLOCKS = new Set(['print', 'str', 'int', 'float', 'bool', 'long', 'type', 'len', 'sum', 'max', 'min', 'list',
-	'ord', 'round', 'map', 'Exception', 'sqrt', 'atan2']);
+	'ord', 'abs', 'round', 'map', 'Exception', 'sqrt', 'atan2']);
 const BARE_MATH_FUNCTIONS = new Set(['sqrt', 'atan2']);
 
 function fromMathBinds(code, name) {

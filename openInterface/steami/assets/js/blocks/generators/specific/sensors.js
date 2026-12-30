@@ -255,6 +255,11 @@ Blockly.Python.math_steami_isNaN = function (block) {
     return [`math.isnan(${steamiInput(block, "NUM", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+// abs(-3) is 3, as in the programs of the wiki: the shared block writes math.fabs(-3), which is 3.0
+Blockly.Python.math_steami_abs = function (block) {
+    return [`abs(${steamiInput(block, "NUM", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
 // A threshold or a limit is written in the call only when it is not the default of the library
 function steamiDefaultOmitted(block, name, byDefault) {
     const value = steamiValue(block, name, byDefault);

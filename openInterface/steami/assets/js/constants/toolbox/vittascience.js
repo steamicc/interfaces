@@ -1146,7 +1146,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'math_steami_quotient',
                     'math_atan2',
                     'math_min_max',
-                    'math_steami_isNaN'
+                    'math_steami_isNaN',
+                    'math_steami_abs'
                 ]
             }]
         },

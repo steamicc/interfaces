@@ -355,5 +355,6 @@ Blockly.defineBlocksWithJsonArray([{
 
 Blockly.Constants.defineSteamiBlocks('math_blocks', {
     math_steami_quotient: { args: ['DIVIDEND:Number', 'DIVISOR:Number'], output: 'Number' },
-    math_steami_isNaN: { args: ['NUM:Number'], output: 'Boolean' }
+    math_steami_isNaN: { args: ['NUM:Number'], output: 'Boolean' },
+    math_steami_abs: { args: ['NUM:Number'], output: 'Number' }
 });
