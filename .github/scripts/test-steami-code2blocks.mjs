@@ -8630,6 +8630,65 @@ try {
     }
   }
 
+  // Screen blocks: the settings that keep their usual value are folded behind a « + » button, as in MakeCode.
+  const colour = (hex, kind = 'shadow') => `<value name="COLOR"><${kind} type="colour_picker"><field name="COLOUR">${hex}</field></${kind}></value>`;
+  const FOLDED = [
+    { name: 'title in the colour of the toolbox', type: 'display_steami_showTitle', inner: colour('#ffffff'), hidden: ['COLOR'] },
+    { name: 'title in the colour of the library', type: 'display_steami_showTitle', inner: colour('#999999'), hidden: ['COLOR'] },
+    { name: 'title without a colour', type: 'display_steami_showTitle', inner: '', hidden: ['COLOR'] },
+    { name: 'title in red', type: 'display_steami_showTitle', inner: colour('#ff0000'), hidden: [] },
+    { name: 'title in red, a real block', type: 'display_steami_showTitle', inner: colour('#ff0000', 'block'), hidden: [] },
+    { name: 'title in a computed colour', type: 'display_steami_showTitle', inner: `<value name="COLOR">${cond('c')}</value>`, hidden: [] },
+    { name: 'value with its unit only', type: 'display_steami_showValue',
+      inner: '<value name="LABEL"><shadow type="text"><field name="TEXT"></field></shadow></value>' + colour('#ffffff'), hidden: ['LABEL', 'AT', 'COLOR'] },
+    { name: 'value with a name', type: 'display_steami_showValue', inner: `<value name="LABEL">${textXml('T')}</value>`, hidden: [] },
+    { name: 'value at the top', type: 'display_steami_showValue', inner: '<field name="AT">N</field>', hidden: [] },
+    { name: 'bar at its usual height', type: 'display_steami_showBar',
+      inner: '<value name="OFFSET"><shadow type="math_number"><field name="NUM">0</field></shadow></value>', hidden: ['OFFSET', 'COLOR'] },
+    { name: 'bar lower', type: 'display_steami_showBar', inner: `<value name="OFFSET">${numXml(20)}</value>`, hidden: [] },
+    { name: 'circle on the grid', type: 'display_steami_drawCircle', inner: colour('#ff0000'), hidden: ['UNIT'] },
+    { name: 'circle in pixels', type: 'display_steami_drawCircle', inner: '<field name="UNIT">PIXELS</field>', hidden: [] },
+    { name: 'big text', type: 'display_steami_addTextAt', inner: '<field name="SCALE">2</field>', hidden: [] },
+    { name: 'text in the centre', type: 'display_steami_addTextAt', inner: '', hidden: ['AT', 'SCALE', 'COLOR'] },
+  ];
+  for (const fc of FOLDED) {
+    const result = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        const load = xml => Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws).map(id => ws.getBlockById(id))[0];
+        const block = load('<xml><block type="${fc.type}" x="20" y="20">' + ${JSON.stringify(fc.inner)} + '</block></xml>');
+        const hidden = () => block.inputList.filter(input => !input.isVisible())
+          .flatMap(input => [...input.fieldRow.map(field => field.name), input.connection && input.name]).filter(Boolean).sort();
+        const button = () => block.getField('MORE');
+        const xml = () => Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(ws));
+        const python = () => Blockly.Python.workspaceToCode(ws);
+        const start = { hidden: hidden(), xml: xml(), python: python(), alt: button().getText() };
+        button().showEditor();
+        const once = { hidden: hidden(), xml: xml(), python: python(), alt: button().getText() };
+        button().showEditor();
+        const twice = hidden();
+        block.setCollapsed(true);
+        block.setCollapsed(false);
+        return { start, once, twice, afterCollapse: hidden() };
+      } catch (e) {
+        return { error: e.message };
+      }
+    })()`);
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify([...b].sort());
+    const ok = !result.error && same(result.start.hidden, fc.hidden)
+      // The button shows what is folded, or folds what is shown, and changes neither the project nor its Python.
+      && (fc.hidden.length ? result.once.hidden.length === 0 : result.once.hidden.length > 0)
+      && result.start.alt !== result.once.alt
+      && same(result.twice, fc.hidden) && same(result.afterCollapse, fc.hidden)
+      && result.start.xml === result.once.xml && result.start.python === result.once.python;
+    console.log(`${ok ? 'PASS' : 'FAIL'} folded settings: ${fc.name}`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(result, null, 1).slice(0, 1500));
+    }
+  }
+
   // Radio messages shared between the "if received" blocks (Review Focus 1): the generated program runs under CPython
   // with a fake steami.Radio whose receive() gives the queue, one message per call, then None.
   const turns = (count, body) => stmt('controls_repeat',
