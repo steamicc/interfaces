@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import re
+import string
 import tokenize
 from io import StringIO
 from pathlib import Path
@@ -649,7 +650,72 @@ class _Canonical(ast.NodeTransformer):
 
     def visit(self, node: ast.AST) -> ast.AST:
         stripped = self._strip(self._strip(node, "str", "str"), "int", "int")
-        return super().visit(stripped)
+        pieces = self._pieces(stripped)
+        return super().visit(stripped) if pieces is None else self._joined(pieces)
+
+    def _pieces(self, node: ast.AST) -> list[ast.expr] | None:
+        """The parts of a text written as an f-string, a format(), a str() or a join of texts: they are one text,
+        whatever the way it is written. None for any other expression."""
+        if isinstance(node, ast.JoinedStr):
+            pieces = []
+            for value in node.values:
+                if isinstance(value, ast.Constant):
+                    pieces.append(value)
+                else:
+                    pieces += self._field(value.value, value.conversion, value.format_spec)
+            return pieces
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return self._text(node.left) + self._text(node.right) if self.types.of(node.left) == self.types.of(node.right) == "str" else None
+        if not isinstance(node, ast.Call) or node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+            return None
+        if self.types.is_builtin(node.func, "str") and len(node.args) == 1:
+            return self._field(node.args[0], -1, None)
+        if not (isinstance(node.func, ast.Attribute) and node.func.attr == "format"):
+            return None
+        template = node.func.value
+        if not (isinstance(template, ast.Constant) and isinstance(template.value, str)):
+            return None
+        try:
+            parts = list(string.Formatter().parse(template.value))
+        except ValueError:
+            return None
+        fields = [part for part in parts if part[1] is not None]
+        if len(fields) != len(node.args) or any(name or "{" in spec for _, name, spec, _ in fields):
+            return None
+        pieces, values = [], iter(node.args)
+        for text, name, spec, conversion in parts:
+            pieces.append(ast.Constant(text))
+            if name is not None:
+                pieces += self._field(next(values), ord(conversion) if conversion else -1, ast.JoinedStr([ast.Constant(spec)]) if spec else None)
+        return pieces
+
+    def _text(self, node: ast.AST) -> list[ast.expr]:
+        """The parts of an expression that is certainly a text."""
+        if isinstance(node, ast.Constant):
+            return [node]
+        pieces = self._pieces(node)
+        return self._field(node, -1, None) if pieces is None else pieces
+
+    def _field(self, value: ast.expr, conversion: int, spec: ast.expr | None) -> list[ast.expr]:
+        if spec is None and conversion in (-1, ord("s")):
+            value = self._strip(value, "str", None)
+            pieces = [value] if isinstance(value, ast.Constant) and isinstance(value.value, str) else self._pieces(value)
+            if pieces is not None:
+                return pieces
+            conversion = -1
+        return [ast.FormattedValue(self.visit(value), conversion, spec and self.generic_visit(spec))]
+
+    @staticmethod
+    def _joined(pieces: list[ast.expr]) -> ast.expr:
+        parts: list[ast.expr] = []
+        for piece in pieces:
+            if isinstance(piece, ast.Constant) and parts and isinstance(parts[-1], ast.Constant):
+                parts[-1] = ast.Constant(parts[-1].value + piece.value)
+            elif not isinstance(piece, ast.Constant) or piece.value:
+                parts.append(piece)
+        if all(isinstance(part, ast.Constant) for part in parts):
+            return parts[0] if parts else ast.Constant("")
+        return ast.JoinedStr(parts)
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         name = _qualified(node) or ""
@@ -660,7 +726,7 @@ class _Canonical(ast.NodeTransformer):
     def visit_Call(self, node: ast.Call) -> ast.AST:
         types = self.types
         if types.is_builtin(node.func, "print"):
-            node = ast.Call(node.func, [self._strip(a, "str", None) for a in node.args], node.keywords)
+            node = ast.Call(node.func, [self._printed(a) for a in node.args], node.keywords)
         elif types.is_builtin(node.func, "range") and not node.keywords:
             node = ast.Call(node.func, self._range(node.args), [])
         elif _qualified(node.func) == "steami.tone":
@@ -670,6 +736,22 @@ class _Canonical(ast.NodeTransformer):
             if isinstance(owner, tuple) and owner[0] == "object" and node.func.attr in CATALOGUE[owner[1]]:
                 node = self._library_call(node, CATALOGUE[owner[1]][node.func.attr][0])
         return self.generic_visit(ast.Call(node.func, list(node.args), list(node.keywords)))
+
+    def _printed(self, node: ast.expr) -> ast.expr:
+        """print() writes str(x) as it writes x: x for `str(x)`, `f'{x}'` and `'{}'.format(x)`."""
+        while True:
+            inner = self._strip(node, "str", None)
+            if isinstance(inner, ast.JoinedStr) and len(inner.values) == 1 and isinstance(inner.values[0], ast.FormattedValue):
+                field = inner.values[0]
+                if field.format_spec is None and field.conversion in (-1, ord("s")):
+                    inner = field.value
+            elif (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "format"
+                    and isinstance(inner.func.value, ast.Constant) and inner.func.value.value == "{}"
+                    and len(inner.args) == 1 and not inner.keywords and not isinstance(inner.args[0], ast.Starred)):
+                inner = inner.args[0]
+            if inner is node:
+                return node
+            node = inner
 
     @staticmethod
     def _range(arguments: list[ast.expr]) -> list[ast.expr]:
@@ -723,6 +805,9 @@ class _Canonical(ast.NodeTransformer):
         kind = self.types.of(node.target)
         if isinstance(node.target, ast.Name) and kind in {"int", "float", "str"}:
             name = node.target.id
+            if kind == "str" and isinstance(node.op, ast.Add) and self.types.of(node.value) == "str":
+                text = [ast.FormattedValue(ast.Name(name, ast.Load()), -1, None), *self._text(node.value)]
+                return ast.Assign([ast.Name(name, ast.Store())], self._joined(text))
             return ast.Assign([ast.Name(name, ast.Store())], ast.BinOp(ast.Name(name, ast.Load()), node.op, self.visit(node.value)))
         return self.generic_visit(node)
 

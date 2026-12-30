@@ -70,6 +70,49 @@ class StrTests(EquivalentCase):
         self.different("print = send\nprint(b)\n", "print = send\nprint(str(b))\n")
 
 
+class JoinedTextTests(EquivalentCase):
+    def test_f_string_and_join(self):
+        self.same("x = g()\ns.title(f'a {x} b')\n", "x = g()\ns.title('a ' + str(x) + ' b')\n")
+        self.same("s.title(f'{g()}')\n", "s.title(str(g()))\n")
+        self.same("s.title(f'{g()!s} b')\n", "s.title(str(g()) + ' b')\n")
+        self.same("a = f'plain'\nf(a)\n", "a = 'plain'\nf(a)\n")
+        self.same("a = f'{{{g()}}}'\n", "a = '{' + str(g()) + '}'\n")
+
+    def test_f_string_and_format(self):
+        self.same("a = f'{g():.1f} C'\n", "a = '{:.1f} C'.format(g())\n")
+        self.same("a = f'{g():.1f} C'\n", "a = '{:.1f}'.format(g()) + ' C'\n")
+        self.same("a = '{} {}'.format(g(), h())\n", "a = str(g()) + ' ' + str(h())\n")
+
+    def test_print_of_one_field(self):
+        self.same("print(f'{g()}')\n", "print(str(g()))\n")
+        self.same("print(f'{g()}')\n", "print(g())\n")
+
+    def test_joins_in_another_order(self):
+        self.same("a = 'x' + ('y' + str(g()))\n", "a = 'x' + 'y' + str(g())\n")
+        self.same("a = 'x' + str('y' + str(g()))\n", "a = f'xy{g()}'\n")
+
+    def test_a_text_added_to_a_text(self):
+        self.same("m = 'a'\nm += 'b' + str(g())\n", "m = 'a'\nm = m + f'b{g()}'\n")
+
+    def test_another_text(self):
+        self.different("a = f'a{g()}'\n", "a = 'b' + str(g())\n")
+        self.different("a = f'{g()}{h()}'\n", "a = str(h()) + str(g())\n")
+        self.different("a = f'{g():.1f}'\n", "a = f'{g():.2f}'\n")
+        self.different("a = f'{g():.1f}'\n", "a = str(g())\n")
+        self.different("a = f'{g()!r}'\n", "a = str(g())\n")
+        self.different("a = f'{g()}'\n", "a = g()\n")
+
+    def test_a_join_of_a_value_that_may_not_be_a_text(self):
+        self.different("a = 'x' + g()\n", "a = 'x' + str(g())\n")
+        self.different("a = g() + h()\n", "a = str(g()) + str(h())\n")
+
+    def test_numbered_fields(self):
+        self.different("a = '{1}{0}'.format(g(), h())\n", "a = '{}{}'.format(g(), h())\n")
+
+    def test_the_program_defines_str(self):
+        self.different("def str(x):\n    return 'a'\na = f'{g()}b'\n", "def str(x):\n    return 'a'\na = str(g()) + 'b'\n")
+
+
 class ParameterTests(EquivalentCase):
     def test_parameter_that_always_gets_a_text(self):
         program = "def show(t):\n    s.title({})\nshow('a')\nshow('b')\n"
