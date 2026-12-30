@@ -990,6 +990,27 @@ b = math.atan2(3, 4)
     regenMustExclude: ['from math'],
   },
   {
+    // set_group() on a radio of any name, like send() (steamicc/interfaces#426).
+    name: 'radio-group-any-name',
+    code: 'from steami import Radio\nGROUPE = 4\nradio = Radio()\nradio.set_group(GROUPE)\nradio.set_group(group=GROUPE + 1)\nradio.send(\'salut\')\n',
+    expectTypes: ['communication_steami_radioConfig', 'communication_steami_radioSendString'],
+    countTypes: {communication_steami_radioConfig: 2, communication_steami_radioSendString: 1},
+    regenMustInclude: ['steami_radio = Radio()\n', 'steami_radio.set_group(GROUPE)\n', 'steami_radio.set_group(GROUPE + 1)\n',
+      "steami_radio.send('salut')\n"],
+    regenMustExclude: ['\nradio = Radio()'],
+  },
+  {
+    // What the block cannot hold stays code: a value, no argument, two arguments, another object.
+    name: 'radio-group-kept-as-code',
+    code: 'from steami import Radio\nclass Equipe:\n    def set_group(self, n):\n        self.n = n\nradio = Radio()\nequipe = Equipe()\n'
+      + 'equipe.set_group(2)\nx = radio.set_group(3)\nradio.set_group()\nradio.set_group(1, 2)\n',
+    expectTypes: [],
+    forbiddenTypes: ['communication_steami_radioConfig'],
+    allowGeneric: true,
+    regenMustInclude: ['equipe.set_group(2)\n', 'x = radio.set_group(3)\n', 'radio.set_group()\n', 'radio.set_group(1, 2)\n',
+      'radio = Radio()\n'],
+  },
+  {
     name: 'screen-color-import-kept-for-variable-reference',
     code: `from steami import Screen
 from steami_screen import GREEN

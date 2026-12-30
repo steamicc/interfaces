@@ -139,6 +139,7 @@ const AUTHORIZED_BLOCKS_COMMUNICATION = [
     // init, and the screen blocks of the program would stay code (steamicc/interfaces#224).
     "communication_steami_radioShowActivity",
     // Their generators take any expression: a learned translation leaves the call generic (steamicc/interfaces#226).
+    "communication_steami_radioConfig",
     "communication_steami_radioSendString",
     "communication_steami_radioSendNumber",
     "communication_steami_radioSendValue",
