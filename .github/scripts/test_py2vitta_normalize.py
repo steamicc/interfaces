@@ -1508,7 +1508,7 @@ class DroppedArgumentTests(unittest.TestCase):
             "input": "a.py", "output": "o.py", "blockCount": 1,
             "generic": ["dropped_argument: color=BLUE of steami_screen.value() has no block"],
             "regenError": None, "verify": {"synced": True}, "normalizedCode": "a", "regenCode": "a",
-            "xml": "", "equal": True,
+            "xml": "", "equal": True, "equivalent": True,
         }
         out = io.StringIO()
         with mock.patch.object(py2vitta, "convert_files", return_value=[result]), \
@@ -2007,16 +2007,17 @@ class ReportTests(unittest.TestCase):
         return code, json.loads(report.read_text(encoding="utf-8"))
 
     @staticmethod
-    def result(equal):
+    def result(equal, equivalent=None):
         return {
             "input": "a.py", "output": "o.py", "blockCount": 1, "generic": [], "regenError": None,
             "verify": {"synced": True}, "normalizedCode": "a", "regenCode": "b", "xml": "", "equal": equal,
+            "equivalent": equal if equivalent is None else equivalent,
         }
 
     def test_unequal_fails_only_with_require_equal(self):
         code, report = self.run_main([self.result(False)])
         self.assertEqual(code, 0)
-        self.assertEqual(list(report[0]), ["input", "output", "blockCount", "generic", "equal", "error", "injectErrors"])
+        self.assertEqual(list(report[0]), ["input", "output", "blockCount", "generic", "equal", "equivalent", "error", "injectErrors"])
         self.assertFalse(report[0]["equal"])
         code, _ = self.run_main([self.result(False)], "--require-equal")
         self.assertEqual(code, 1)
@@ -2041,6 +2042,19 @@ class ReportTests(unittest.TestCase):
         code, report = self.run_main([self.result(True)], "--require-equal")
         self.assertEqual(code, 0)
         self.assertTrue(report[0]["equal"])
+
+    def test_require_equivalent_accepts_another_writing(self):
+        # steamicc/interfaces#418
+        code, report = self.run_main([self.result(False, equivalent=True)], "--require-equivalent")
+        self.assertEqual(code, 0)
+        self.assertFalse(report[0]["equal"])
+        self.assertTrue(report[0]["equivalent"])
+        code, _ = self.run_main([self.result(False, equivalent=True)], "--require-equal")
+        self.assertEqual(code, 1)
+
+    def test_require_equivalent_refuses_another_program(self):
+        code, _ = self.run_main([self.result(False)], "--require-equivalent")
+        self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":
