@@ -1199,6 +1199,46 @@ const $builtinmodule = function () {
         return [center - half, center + half];
     }
 
+    // Letters one by one, each in its own cell: advance(letter) px wide, the capitals and the digits sitting on baseline.
+    function spacedText(letters, x, baseline, ink, size, advance) {
+        const ctx = context();
+        ctx.save();
+        ctx.font = size + "px monospace";
+        ctx.textBaseline = "alphabetic";
+        ctx.textAlign = "left";
+        ctx.fillStyle = ink;
+        const cell = ctx.measureText("M").width;
+        const wide = advance("M");
+        for (const letter of letters) {
+            const step = advance(letter);
+            ctx.save();
+            // a narrow letter keeps its shape, centred in its cell
+            ctx.translate(x - (wide - step) / 2, baseline);
+            ctx.scale(wide / cell, 1);
+            ctx.fillText(letter, 0, 0);
+            ctx.restore();
+            x += step;
+        }
+        ctx.restore();
+    }
+
+    // Longest start of a text whose rows, inked(text) = [first, last], stay in the round screen, between left and right
+    // and shrink px away from the edge. Returns its letters, its width and the room it has.
+    function fitText(content, inked, advance, left, right, shrink = 0, padding = 0) {
+        const letters = [...content];
+        for (; letters.length; letters.pop()) {
+            const [start, end] = chord(...inked(letters.join("")));
+            const from = Math.max(start + shrink, left);
+            const to = Math.min(end - shrink, right);
+            const width = letters.reduce((sum, letter) => sum + advance(letter), 0);
+            if (width + padding <= to - from + 1) return {letters, width, left: from, right: to};
+        }
+        return {letters, width: 0, left, right};
+    }
+
+    // Rows that a text of the 240 px screen inks in its cell of 16 px, from its row y.
+    const inkedRows = y => content => [y + 2, y + (/[gjpqyçÇÿ_]/.test(content) ? 14 : 11)];
+
     function fraction(value, min, max) {
         return max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) || 0 : 0;
     }
@@ -1565,21 +1605,110 @@ const $builtinmodule = function () {
             text(js(value), screenCenter(), widgetPixels(37), color(ink), "center", widgetPixels(18), widgetPixels(116));
             return none;
         }, [py([153, 153, 153])]);
+        // The library's place of a text at a cardinal position, _at(): width px wide, factor times the 8 px letters of the
+        // 128 px screen, with the margins of the factor `margin`.
+        function cardinal(at, width, factor, margin = factor) {
+            const size = panelSize();
+            const center = screenCenter();
+            const k = glyphFactor();
+            const half = k > 1 ? Math.min(Math.floor(width / 2), 52) : Math.floor(width / 2);
+            const row = k === 1 && half >= center ? center : Math.max(
+                center - Math.trunc(Math.sqrt(center ** 2 - half ** 2)) + 2,
+                Math.floor((16 * margin + 4 * k) * size / (128 * k)));
+            const side = Math.floor((8 * margin + 4 * k) * size / (128 * k));
+            const x = ["NW", "W", "SW"].includes(at) ? side
+                : ["NE", "E", "SE"].includes(at) ? size - side - width : center - Math.floor(width / 2);
+            const y = ["N", "NE", "NW"].includes(at) ? row
+                : ["S", "SE", "SW"].includes(at) ? size - row - 8 * factor
+                : k === 1 ? center - 4 * factor : pixels(64 - 4 * Math.floor(factor / k));
+            return [x, y];
+        }
+
+        // value() on the 128 px screen: letters of 8 px, scale times for the value, the label above and the unit below.
+        function smallValue(content, unit, at, label, ink, scale, offset) {
+            const width = [...content].length * 8 * scale;
+            const height = 8 * scale;
+            const block = unit ? height + Math.floor(height / 3) + 8 : height;
+            const middle = {CENTER: 64, W: 32, E: 96}[at];
+            const [x, y] = middle ? [middle - Math.floor(width / 2), 64 - Math.floor(block / 2) + offset]
+                : cardinal(at, width, scale);
+            const beside = (text, top, shade) =>
+                cellText(text, x + Math.floor(width / 2) - [...text].length * 4, top, shade);
+            if (label) beside(label, y - 12, "#999");
+            spacedText(content, x, y + 7 * scale, ink, 9.6 * scale, () => 8 * scale);
+            if (unit) beside(unit, y + height, "#bbb");
+        }
+
+        // value() on the 240 px screen: digits 1.5 times larger, made smaller until they fit the round screen or their half
+        // of it, on the row of the centre with or without a unit.
+        function largeValue(content, unit, at, label, ink, scale, offset) {
+            const size = panelSize();
+            const center = screenCenter();
+            const letters = [...content];
+            const digits = /^[ +\-.:0-9]*$/.test(content);
+            const advanceOf = factor => letter => ".:".includes(letter) ? 2 * factor : 4 * factor;
+            const widthOf = (text, factor) => text.reduce((sum, letter) => sum + advanceOf(factor)(letter), 0);
+            const side = at === "W" || at === "E";
+            const corner = ["NE", "NW", "SE", "SW"].includes(at);
+            const half = [at === "E" ? center + pixels(3) + 1 : 0, at === "W" ? center - pixels(3) - 1 : size - 1];
+            const inked = (y, factor) => () => digits
+                ? [y + Math.floor(8 * factor / 6), y + Math.floor(8 * factor * 19 / 24) - 1]
+                : [y + factor, y + 6 * factor - 1];
+            let factor = 3 * scale;
+            let x, y, width, room, fit;
+            for (; ; factor--) {
+                if (factor > 2 && factor % 2 && !(digits && factor % 3 === 0)) continue; // no letters of that size
+                width = widthOf(letters, factor);
+                [x, y] = cardinal(at, width, factor, Math.min(factor, 2 * scale));
+                if (!corner && at !== "N" && at !== "S") y = center + pixels(offset) - 4 * factor;
+                room = [0, size - 1];
+                if (side || corner) {
+                    const [left, right] = chord(y, y + 8 * factor - 1);
+                    room = [Math.max(left + 2, half[0]), Math.min(right - 2, half[1])];
+                }
+                fit = fitText(content, inked(y, factor), advanceOf(factor), ...room, 0, side || corner ? 0 : pixels(4));
+                const fits = side ? Math.max(width, widthOf([..."88.8"], factor)) <= room[1] - room[0] + 1
+                    : corner ? x >= room[0] && x + width - 1 <= room[1] : fit.letters.length === letters.length;
+                if (fits || factor <= 2) break;
+            }
+            // Centred on the screen, in the half of its side, or from the corner.
+            const placed = (axis, {left, right, width: wide}) =>
+                Math.max(left, Math.min(axis - Math.floor(wide / 2), right - wide + 1));
+            const middle = ({left, right}) => side ? Math.floor((left + right + 1) / 2) : center;
+            const start = corner ? Math.max(fit.left, Math.min(at[1] === "E" ? x + width - fit.width : x, fit.right - fit.width + 1))
+                : placed(middle(fit), fit);
+            const around = found => placed(corner ? start + Math.floor(fit.width / 2) : middle(found), found);
+            const shrink = side || corner ? 2 : 0;
+            if (label) {
+                const labelAt = top => fitText(label, text => [top + 1, top + (/[gjpqyçÇÿ_]/.test(text) ? 11 : 8)],
+                    () => 6, ...half, shrink);
+                let top = y - pixels(4) - 12;
+                let found = labelAt(top);
+                if (!found.letters.length) {
+                    // too close to the edge: the row, nearer the value, that keeps the most letters
+                    for (let lower = top + 1; lower <= y - 12; lower++) {
+                        const other = labelAt(lower);
+                        if (other.letters.length > found.letters.length) [top, found] = [lower, other];
+                    }
+                }
+                spacedText(found.letters, around(found), top + 9, "#999", 11, () => 6);
+            }
+            spacedText(fit.letters, start, y + factor * (digits ? 19 / 3 : 6), ink, 20 * factor / 3, advanceOf(factor));
+            if (unit) {
+                const top = y + 7 * factor;
+                const found = fitText(unit, inkedRows(top), () => 8, ...half, shrink);
+                cellText(found.letters.join(""), around(found), top, "#bbb");
+            }
+        }
+
+        // The library's value(), v0.97.1.
         define(members, "value", ["self", "val", "unit", "at", "label", "color", "scale", "y_offset"],
             (_, value, unit, at, label, ink, scale, offset) => {
-                const unitText = js(unit);
-                const position = js(at);
-                const number = js(value);
-                const display = typeof number === "number" && !(Math.abs(number) < 1e9) ? "--" : number;
-                const fontSize = widgetPixels(20 * Math.max(1, js(scale)));
-                const [x, y] = Array.isArray(position) ? position : [
-                    position === "W" ? panelSize() / 4 : position === "E" ? panelSize() * .75 : screenCenter(),
-                    widgetPixels(unitText ? 92 : 100) + pixels(js(offset))
-                ];
-                const width = widgetPixels(position === "W" || position === "E" ? 102 : 204);
-                if (js(label)) text(js(label), x, y - widgetPixels(21), "#999", "center", widgetPixels(16), width);
-                text(display, x, y, color(ink), "center", fontSize, width);
-                if (unitText) text(unitText, x, y + fontSize + widgetPixels(9), "#ccc", "center", widgetPixels(22), width);
+                // str() of the simulator writes 20.0 as "20", the board writes "20.0"
+                const content = !(value instanceof Sk.builtin.float_) ? js(new Sk.builtin.str(value))
+                    : Math.abs(js(value)) < 1e9 ? value.str$(10, true) : "--";
+                const draw = glyphFactor() > 1 ? largeValue : smallValue;
+                draw(content, js(unit), js(at), js(label), color(ink), Math.max(1, js(scale)), js(offset));
                 return none;
             }, [none, py("CENTER"), none, white, py(2), py(0)]);
         define(members, "bar", ["self", "val", "max_val", "y_offset", "color"], (_, value, max, offset, ink) => {
@@ -1705,17 +1834,6 @@ const $builtinmodule = function () {
                     visible++;
                 }
             }
-            // Longest start of an item that fits: the 240 px screen looks at the rows that the letters ink.
-            const fitted = (label, y, left, right) => {
-                const letters = [...String(label)];
-                if (!large) return [letters.slice(0, Math.floor((right - left + 1) / 8)).join(""), right];
-                for (; letters.length; letters.pop()) {
-                    const bottom = /[gjpqyçÇÿ_]/.test(letters.join("")) ? 14 : 11;
-                    const [start, end] = chord(y + 2, y + bottom);
-                    if (letters.length * 8 <= end - 2 - Math.max(start + 2, left) + 1) return [letters.join(""), end - 2];
-                }
-                return ["", right];
-            };
             // On the grey screen, an ink too close to the grey of the bar is made lighter.
             const activeInk = () => {
                 const shown = color(ink);
@@ -1737,9 +1855,10 @@ const $builtinmodule = function () {
                     cellText(">", marker, y, shade);
                     left = marker + (large ? 16 : 9);
                 }
-                const [label, end] = fitted(labels[index], y, left, right);
-                const width = [...label].length * 8;
-                cellText(label, Math.max(left, Math.min(center - width / 2, end - width + 1)), y, shade);
+                const label = String(labels[index]);
+                const {letters, width, right: end} = large ? fitText(label, inkedRows(y), () => 8, left, size - 1, 2)
+                    : fitText(label, () => [y, y + cell - 1], () => 8, left, right);
+                cellText(letters.join(""), Math.max(left, Math.min(center - width / 2, end - width + 1)), y, shade);
             }
             return none;
         }, [py(0), white]);
