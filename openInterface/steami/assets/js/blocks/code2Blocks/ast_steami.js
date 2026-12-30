@@ -993,6 +993,7 @@ function getSteamiState() {
 			consumedInstances: new Set(),
 			consumedTimeImport: false,
 			consumedSteamiModule: false,
+			consumedMathNames: new Set(),
 		};
 		p2b.interface_specific_end.steamiCleanup = () => cleanupSteamiBoilerplate(p2b);
 		p2b.interface_specific_end.steamiTrailingStatements = () => absorbTrailingStatements(p2b);
@@ -1108,6 +1109,7 @@ function cleanupSteamiBoilerplate(p2b) {
 	const steamiImport = (code) => parseFromImport(code, ['steami', 'steami_screen']);
 	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
 	const machineImport = (code) => parseFromImport(code, ['machine']);
+	const mathImport = (code) => parseFromImport(code, ['math', 'random']);
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
 		if (m && STEAMI_EXPORT_NAMES.has(m[2]) && state.consumedInstances.has(m[1])) return true;
@@ -1117,6 +1119,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		if (code === 'import time' || code === 'import utime' || timeImport(code)) return true;
 		// the import of `Pin` the pin blocks write themselves: not a use of the name
 		if (state.consumedPinImport && machineImport(code)?.names.some((n) => n.name === 'Pin')) return true;
+		if (state.consumedMathNames.size && mathImport(code)) return true;
 		return false;
 	};
 
@@ -1235,6 +1238,11 @@ function cleanupSteamiBoilerplate(p2b) {
 		const fromTime = timeImport(code);
 		if (fromTime && state.consumedTimeImport) {
 			pruneImport(block, fromTime, timeNameUnused);
+		}
+		// the blocks import math and random themselves
+		const fromMath = mathImport(code);
+		if (fromMath && state.consumedMathNames.size) {
+			pruneImport(block, fromMath, ({ bound }) => state.consumedMathNames.has(bound) && !otherReferences(bound));
 		}
 		// `from machine import Pin`: the pin blocks import it again, other names stay
 		const fromMachine = machineImport(code);
@@ -3365,6 +3373,90 @@ function fromMathBinds(code, name) {
 		const parsed = parseFromImport(match[0].replace(/\s*\n\s*/g, ' '), ['math']);
 		return parsed?.names.some((item) => item.name === name && item.bound === name);
 	});
+}
+
+// The functions of math and random with a block, and the number of arguments that the block takes; the constants of math.
+const MODULE_FUNCTIONS = {
+	math: { sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, sqrt: 1, exp: 1, log: 1, log10: 1, floor: 1, ceil: 1, fabs: 1, atan2: 2, isnan: 1 },
+	random: { choice: 1, randint: 2, random: 0 },
+};
+const MODULE_CONSTANTS = { math: new Set(['pi', 'e']) };
+
+/**
+ * The module and the name in it of a name that the program imports from math or random (`from math import cos`, also with
+ * `as`), or null: a name bound a second time by the program, or hidden by a function, has another meaning.
+ */
+function importedMathName(bound, node, p2b) {
+	const analysis = getSteamiClassAnalysis(p2b);
+	if (!analysis || analysis.moduleBindingCount(bound) !== 1 || analysis.isShadowed(bound, node)) return null;
+	for (const statement of p2b._moduleChildren || []) {
+		if (statement.type !== 'import_from_statement') continue;
+		const parsed = parseFromImport(statement.text.replace(/\s*\n\s*/g, ' '), Object.keys(MODULE_FUNCTIONS));
+		const found = parsed?.names.find((item) => item.bound === bound);
+		if (found) return { module: parsed.module, name: found.name };
+	}
+	return null;
+}
+
+/** `module.name` in place of an imported name. */
+function moduleAttribute(node, { module, name }) {
+	const attribute = Object.create(node);
+	const part = (type, text, children = []) => {
+		const made = type === 'attribute' ? attribute : Object.create(node);
+		for (const [key, value] of Object.entries({ type, text, children, namedChildren: children.filter((child) => child.type !== '.') })) {
+			Object.defineProperty(made, key, { value, enumerable: true });
+		}
+		return made;
+	};
+	return part('attribute', `${module}.${name}`, [part('identifier', module), part('.', '.'), part('identifier', name)]);
+}
+
+const consumeMathName = (name) => getSteamiState()?.consumedMathNames.add(name);
+
+// `from math import cos` then `cos(a)`: the block of `math.cos(a)`, which imports math itself. A function without a block
+// stays code, with its import (steamicc/interfaces#424).
+utils.callInterceptors.push((node, parent, p2b) => {
+	const callee = node?.children?.[0];
+	if (callee?.type === 'attribute' && callee.text === 'math.atan2' && mathImports(p2b.code, 'module') && !isMathNameRebound(p2b.code, 'math')) {
+		const [y, x, ...others] = callArgs(node);
+		return x && !others.length && !lostArguments([y, x]) ? makeBlock('math_atan2_rad', {}, { X: x, Y: y }) : null;
+	}
+	if (callee?.type !== 'identifier') return null;
+	const imported = importedMathName(callee.text, node, p2b);
+	const args = callArgs(node);
+	if (!imported || MODULE_FUNCTIONS[imported.module][imported.name] !== args.length || !Object.hasOwn(MODULE_FUNCTIONS[imported.module], imported.name)
+		|| lostArguments(args) || args.some((arg) => arg.type === 'keyword_argument')) return null;
+	let block;
+	if (imported.name === 'isnan') block = makeBlock('math_steami_isNaN', {}, { NUM: args[0] });
+	else if (imported.name === 'atan2') block = makeBlock('math_atan2_rad', {}, { X: args[1], Y: args[0] });
+	else {
+		const call = Object.create(node);
+		const attribute = moduleAttribute(callee, imported);
+		Object.defineProperty(call, 'children', { value: [attribute, ...node.children.slice(1)], enumerable: true });
+		Object.defineProperty(call, 'text', { value: attribute.text + node.text.slice(callee.text.length), enumerable: true });
+		block = p2b.determineCallExpressionBlockType(call, parent);
+	}
+	// without a block of its own, the call would name a module that the program does not import
+	if (!block || /^(call_expression|untranslatable)/.test(block.type)) return null;
+	consumeMathName(callee.text);
+	return block;
+});
+
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineIdentifierBlockType;
+	if (typeof generic === 'function' && !generic.steamiMathConstants) {
+		const mathConstants = function (node, ...rest) {
+			const imported = typeof node?.text === 'string' ? importedMathName(node.text, node, this) : null;
+			if (!imported || !MODULE_CONSTANTS[imported.module]?.has(imported.name)) return generic.call(this, node, ...rest);
+			const block = this.determineAttributeBlockType(moduleAttribute(node, imported), ...rest);
+			if (block?.type !== 'math_constant') return generic.call(this, node, ...rest);
+			consumeMathName(node.text);
+			return block;
+		};
+		mathConstants.steamiMathConstants = true;
+		p2b.determineIdentifierBlockType = mathConstants;
+	}
 }
 
 utils.callInterceptors.push((node, parent, p2b) => {
