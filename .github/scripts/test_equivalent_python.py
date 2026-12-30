@@ -346,6 +346,20 @@ class OrderTests(EquivalentCase):
             self.different(src % value, moved % value)
 
 
+class SeveralNamesTests(EquivalentCase):
+    def test_a_constant(self):
+        self.same("a = b = 0\nf(a, b)\n", "a = 0\nb = 0\nf(a, b)\n")
+        self.same("def g():\n    a = b = -1\n    f(a, b)\n", "def g():\n    a = -1\n    b = -1\n    f(a, b)\n")
+
+    def test_a_value_computed_once(self):
+        self.same("a = b = c = f()\ng(a, b, c)\n", "a = f()\nb = a\nc = a\ng(a, b, c)\n")
+        self.different("a = b = f()\ng(a, b)\n", "a = f()\nb = f()\ng(a, b)\n")
+        self.different("a = b = []\ng(a, b)\n", "a = []\nb = []\ng(a, b)\n")
+
+    def test_other_targets(self):
+        self.different("l[0] = b = f()\ng(b)\n", "l[0] = f()\nb = l[0]\ng(b)\n")
+
+
 class SliceTests(EquivalentCase):
     def test_from_the_first_item(self):
         self.same("f(x[0:3])\n", "f(x[:3])\n")

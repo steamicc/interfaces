@@ -831,6 +831,16 @@ class _Canonical(ast.NodeTransformer):
     def visit_Return(self, node: ast.Return) -> ast.AST:
         return ast.Return(None) if _is_none(node.value) else self.generic_visit(node)
 
+    def visit_Assign(self, node: ast.Assign) -> ast.AST | list[ast.stmt]:
+        """`a = b = 0` is `a = 0` then `b = 0`, and `a = b = f()` is `a = f()` then `b = a`."""
+        self.generic_visit(node)
+        names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+        if len(node.targets) == 1 or len(set(names)) != len(node.targets):
+            return node
+        constant = isinstance(node.value.operand if isinstance(node.value, ast.UnaryOp) else node.value, ast.Constant)
+        later = node.value if constant else ast.Name(id=names[0], ctx=ast.Load())
+        return [ast.Assign(targets=[target], value=later if i else node.value) for i, target in enumerate(node.targets)]
+
     def visit_AugAssign(self, node: ast.AugAssign) -> ast.AST:
         # on a number or a text only: `+=` changes a list in place
         kind = self.types.of(node.target)
