@@ -25,6 +25,8 @@
 	const SOFT_RESET_TIMEOUT_MS = 6000;
 	// The DAPLink restarts the board on a serial break of 1 s: 0.3 s is not enough
 	const BREAK_MS = 1000;
+	// After a restart, a board silent that long has finished answering the probe
+	const QUIET_MS = 250;
 	const RAW_REPL_BANNER = 'raw REPL; CTRL-B to exit';
 
 	const FS_MARKER = '__STEAMI_FS__';
@@ -134,7 +136,8 @@
 			interruptDelayMs: deps.interruptDelayMs ?? 100,
 			rawReplTimeoutMs: deps.rawReplTimeoutMs ?? RAW_REPL_TIMEOUT_MS,
 			softResetTimeoutMs: deps.softResetTimeoutMs ?? SOFT_RESET_TIMEOUT_MS,
-			breakMs: deps.breakMs ?? BREAK_MS
+			breakMs: deps.breakMs ?? BREAK_MS,
+			quietMs: deps.quietMs ?? QUIET_MS
 		};
 
 		const baseUploadPython = conn.uploadPython.bind(conn);
@@ -367,10 +370,13 @@
 		/**
 		 * Restart a board that answers neither Ctrl-C nor the raw REPL, e.g. after a fatal MemoryError: a serial break
 		 * makes the DAPLink reset it, as the Reset button does, without WebUSB nor erasing anything
-		 * (steamicc/interfaces#96). The previous main.py starts again: the probe interrupts it.
+		 * (steamicc/interfaces#96). The previous main.py starts again: the probe interrupts it. All that the board prints
+		 * meanwhile stays out of the console: the traceback of this interrupt is not an error of the user
+		 * (steamicc/interfaces#401). A new prompt then follows the message of the restart, after the banner of
+		 * MicroPython when banner is true.
 		 * Returns the status of the probe, or null when the port cannot send a break.
 		 */
-		conn.restartBoard = async function () {
+		conn.restartBoard = async function ({ banner = false } = {}) {
 			const port = this.serial?.isConnected ? this.serial.port : null;
 			if (typeof port?.setSignals !== 'function') return null;
 			this._writeConsole(
@@ -380,7 +386,6 @@
 				),
 				'neutral'
 			);
-			// What main.py prints before the interrupt stays out of the console
 			const stopWatching = this.repl.watchOutput(() => true);
 			try {
 				await port.setSignals({ break: true });
@@ -398,8 +403,20 @@
 				this._forgetBoardState();
 				this._boardRestarts++;
 				await sleep(timings.bootWaitMs);
+				const { status } = await this.probeRepl();
+				if (status !== 'ready') return status;
+				// The board may still be answering the last keys of the probe
+				const probedAt = Date.now();
+				const quiet = () => Date.now() - Math.max(probedAt, repl._lastReceivedAt) >= timings.quietMs;
+				await this._waitUntil(() => !this.serial?.isConnected || (repl.isOpen && quiet()), timings.rawReplTimeoutMs);
 				stopWatching();
-				return (await this.probeRepl()).status;
+				if (!this.serial?.isConnected) return 'disconnected';
+				// Ctrl-B prints the banner and a prompt, an empty line a prompt only
+				repl.setRepl(false);
+				await repl.write(banner ? '\x02' : repl.END_MPY_CMD);
+				const open = await this._waitUntil(() => !this.serial?.isConnected || repl.isOpen, timings.rawReplTimeoutMs);
+				if (!this.serial?.isConnected) return 'disconnected';
+				return open ? 'ready' : 'busy';
 			} catch (e) {
 				console.error(e);
 				return this.serial?.isConnected ? null : 'disconnected';
@@ -937,7 +954,7 @@
 			const resume = resumeOptions(resumeFrom(options));
 			let { status } = await this.probeRepl();
 			if (status === 'busy' || status === 'missing') {
-				const restarted = await this.restartBoard();
+				const restarted = await this.restartBoard({ banner: !resume.resumeUpload });
 				// A board seen with MicroPython once has it: never offer to install it because it is silent now
 				if (restarted && !(status === 'busy' && restarted === 'missing')) status = restarted;
 				// main.py may be what stopped the board: the REPL opens without running it again
