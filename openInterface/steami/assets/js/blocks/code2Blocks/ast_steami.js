@@ -3656,11 +3656,51 @@ if (typeof sharedPrint === 'function') {
 	};
 }
 
+// Options of the comparison blocks (the last four are offered in Python only).
+const COMPARISON_OPTIONS = {
+	'==': 'EQ', '!=': 'NEQ', '<': 'LT', '<=': 'LTE', '>': 'GT', '>=': 'GTE', is: 'IS', 'is not': 'ISNOT', in: 'IN', 'not in': 'NOTIN',
+};
+
+/** The values and the operators of a comparison: `is not` and `not in` are one operator, in one or two nodes. */
+function comparisonParts(node) {
+	const operands = [];
+	const operators = [];
+	let words = [];
+	for (const child of node.children) {
+		if (child.type === 'comment') continue;
+		if (Object.hasOwn(COMPARISON_OPTIONS, child.type) || child.type === 'not') {
+			words.push(child.text);
+			continue;
+		}
+		if (words.length) operators.push(words.join(' '));
+		words = [];
+		operands.push(child);
+	}
+	return { operands, operators };
+}
+
+/** A value of a comparison without its parentheses: the block writes them again where Python needs them. */
+function comparisonOperand(node) {
+	const inner = unwrapParens(node);
+	return ['identifier', 'integer', 'float', 'call', 'attribute', 'binary_operator', 'unary_operator', 'subscript', 'comparison_operator',
+		'boolean_operator', 'not_operator'].includes(inner?.type) ? inner : node;
+}
+
 utils.binaryExpressionInterceptors.push((node, p2b) => {
-	// A comparison block is binary. Keep chained comparisons as Python so
-	// each middle operand is evaluated once and later operands short-circuit.
-	if (node.type === 'comparison_operator' && node.children.length > 3) {
-		return p2b.untranslatableExpression({ ...node, text: `(${node.text})` });
+	if (node.type === 'comparison_operator') {
+		const { operands, operators } = comparisonParts(node);
+		const names = operators.map((operator) => COMPARISON_OPTIONS[operator]);
+		// `a < b < c`: the block of two comparisons writes it as it is, so its middle operand is evaluated once and the
+		// last one only if needed. A longer chain has no block: code.
+		if (operators.length === 2 && names.every(Boolean)) {
+			const [A, B, C] = operands.map(comparisonOperand);
+			return makeBlock('logic_compare_2', { OP0: names[0], OP1: names[1] }, { A, B, C });
+		}
+		if (operators.length > 1) return p2b.untranslatableExpression({ ...node, text: `(${node.text})` });
+		if (['IN', 'NOTIN'].includes(names[0])) {
+			const [A, B] = operands.map(comparisonOperand);
+			return makeBlock('logic_compare', { OP: names[0] }, { A, B });
+		}
 	}
 	// Integer quotient: a dedicated block.
 	if (node.children?.[1]?.text === '//') {
@@ -3677,9 +3717,117 @@ utils.binaryExpressionInterceptors.push((node, p2b) => {
 	return null;
 });
 
+// `-x`, `-(a + b)`: the opposite, an option of the maths block. A negative number is a number block (shared
+// translation). The input of the block takes a number: the opposite of a condition stays code, as `+x` and `~x`.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineUnaryExpressionBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineUnaryExpressionBlockType');
+	if (typeof generic === 'function' && !generic.steamiOpposite) {
+		const opposite = function (node, ...rest) {
+			const parts = (node.children || []).filter((child) => child.type !== 'comment');
+			const value = unwrapParens(parts[1]);
+			if (parts.length !== 2 || parts[0].type !== '-' || ['integer', 'float'].includes(parts[1].type)
+				|| !['identifier', 'call', 'attribute', 'subscript', 'binary_operator', 'unary_operator', 'integer', 'float'].includes(value?.type)) {
+				return generic.call(this, node, ...rest);
+			}
+			return makeBlock('math_single', { OP: 'NEG' }, { NUM: value });
+		};
+		opposite.steamiOpposite = true;
+		p2b.determineUnaryExpressionBlockType = opposite;
+	}
+}
+
+// Calls that give a new list, set...: `x *= 2` changes such an object itself.
+const MUTABLE_CONSTRUCTORS = new Set(['list', 'sorted', 'set', 'dict', 'bytearray', 'array', 'deque']);
+
+/** True when a variable of the program may hold an object that `x *= y` or `x -= y` changes in place (a list, a set...). */
+function mayHoldMutable(name, p2b) {
+	const values = [];
+	let unknown = false;
+	const functions = new Set();
+	const walk = (node) => {
+		if (node.type === 'function_definition' || node.type === 'lambda') {
+			if (node.type === 'function_definition') functions.add(node.children.find((child) => child.type === 'identifier')?.text);
+			const parameters = [];
+			getParamIdentifiers(node.children.find((child) => /parameters$/.test(child.type)), parameters);
+			if (parameters.includes(name)) unknown = true;
+		} else if (node.type === 'assignment' || node.type === 'named_expression') {
+			const targets = [];
+			getTargetIdentifiers(node.children[0], targets);
+			if (targets.includes(name)) {
+				if (node.children[0].type === 'identifier') values.push(node.children[node.children.length - 1]);
+				else unknown = true;
+			}
+		} else if (node.type === 'for_statement' || node.type === 'for_in_clause') {
+			const targets = [];
+			getTargetIdentifiers(node.children[node.children.findIndex((child) => child.type === 'for') + 1], targets);
+			// the numbers of range()
+			const sequence = node.children[node.children.findIndex((child) => child.type === 'in') + 1];
+			if (targets.includes(name) && !(sequence?.type === 'call' && sequence.children[0].text === 'range')) unknown = true;
+		}
+		for (const child of node.children || []) walk(child);
+	};
+	for (const child of p2b._moduleChildren || []) walk(child);
+	if (unknown) return true;
+	// what gives a number, a text or a condition, whatever the names in it
+	const immutable = (value) => {
+		const node = unwrapParens(value);
+		if (['integer', 'float', 'string', 'true', 'false', 'none', 'comparison_operator', 'not_operator', 'unary_operator'].includes(node?.type)) return true;
+		if (node?.type === 'identifier') return node.text === name;
+		if (node?.type === 'binary_operator') return ['/', '//', '%', '-', '**'].includes(node.children[1].type) || immutable(node.children[0]) && immutable(node.children[2]);
+		if (node?.type === 'conditional_expression') return immutable(node.children[0]) && immutable(node.children[node.children.length - 1]);
+		if (node?.type !== 'call') return false;
+		const callee = node.children[0];
+		return callee.type === 'attribute' || (callee.type === 'identifier' && !MUTABLE_CONSTRUCTORS.has(callee.text) && !functions.has(callee.text));
+	};
+	return !values.every(immutable);
+}
+
+/** True when the program gives a set to the variable. */
+function holdsSet(name, p2b) {
+	const gives = (node) => (node.type === 'assignment' && node.children[0].text === name
+		&& /^(\{(?![^{}]*:)|(frozen)?set\()/.test(node.children[node.children.length - 1].text))
+		|| (node.children || []).some(gives);
+	return (p2b._moduleChildren || []).some(gives);
+}
+
+// `x -= 1`, `x *= 2`, `x /= 2`, `x //= 2`, `x %= 2`: set the variable to `x - 1`... (`x += 1` has its own block). On a
+// list or a set, Python changes the object itself, which its other names see: such a statement stays code.
+{
+	const p2b = window.Python2Blocks;
+	const generic = p2b?.determineAugmentedAssignmentBlockType;
+	if (typeof generic !== 'function') warnMissingOverride('determineAugmentedAssignmentBlockType');
+	if (typeof generic === 'function' && !generic.steamiOperations) {
+		const operations = function (node, ...rest) {
+			const [target, operator, value] = (node.children || []).filter((child) => child.type !== 'comment');
+			const name = target?.text;
+			if (target?.type !== 'identifier' || !['-=', '*=', '/=', '//=', '%='].includes(operator?.type) || !value) return generic.call(this, node, ...rest);
+			// only a list has `*=`, only a set has `-=`: a parameter is a number for the others
+			if (operator.type === '*=' && mayHoldMutable(name, this)) return generic.call(this, node, ...rest);
+			if (operator.type === '-=' && holdsSet(name, this)) return generic.call(this, node, ...rest);
+			const derived = (type, text, children) => {
+				const made = Object.create(node);
+				for (const [key, own] of Object.entries({ type, text, children, namedChildren: children.filter((child) => /^[a-z]/.test(child.type)) })) {
+					Object.defineProperty(made, key, { value: own, enumerable: true });
+				}
+				return made;
+			};
+			const sign = (text) => derived(text, text, []);
+			const right = ['identifier', 'integer', 'float', 'call', 'attribute', 'subscript', 'parenthesized_expression'].includes(value.type)
+				? value : derived('parenthesized_expression', `(${value.text})`, [sign('('), value, sign(')')]);
+			const operation = derived('binary_operator', `${name} ${operator.type.slice(0, -1)} ${right.text}`, [target, sign(operator.type.slice(0, -1)), right]);
+			const id = this.getVariableID(name) || this.declareBlocklyVariable(name, null);
+			return makeBlock('variables_set', { VAR: { name: 'VAR', id, value: name } }, { VALUE: operation });
+		};
+		operations.steamiOperations = true;
+		p2b.determineAugmentedAssignmentBlockType = operations;
+	}
+}
+
 // Parenthesized comparisons, boolean operations and negations are operands of
 // the arithmetic and logic blocks (ast.unparse writes `a and (not b)`).
-utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_operator');
+utils.binaryOperandTypes.push('comparison_operator', 'boolean_operator', 'not_operator', 'unary_operator', 'conditional_expression');
 
 // `try: ... finally:` (e.g. turning the LED off) uses the finally option of the try block.
 utils.translateFinallyClause = true;

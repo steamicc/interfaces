@@ -124,10 +124,11 @@ Blockly.defineBlocksWithJsonArray([ // BEGIN JSON EXTRACT
     ],
     "output": "Boolean",
     "inputsInline": true,
+    // not in every toolbox, from which block_init_color takes the colour
+    "style": "logic_blocks",
     "tooltip": "%{BKY_LOGIC_COMPARE_2_TOOLTIP}",
     "helpUrl": "%{BKY_LOGIC_COMPARE_HELPURL}",
     "extensions": [
-      "block_init_color",
       "logic_compare_on_change_mixin",
       "logic_compare_op_init"
     ]
@@ -608,8 +609,9 @@ Blockly.Constants.Logic.LOGIC_COMPARE_ON_CHANGE_MIXIN = {
     const pythonOptions = [
       ["is", "IS"],
       ["is not", "ISNOT"],
-      ["in", "IN"],
-      ["not in", "NOTIN"],
+      // an interface can say it in the language of the user
+      [Blockly.Msg["LOGIC_COMPARE_IN"] || "in", "IN"],
+      [Blockly.Msg["LOGIC_COMPARE_NOTIN"] || "not in", "NOTIN"],
     ];
 
     const isForPython = Blockly.Constants.Utils.isForPythonContext(this);
