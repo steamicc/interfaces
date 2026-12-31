@@ -172,9 +172,8 @@ function isSupportedThreeAxisMethodCall(clsName, callNode, parentNode, declaredN
 	if (attr?.type !== 'attribute' || attr.children?.length < 3) return false;
 	const method = attr.children[2].text;
 	const args = callArgs(callNode);
-	if (method === 'begin') {
-		return args.length === 0 && parentNode?.type === 'expression_statement';
-	}
+	// alone on its line (« démarrer ») or as a value (« le capteur répond »)
+	if (method === 'begin') return args.length === 0;
 	if (method === 'read') {
 		if (args.length !== 0) return false;
 		if (parentNode?.type === 'assignment' && parentNode.children?.[2] === callNode) {
@@ -5781,6 +5780,12 @@ function placeComments(node) {
 			node.children = children.filter((child) => !comments.includes(child));
 		}
 	}
+	// nothing can follow the block of `break` or `continue`: the comment of its line goes on the line before
+	children.forEach((child, index) => {
+		const before = children[index - 1];
+		if (child.type !== 'comment' || !['break_statement', 'continue_statement'].includes(before?.type) || before.end.row !== child.start.row) return;
+		children.splice(index - 1, 2, child, before);
+	});
 	children.forEach((child, index) => {
 		const before = children[index - 1];
 		if (child.type === 'comment' && !child.steamiPlace && /_statement$/.test(before?.type || '') && before.end.row === child.start.row) {
