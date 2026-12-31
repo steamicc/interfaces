@@ -278,7 +278,7 @@ const revisions = ['v1a', 'v1b', 'v1c'];
 const fixture = (revision) => JSON.parse(readFileSync(new URL(`./fixtures/steami-toolbox/beta-${revision}.json`, import.meta.url)));
 
 // Blocks of this editor that the toolbox of the beta does not show
-const ownToolboxBlocks = ['display_steami_setOledPixel', 'math_steami_isNaN', 'math_steami_abs', 'text_steami_formatDecimals', 'text_steami_formatInteger',
+const ownToolboxBlocks = ['display_steami_setOledPixel', 'math_steami_isNaN', 'math_steami_abs', 'sensors_steami_getAxis', 'text_steami_formatDecimals', 'text_steami_formatInteger',
   'variables_set', 'io_steami_pin', 'io_steami_pinOnOff', 'io_steami_pinWrite', 'io_steami_pinRead',
   'actuators_steami_setJacdacServoAngle', 'io_steami_readAnalog16', 'io_steami_writePwm16'];
 // (variables_set: the pin block in a set variable block, `variables_set-pin` in the toolbox of the pads and pins)

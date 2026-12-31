@@ -5890,6 +5890,42 @@ q = q = 4
     allowGeneric: true,
     regenMustInclude: ['m = 3', 'w = (1, 2)', 'p = Capteur()', 'q = 4'],
   },
+  {
+    // the axes of a reading (sensors_steami_getAxis)
+    name: 'axes-of-a-reading',
+    code: `from steami import Accelerometer, Gyroscope
+
+acc = Accelerometer()
+gyro = Gyroscope()
+while True:
+    a = acc.read()
+    r = gyro.read()
+    print(a.x)
+    print('{:+.2f} {:+.0f}'.format(a.y, r.z))
+    if a.z < -0.5:
+        print('ok')
+`,
+    expectTypes: ['sensors_steami_getAxis', 'sensors_steami_getAxes'],
+    countTypes: {sensors_steami_getAxis: 4, sensors_steami_getAxes: 2},
+    allowGeneric: false,
+    regenMustInclude: ['a = steami_accelerometer.read()\n', 'print(str(a.x))\n', "'{:+.2f}'.format(a.y) + ' ' + '{:+.0f}'.format(r.z)", 'if a.z < -0.5:\n'],
+  },
+  {
+    name: 'axes-of-something-else-stay-code',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+a = acc.read()
+a = Point()
+p = Point()
+print(a.x)
+print(p.y)
+p.x = 3
+`,
+    expectTypes: [],
+    forbiddenTypes: ['sensors_steami_getAxis'],
+    allowGeneric: true,
+    regenMustInclude: ['a.x', 'p.y', 'p.x = 3'],
+  },
   // Absolute value (math_steami_abs): abs(x), which keeps an integer an integer, unlike math.fabs(x).
   {
     name: 'abs-of-a-number',

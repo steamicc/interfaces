@@ -1112,6 +1112,39 @@
    "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'MOVING'\n"
   },
   {
+   "key": "sensors_steami_getAxis|{\"AXIS\":\"x\"}|toolbox|0",
+   "type": "sensors_steami_getAxis",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.read().x\n"
+  },
+  {
+   "key": "sensors_steami_getAxis|{\"AXIS\":\"y\"}|toolbox|0",
+   "type": "sensors_steami_getAxis",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.read().y\n"
+  },
+  {
+   "key": "sensors_steami_getAxis|{\"AXIS\":\"z\"}|toolbox|0",
+   "type": "sensors_steami_getAxis",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.read().z\n"
+  },
+  {
    "key": "sensors_steami_getMicrophoneSamples|{}|toolbox|0",
    "type": "sensors_steami_getMicrophoneSamples",
    "source": "toolbox",
