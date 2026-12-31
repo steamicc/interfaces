@@ -71,6 +71,29 @@ const CAESAR_BRUTE_FORCE_HELPER = `def caesar_cipher_brute_force(text):
 
 const CASES = [
   {
+    name: 'trigonometry-in-degrees-converts-to-the-degree-block',
+    code: `import math
+a = 30
+print(math.sin(a / 180.0 * math.pi))
+print(math.cos((a + 1) / 180.0 * math.pi))
+print(math.tan(2 * a / 180.0 * math.pi))
+`,
+    expectTypes: ['math_trig'],
+    regenMustInclude: ['math.sin(a / 180.0 * math.pi)', 'math.cos((a + 1) / 180.0 * math.pi)', 'math.tan((2 * a) / 180.0 * math.pi)'],
+  },
+  {
+    // the angle is not the whole argument: a degree block would drop a term
+    name: 'trigonometry-that-ends-like-degrees-stays-in-radians',
+    code: `import math
+a = 30
+b = 2
+print(math.sin(a * b + a / 180.0 * math.pi))
+print(math.sin(a))
+`,
+    expectTypes: ['math_trig_rad'],
+    regenMustExclude: ['math.sin(a / 180.0 * math.pi)'],
+  },
+  {
     name: 'indent-nested',
     code: `while True:
     for i in range(3):
