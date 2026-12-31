@@ -102,9 +102,12 @@ SCREEN_DRAW_METHODS = {
 # rewrite so the expression is left as written.
 PERCENT_PLACEHOLDER_RE = re.compile(r"(?:\.(\d+)(f)|([sdi]))")
 
-# Format specs the string rewrites can express with blocks: `[0][width][.precision][d|f|s]`.
-# Anything else (hex, alignment, sign, grouping, nested `{...}`) is left as written.
-FORMAT_SPEC_RE = re.compile(r"^(?P<zero>0)?(?P<width>[1-9]\d*)?(?:\.(?P<prec>\d+))?(?P<type>[dfs])$")
+# Format specs that a block writes as they are: the decimals block and the integer block.
+BLOCK_FORMAT_RE = re.compile(r"\+?(?:\.[0-6]f|(?:0?(?:[2-9]|1\d))?d)")
+
+# The other specs the string rewrites can express with blocks: `[width][.precision]f` and `s`.
+# Anything else (hex, alignment, grouping, nested `{...}`) is left as written.
+FORMAT_SPEC_RE = re.compile(r"^(?P<width>[1-9]\d*)?(?:\.(?P<prec>\d+))?(?P<type>[fs])$")
 
 # Helpers inserted after the imports when a rewrite needs them. Their locals
 # have distinctive names: Blockly variables are workspace-wide, so a local
@@ -125,7 +128,7 @@ HELPER_SOURCES = {
         "            count_in_list_total = count_in_list_total + 1\n"
         "    return count_in_list_total\n"
     ),
-    # `{:Nd}` / `{:N.Pf}`: right-align a value on `width` characters. str()
+    # `{:N.Pf}`: right-align a value on `width` characters. str()
     # is applied inside: Blockly drops it around a procedure argument.
     "pad_left": (
         "def pad_left(value, width):\n"
@@ -133,19 +136,6 @@ HELPER_SOURCES = {
         "    while len(pad_left_text) < width:\n"
         "        pad_left_text = ' ' + str(pad_left_text)\n"
         "    return pad_left_text\n"
-    ),
-    # `{:0Nd}`: zeros go between the sign and the digits, like str.format.
-    "zero_pad": (
-        "def zero_pad(number, width):\n"
-        "    zero_pad_value = int(number)\n"
-        "    zero_pad_sign = ''\n"
-        "    if zero_pad_value < 0:\n"
-        "        zero_pad_sign = '-'\n"
-        "        zero_pad_value = 0 - zero_pad_value\n"
-        "    zero_pad_digits = str(zero_pad_value)\n"
-        "    while len(zero_pad_sign) + len(zero_pad_digits) < width:\n"
-        "        zero_pad_digits = '0' + str(zero_pad_digits)\n"
-        "    return str(zero_pad_sign) + str(zero_pad_digits)\n"
     ),
 }
 
@@ -158,28 +148,31 @@ def _call(name: str, *args: ast.expr) -> ast.Call:
     return ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=list(args), keywords=[])
 
 
-def _parse_format_spec(spec: str) -> tuple[str, int, int | None, bool] | None:
-    """`(type, width, precision, zero)` for a spec blocks can express, else None.
+def _parse_format_spec(spec: str) -> tuple[str, int, int | None] | None:
+    """`(type, width, precision)` for a spec blocks can express, else None.
 
-    `""` is plain `str()`. `s` takes no width or precision (strings are
-    left-aligned), `d` no precision, and only `d` can be zero-padded.
+    `""` is plain `str()`, "block" a spec that a block writes. `s` takes no
+    width or precision (strings are left-aligned).
     """
     if spec == "":
-        return ("", 0, None, False)
+        return ("", 0, None)
+    if BLOCK_FORMAT_RE.fullmatch(spec):
+        return ("block", 0, None)
     m = FORMAT_SPEC_RE.match(spec)
     if m is None:
         return None
     kind = m.group("type")
     width = int(m.group("width") or 0)
     prec = int(m.group("prec")) if m.group("prec") is not None else None
-    zero = bool(m.group("zero")) and width > 0
-    if kind == "s" and (width or prec is not None or m.group("zero")):
+    if kind == "s" and (width or prec is not None):
         return None
-    if kind == "d" and prec is not None:
-        return None
-    if kind == "f" and zero:
-        return None
-    return (kind, width, prec, zero)
+    return (kind, width, prec)
+
+
+def _format_call(spec: str, expr: ast.expr) -> ast.Call:
+    """`'{:spec}'.format(expr)`, as the decimals and integer blocks write it."""
+    template = ast.Constant(value=f"{{:{spec}}}")
+    return ast.Call(func=ast.Attribute(value=template, attr="format", ctx=ast.Load()), args=[expr], keywords=[])
 
 
 def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | None:
@@ -189,40 +182,24 @@ def _format_expr(expr: ast.expr, spec: str, helpers: set[str]) -> ast.expr | Non
     original expression. Helpers the result calls are added to `helpers`;
     their result is wrapped in str() like any other concatenation operand
     (code2Blocks only builds a text join from literals and str(...)), except
-    `.Nf` without a width, which stays `'{:.Nf}'.format(x)`: the decimals block.
+    a spec that a block writes, which stays `'{:.1f}'.format(x)`.
     """
     parsed = _parse_format_spec(spec)
     if parsed is None:
         return None
-    kind, width, prec, zero = parsed
-    if kind == "d" and zero:
-        helpers.add("zero_pad")
-        return _call("str", _call("zero_pad", expr, ast.Constant(value=width)))
-    if kind == "d":
-        value: ast.expr = _call("int", expr)
-    elif kind == "f":
+    kind, width, prec = parsed
+    if kind == "block":
+        return _format_call(spec, expr)
+    if kind == "f":
         digits = 6 if prec is None else prec
         if not width:
-            # The decimals block writes exactly this: no str(), no round().
-            return ast.Call(
-                func=ast.Attribute(value=ast.Constant(value="{:.%df}" % digits), attr="format", ctx=ast.Load()),
-                args=[expr],
-                keywords=[],
-            )
+            return _format_call(f".{digits}f", expr)
         # Approximation kept from the original rewrite, for a width the blocks
         # cannot write: round() drops the trailing zeros that `.Nf` would print.
-        if digits == 0:
-            value = _call("round", expr)
-        else:
-            value = _call("round", expr, ast.Constant(value=digits))
-    elif _is_str_const(expr):
-        return expr
-    else:
-        value = expr
-    if width:
+        rounded = [expr] if digits == 0 else [expr, ast.Constant(value=digits)]
         helpers.add("pad_left")
-        return _call("str", _call("pad_left", value, ast.Constant(value=width)))
-    return _call("str", value)
+        return _call("str", _call("pad_left", _call("round", *rounded), ast.Constant(value=width)))
+    return expr if _is_str_const(expr) else _call("str", expr)
 
 
 def _concat_parts(parts: list[ast.AST]) -> ast.AST:
@@ -355,21 +332,21 @@ def _is_str_call(node: ast.AST) -> bool:
     )
 
 
-def _is_decimals_call(node: ast.AST) -> bool:
-    """`'{:.Nf}'.format(x)` (N from 0 to 6): the decimals block, a text with no str() around it."""
+def _is_format_call(node: ast.AST) -> bool:
+    """`'{:.1f}'.format(x)`, `'{:02d}'.format(x)`: the decimals or integer block, a text with no str() around it."""
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "format"
         and _is_str_const(node.func.value)
-        and re.fullmatch(r"\{:\.[0-6]f\}", node.func.value.value) is not None
+        and re.fullmatch(rf"\{{:{BLOCK_FORMAT_RE.pattern}\}}", node.func.value.value) is not None
         and len(node.args) == 1
         and not node.keywords
     )
 
 
 def _is_str_expr(node: ast.AST) -> bool:
-    if _is_str_const(node) or _is_str_call(node) or _is_decimals_call(node):
+    if _is_str_const(node) or _is_str_call(node) or _is_format_call(node):
         return True
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return _is_str_expr(node.left) or _is_str_expr(node.right)
@@ -377,7 +354,7 @@ def _is_str_expr(node: ast.AST) -> bool:
 
 
 def _ensure_str_operand(node: ast.expr) -> ast.expr:
-    if _is_str_const(node) or _is_str_call(node) or _is_decimals_call(node):
+    if _is_str_const(node) or _is_str_call(node) or _is_format_call(node):
         return node
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and _is_str_expr(node):
         return node
@@ -1605,6 +1582,133 @@ def _canonicalize_machine_pins(tree: ast.Module, taken: set[str]) -> None:
         taken.add(new)
 
 
+# The pins of the analog input and PWM blocks (Blockly.Constants.Pins of the editor).
+ANALOG_PINS = {"P0", "P1", "P2", "P3", "P4", "P10"}
+PWM_PINS = {"P7", "P10", "P11"}
+
+
+def _plain_pin(node: ast.AST, pins: set[str]) -> str | None:
+    """`P3` of `Pin('P3')`, a pin of the list."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "Pin"
+        and len(node.args) == 1
+        and not node.keywords
+        and _is_str_const(node.args[0])
+        and node.args[0].value in pins
+    ):
+        return node.args[0].value
+    return None
+
+
+def _plain_int(node: ast.AST) -> int | None:
+    return node.value if isinstance(node, ast.Constant) and type(node.value) is int else None
+
+
+def _block_object(value: ast.AST) -> tuple[str, str, str] | None:
+    """The object that a block writes itself, for a servo, an analog input or a PWM output that the block can stand for:
+    what it drives (one object for each), its name and its declaration."""
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)):
+        return None
+    keywords = [k.arg for k in value.keywords]
+    if value.func.id == "Servo" and not value.args and keywords in ([], ["output"]):
+        output = _plain_int(value.keywords[0].value) if keywords else 1
+        if output in (1, 2):
+            return f"Servo {output}", f"jacdac_servo_{output}", f"Servo(output={output})"
+    if value.func.id == "ADC" and len(value.args) == 1 and not keywords:
+        pin = _plain_pin(value.args[0], ANALOG_PINS)
+        if pin:
+            return f"ADC {pin}", f"adc_{pin.lower()}", f"ADC(Pin('{pin}'))"
+    if value.func.id == "PWM" and len(value.args) == 1 and keywords == ["freq", "duty_u16"]:
+        pin = _plain_pin(value.args[0], PWM_PINS)
+        frequency, duty = (_plain_int(k.value) for k in value.keywords)
+        if pin and frequency and frequency > 0 and duty == 0:
+            return f"PWM {pin}", f"pwm_{pin.lower()}_{frequency}hz", f"PWM(Pin('{pin}'), freq={frequency}, duty_u16=0)"
+    return None
+
+
+# class of the objects of _block_object() -> its module, the method of its block, and whether the block is a statement
+# (it gives one value) or a value (it gives none)
+BLOCK_OBJECT_CLASSES = {
+    "Servo": ("jacdac", "set_angle", True),
+    "ADC": ("machine", "read_u16", False),
+    "PWM": ("machine", "duty_u16", True),
+}
+
+
+def _canonicalize_block_objects(tree: ast.Module, taken: set[str]) -> None:
+    """Name `servo = Servo(output=1)`, `x = ADC(Pin('P3'))`... as their blocks do (`jacdac_servo_1`, `adc_p3`).
+
+    Only an object that the block can stand for, as the conversion checks it: a name bound once, at the top level, that
+    the program uses for the method of the block alone, and one object per output or pin. `taken` is updated."""
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    uses: dict[str, list[ast.Name]] = {}
+    other_bindings: set[str] = set()
+    imports: dict[str, list[ast.stmt]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            uses.setdefault(node.id, []).append(node)
+        elif isinstance(node, ast.arg):
+            other_bindings.add(node.arg)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            other_bindings.update(node.names)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            other_bindings.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                imports.setdefault(alias.asname or alias.name, []).append(node)
+
+    def imported_from(module: str, name: str) -> bool:
+        found = imports.get(name, [])
+        return (
+            len(found) == 1
+            and found[0] in tree.body
+            and isinstance(found[0], ast.ImportFrom)
+            and found[0].module == module
+            and not found[0].level
+            and any(a.name == name and a.asname is None for a in found[0].names)
+            and name not in other_bindings
+            and all(isinstance(n.ctx, ast.Load) for n in uses.get(name, []))
+        )
+
+    def as_block(name: ast.Name, method: str, is_statement: bool) -> bool:
+        attribute = parents[name]
+        call = parents[attribute]
+        return (
+            isinstance(attribute, ast.Attribute)
+            and attribute.attr == method
+            and isinstance(call, ast.Call)
+            and call.func is attribute
+            and isinstance(parents[call], ast.Expr) == is_statement
+            and len(call.args) == int(is_statement)
+            and not any(isinstance(a, ast.Starred) for a in call.args)
+            and not call.keywords
+        )
+
+    found: dict[str, list[tuple[ast.Assign, str, str]]] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            described = _block_object(stmt.value)
+            if described:
+                found.setdefault(described[0], []).append((stmt, *described[1:]))
+    for driven, objects in found.items():
+        stmt, new, declaration = objects[0]
+        module, method, is_statement = BLOCK_OBJECT_CLASSES[driven.split()[0]]
+        old = stmt.targets[0].id
+        others = [n for n in uses[old] if n is not stmt.targets[0]]
+        if len(objects) != 1 or old in other_bindings or not others or (old != new and new in taken):
+            continue
+        if not imported_from(module, driven.split()[0]) or (module == "machine" and not imported_from("machine", "Pin")):
+            continue
+        if not all(as_block(n, method, is_statement) for n in others):
+            continue
+        stmt.value = ast.parse(declaration, mode="eval").body
+        _RenameName(old, new).visit(tree)
+        taken.discard(old)
+        taken.add(new)
+
+
 IMMUTABLE_RESULT_BUILTINS = {"int", "float", "str", "bool", "round", "abs", "len", "ord", "chr"}
 
 
@@ -2175,12 +2279,12 @@ def _is_block_pwm_declaration(stmt: ast.stmt) -> bool:
     )
 
 
-def _is_block_jacdac_servo(stmt: ast.stmt) -> bool:
-    """`jacdac_servo_1 = Servo(output=1)`, the object the block of the Jacdac servo writes for one output of the module."""
+def _is_block_object_declaration(stmt: ast.stmt) -> bool:
+    """`jacdac_servo_1 = Servo(output=1)`, `adc_p3 = ADC(Pin('P3'))`...: the object that a block writes for an output or a pin."""
     if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)):
         return False
-    prefix, _, output = stmt.targets[0].id.rpartition("_")
-    return prefix == "jacdac_servo" and output in ("1", "2") and ast.unparse(stmt.value) == f"Servo(output={output})"
+    described = _block_object(stmt.value)
+    return described is not None and described[1:] == (stmt.targets[0].id, ast.unparse(stmt.value))
 
 
 def _is_block_init(
@@ -2188,12 +2292,13 @@ def _is_block_init(
     steami_vars: set[str],
     import_info: tuple[set[str], bool, bool],
 ) -> bool:
-    """A statement the blocks write in their initializations: a STeaMi object, a pin, a PWM object or a Jacdac servo."""
+    """A statement the blocks write in their initializations: a STeaMi object, a pin, a PWM object, or the object of a servo
+    or of an analog input."""
     return (
         _is_steami_block_object(stmt, steami_vars, import_info)
         or _is_block_pin_declaration(stmt)
         or _is_block_pwm_declaration(stmt)
-        or _is_block_jacdac_servo(stmt)
+        or _is_block_object_declaration(stmt)
     )
 
 
@@ -2611,6 +2716,7 @@ class SteamiNormalizer(ast.NodeTransformer):
         _qualify_tick_imports(tree)
         _canonicalize_steami_names(tree, self._all_names)
         _canonicalize_machine_pins(tree, self._all_names)
+        _canonicalize_block_objects(tree, self._all_names)
         _canonicalize_screen_colours(tree)
 
         # First pass: collect genuine, single-instance, un-rebound STeaMi variables (#175)
@@ -3767,7 +3873,7 @@ class SteamiNormalizer(ast.NodeTransformer):
             for idx, arg in enumerate(node.args):
                 if idx > 0:
                     parts.append(ast.Constant(value=" "))
-                if _is_str_const(arg) or _is_decimals_call(arg):
+                if _is_str_const(arg) or _is_format_call(arg):
                     parts.append(arg)
                 else:
                     parts.append(

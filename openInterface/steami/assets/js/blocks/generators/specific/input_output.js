@@ -106,6 +106,10 @@ Blockly.Python.io_steami_waitForPress = function () {
     return `${getSteamiObject("Buttons")}.wait_for_press()` + NEWLINE;
 };
 
+Blockly.Python.io_steami_forgetPress = function (block) {
+    return `${getSteamiObject("Buttons")}.was_pressed('${block.getFieldValue("SWITCH")}')` + NEWLINE;
+};
+
 Blockly.Python.io_steami_writePad = function (block) {
     return `${getSteamiPad(block)}.write(${steamiInput(block, "STATE")})` + NEWLINE;
 };
@@ -124,6 +128,28 @@ Blockly.Python.io_steami_pin = function (block) {
     const mode = STEAMI_PIN_MODES[block.getFieldValue("MODE")];
     Blockly.Python.addImport("machine_Pin", "from machine import Pin");
     return [`Pin(${block.getFieldValue("PIN")}, ${mode})`, Blockly.Python.ORDER_ATOMIC];
+};
+
+// `ADC(Pin('P3')).read_u16()` and `PWM(Pin('P10'), freq=1000, duty_u16=0).duty_u16(...)`, from 0 to 65535, as the examples of
+// the library write them: one object for each pin, and for each frequency of a pin.
+function steamiMachineObject(name, className, args) {
+    Blockly.Python.addImport("machine_" + className, `from machine import ${className}`);
+    Blockly.Python.addImport("machine_Pin", "from machine import Pin");
+    Blockly.Python.addInit(name, `${name} = ${className}(${args})`);
+    return name;
+}
+const steamiPinId = (block) => block.getFieldValue("PIN").replace(/'/g, "").toLowerCase();
+
+Blockly.Python.io_steami_readAnalog16 = function (block) {
+    const adc = steamiMachineObject(`adc_${steamiPinId(block)}`, "ADC", `Pin(${block.getFieldValue("PIN")})`);
+    return [`${adc}.read_u16()`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python.io_steami_writePwm16 = function (block) {
+    const frequency = block.getFieldValue("FREQUENCY");
+    const pwm = steamiMachineObject(`pwm_${steamiPinId(block)}_${frequency}hz`, "PWM",
+        `Pin(${block.getFieldValue("PIN")}), freq=${frequency}, duty_u16=0`);
+    return `${pwm}.duty_u16(${Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_NONE) || "0"})` + NEWLINE;
 };
 
 // A kept `from machine import Pin, I2C` that the program has at its head already imports Pin: the import of the pin block

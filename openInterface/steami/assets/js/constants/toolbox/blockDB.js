@@ -86,11 +86,13 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             "communication_steami_usbGetNameResult": this.Set.text("NAME", "DATA") + this.Set.text("EXT", "CSV"),
             "communication_steami_usbWrite": this.Set.text("TEXT", "{hello}"),
             "text_steami_formatDecimals": this.Set.number("VALUE", 21.456),
+            "text_steami_formatInteger": this.Set.number("VALUE", 7),
             "text_steami_getCharacterCode": this.Set.text("TEXT", "A"),
             "text_steami_getKeyFromText": this.Set.text("TEXT", "(33, 7)"),
             "math_RSA_generate_keys": this.Set.number("PRIME_LENGTH", 16),
             "math_steami_quotient": this.Set.number("DIVIDEND", 64) + this.Set.number("DIVISOR", 10),
             "math_steami_isNaN": this.Set.number("NUM", 0),
+            "math_steami_abs": this.Set.number("NUM", -3),
             // display - LCD
             "display_lcdSetText": this.Set.text('TEXT'),
             "display_lcdSetColor": this.Set.number("R") + this.Set.number("G", 255) + this.Set.number("B"),
@@ -132,6 +134,7 @@ const TOOLBOXES_BLOCKS_CONTENT = {
             // io - pins
             "io_writeDigitalPin": this.Set.state(),
             "io_writePwm": this.Set.number("VALUE", 50),
+            "io_steami_writePwm16": this.Set.number("VALUE", 32768),
             "io_setPwm": this.Set.number("FREQUENCY", 10),
             "io_getVoltage": this.Set.number("VALUE", 1023),
             // sensors

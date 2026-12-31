@@ -122,6 +122,7 @@ const STEAMI_SELF_SHOWING = new Set([
 // Every other display_steami_* statement only draws in the frame.
 const STEAMI_STRAIGHT_STATEMENTS = new Set([
     "variables_set",
+    "variables_set_tuple",
     "variables_increment",
     "communication_serialWrite",
     "math_change",
@@ -157,16 +158,43 @@ const STEAMI_FINITE_LOOPS = new Set(["controls_repeat", "controls_for", "control
 // colour the blocks cannot express).
 const STEAMI_SCREEN_DRAWING = "title|subtitle|value|gauge|bar|graph|menu|compass|watch|face|text|pixel|line|circle|rect|triangle|arc|clear";
 
+// Statements a function may hold and still only compute, in addition to the straight ones.
+const STEAMI_COMPUTING_STATEMENTS = new Set([
+    "controls_if",
+    "controls_flow_statements",
+    "procedures_simple_return",
+    "procedures_ifreturn",
+    ...STEAMI_FINITE_LOOPS,
+]);
+
+// True when the function a block calls is written in the program and cannot wait: all its blocks only compute, as
+// those of the functions it calls. `visited` holds the functions already read: each one is read once.
+function steamiCallsComputingFunction(call, visited = new Set()) {
+    const definition = Blockly.Procedures.getDefinition(call.getFieldValue("NAME"), call.workspace);
+    if (!definition?.isEnabled()) return false;
+    if (visited.has(definition.id)) return true;
+    visited.add(definition.id);
+    return definition.getDescendants(false).every((block) => {
+        if (block === definition || !block.isEnabled()) return true;
+        if (block.type.startsWith("procedures_call")) return steamiCallsComputingFunction(block, visited);
+        if (block.previousConnection) {
+            return STEAMI_STRAIGHT_STATEMENTS.has(block.type) || STEAMI_COMPUTING_STATEMENTS.has(block.type);
+        }
+        return !STEAMI_BLOCKING_VALUES.has(block.type) && !STEAMI_UNKNOWN_VALUE.test(block.type);
+    });
+}
+
 // A call to a function of the program is trusted not to wait in the values
-// of a screen block only, as before (ex: `une_decimale(...)` in the value of
-// the weather station); elsewhere, as unknown code, it may wait.
+// of a screen block, as before (ex: `une_decimale(...)` in the value of the
+// weather station); elsewhere, only when the function surely just computes.
 function steamiHasBlockingValue(block) {
     const trustsCalls = block.type.startsWith("display_steami_");
     return block.inputList.some((input) => {
         if (input.connection?.type !== Blockly.ConnectionType.INPUT_VALUE) return false;
         const target = input.connection.targetBlock();
         return target && target.getDescendants(false).some((b) => STEAMI_BLOCKING_VALUES.has(b.type)
-            || STEAMI_UNKNOWN_VALUE.test(b.type) || (!trustsCalls && b.type.startsWith("procedures_call")));
+            || STEAMI_UNKNOWN_VALUE.test(b.type)
+            || (!trustsCalls && b.type.startsWith("procedures_call") && !steamiCallsComputingFunction(b)));
     });
 }
 

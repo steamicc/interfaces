@@ -1049,7 +1049,7 @@ print('x' f'{x:.1f}')
 w = 5
 a = f'{x!r}'
 b = f'{x=}'
-c = f'n {x:02d}'
+c = f'n {x:>2d}'
 d = f'{x:{w}}'
 e = f'{x, w}'
 f = f'{x:.7f}'
@@ -1060,7 +1060,7 @@ j = b'a' b'b'
     expectTypes: [],
     forbiddenTypes: ['text_join_simple', 'text_steami_formatDecimals', 'text'],
     allowGeneric: true,
-    regenMustInclude: ["a = f'{x!r}'\n", "b = f'{x=}'\n", "c = f'n {x:02d}'\n", "d = f'{x:{w}}'\n", "e = f'{x, w}'\n", "f = f'{x:.7f}'\n",
+    regenMustInclude: ["a = f'{x!r}'\n", "b = f'{x=}'\n", "c = f'n {x:>2d}'\n", "d = f'{x:{w}}'\n", "e = f'{x, w}'\n", "f = f'{x:.7f}'\n",
       "g = 'a' f'{x!r}'\n", "i = f'{x}\\x41'\n", "j = b'a' b'b'\n"],
   },
   {
@@ -2095,7 +2095,7 @@ s = Screen()
 s.circle(10, 10, 5, s.RED, flag)
 s.rect(1, 2, 3, 4, fill=flag)
 s.pixel(1, 2, (255, 0, 0))
-s.text('a', at='N', color=s.RED, scale=2)
+s.text('a', at='N', color=s.RED, scale=flag)
 s.value(3, unit='C', label='T', scale=3)
 s.gauge(3, 0, 10, s.RED, 4)
 s.clear(s.RED)
@@ -2105,8 +2105,8 @@ s.clear(s.RED)
     forbiddenTypes: ['display_steami_drawCircle', 'display_steami_drawRectangle', 'display_steami_drawOledLine',
       'display_steami_setOledPixel', 'display_steami_addOledText', 'display_steami_addTextAt', 'display_steami_showValue',
       'display_steami_showGauge', 'display_steami_clearOledScreen', 'display_steami_setOledBackground'],
-    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=2)', "label='T', scale=3)",
-      'gauge(3, 0, 10, s.RED, 4)', 's.clear(s.RED)'],
+    regenMustInclude: ['s.RED, flag)', 'fill=flag)', '(255, 0, 0)', 'scale=flag)', "label='T', scale=3)",
+      'gauge(3, 0, 10, s.RED, 4)', 'steami_screen.clear(s.RED)'],
   },
   {
     // Dynamic or lost arguments (a variable position, a splat, `a or b`) keep the call raw.
@@ -2127,7 +2127,7 @@ s.pixel(1, 2, c)
     forbiddenTypes: ['display_steami_addOledText', 'display_steami_clearOledScreen', 'display_steami_showSubtitle',
       'display_steami_setOledPixel'],
     regenMustInclude: ["s.text('a', pos)", "s.text('a', 10, 20)", "s.text('a', at='XX')", "steami_screen.text(str(a or b), at='CENTER')",
-      's.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 's.pixel(1, 2, c)'],
+      'steami_screen.clear(c)', 's.clear(*c)', 's.subtitle(*lines)', 'steami_screen.pixel(1, 2, color=c)'],
   },
   {
     // text() without `at` is centred by the library: the block of the named
@@ -2289,25 +2289,108 @@ s.show()
     regenMustInclude: ['steami_screen.u(4), color=(r, g, b), fill=True)'],
   },
   {
-    // Shapes in real pixels (coordinates not in screen.u()): the blocks draw in the
-    // 128 grid and would scale them on the V1c, so they stay code, as a text in
-    // pixels has its own block.
-    name: 'screen-shapes-in-pixels-stay-code',
+    // A colour other than black and white: the block that fills the screen (steamicc/interfaces#436).
+    name: 'screen-cleared-in-a-colour',
     code: `from steami import Screen
-from steami_screen import RED
+from steami_screen import RED, WHITE
 s = Screen()
-s.rect(0, 10, 128, 10, RED, fill=True)
-s.circle(64, 64, 8)
-s.triangle(0, 0, 10, 0, 5, 8)
-s.line(0, 0, s.u(10), s.u(10), RED)
+s.begin()
+s.clear(RED)
+s.title('A')
+s.show()
+c = (1, 2, 3)
+s.clear(c)
+s.clear(color=(4, 5, 6))
+s.clear(WHITE)
+s.show()
+`,
+    expectTypes: ['display_steami_fillScreen', 'display_steami_setOledBackground', 'display_steami_showTitle'],
+    countTypes: {display_steami_fillScreen: 3},
+    regenMustInclude: ["steami_screen.clear((255, 85, 85))\nsteami_screen.title('A')\nsteami_screen.show()\n", 'steami_screen.clear(c)\n',
+      'steami_screen.clear((4, 5, 6))\n', 'steami_screen.clear((255, 255, 255))\n'],
+  },
+  {
+    // The size of a text (steamicc/interfaces#437).
+    name: 'screen-text-size',
+    code: `from steami import Screen
+from steami_screen import YELLOW
+s = Screen()
+s.text('a', scale=2)
+s.text('b', color=YELLOW, scale=2)
+s.text('c', 'N', YELLOW, 3)
+s.text('d', at=(s.u(3), s.u(4)), scale=3)
+s.text('e', at=(s.u(3), s.u(4)), color=YELLOW, scale=2)
+s.text('f', scale=1)
+s.text('g', scale=4)
+n = s.text_width('g', 4) + s.text_height(4)
+s.show()
+`,
+    expectTypes: ['display_steami_addTextAt', 'display_steami_addColorText'],
+    countTypes: {display_steami_addTextAt: 5, display_steami_addColorText: 2, display_steami_getTextWidth: 1, display_steami_getTextHeight: 1},
+    regenMustInclude: ["steami_screen.text('a', at='CENTER', scale=2)\n", "steami_screen.text('b', at='CENTER', color=(255, 255, 85), scale=2)\n",
+      "steami_screen.text('c', at='N', color=(255, 255, 85), scale=3)\n", "steami_screen.text('d', at=(steami_screen.u(3), steami_screen.u(4)), scale=3)\n",
+      "steami_screen.text('e', at=(steami_screen.u(3), steami_screen.u(4)), color=(255, 255, 85), scale=2)\n", "steami_screen.text('f', at='CENTER')\n",
+      "steami_screen.text('g', at='CENTER', scale=4)\n", "n = steami_screen.text_width('g', 4) + steami_screen.text_height(4)\n"],
+  },
+  {
+    name: 'screen-text-size-without-block-stays-code',
+    code: `from steami import Screen
+s = Screen()
+n = 2
+s.text('a', scale=n)
+s.text('b', scale=5)
+s.text('c', at=(10, 20), scale=2)
 s.show()
 `,
     expectTypes: [],
-    forbiddenTypes: ['display_steami_drawRectangle', 'display_steami_drawCircle', 'display_steami_drawTriangle',
-      'display_steami_drawOledLine'],
+    forbiddenTypes: ['display_steami_addTextAt', 'display_steami_addPixelText'],
     allowGeneric: true,
-    regenMustInclude: ['s.rect(0, 10, 128, 10, RED, fill=True)', 's.circle(64, 64, 8)', 's.triangle(0, 0, 10, 0, 5, 8)',
-      's.line(0, 0, s.u(10), s.u(10), RED)'],
+    regenMustInclude: ["s.text('a', scale=n)", "s.text('b', scale=5)", "s.text('c', at=(10, 20), scale=2)"],
+  },
+  {
+    // The shape blocks have a unit: the grid of 128 x 128 (`u(...)` everywhere) or the pixels (steamicc/interfaces#434).
+    name: 'screen-shapes-in-pixels',
+    code: `from steami import Screen
+from steami_screen import RED
+s = Screen()
+cx, cy = s.center
+demi = s.radius // 2
+s.rect(0, 10, 128, 10, RED, fill=True)
+s.circle(cx, cy - demi, demi)
+s.triangle(0, 0, 10, 0, 5, 8)
+s.line(0, 0, s.u(10), s.u(10), RED)
+s.line(0, 1, 2, 3)
+s.pixel(cx, 20)
+s.arc(cx, cy, 30, 0, 180, width=3)
+s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=4)
+s.circle(s.u(64), s.u(64), s.u(8))
+s.show()
+`,
+    expectTypes: ['display_steami_drawRectangle', 'display_steami_drawCircle', 'display_steami_drawTriangle', 'display_steami_drawLine',
+      'display_steami_setPixelColor', 'display_steami_drawArc', 'display_steami_convertToPixels'],
+    fieldsMustInclude: ['display_steami_drawRectangle.UNIT=PIXELS', 'display_steami_drawCircle.UNIT=PIXELS', 'display_steami_drawCircle.UNIT=GRID',
+      'display_steami_drawTriangle.UNIT=PIXELS', 'display_steami_drawLine.UNIT=PIXELS', 'display_steami_setPixelColor.UNIT=PIXELS',
+      'display_steami_drawArc.UNIT=PIXELS'],
+    regenMustInclude: ['steami_screen.rect(0, 10, 128, 10, color=(255, 85, 85), fill=True)\n', 'steami_screen.circle(cx, cy - demi, demi)\n',
+      'steami_screen.triangle(0, 0, 10, 0, 5, 8, fill=False)\n',
+      'steami_screen.line(0, 0, steami_screen.u(10), steami_screen.u(10), color=(255, 85, 85))\n', 'steami_screen.line(0, 1, 2, 3)\n',
+      'steami_screen.pixel(cx, 20)\n', 'steami_screen.arc(cx, cy, 30, 0, 180, width=3)\n',
+      'steami_screen.arc(steami_screen.u(64), steami_screen.u(64), steami_screen.u(30), 0, 180, width=4)\n',
+      'steami_screen.circle(steami_screen.u(64), steami_screen.u(64), steami_screen.u(8))\n'],
+  },
+  {
+    // A shape filled or not by a value: the block has a menu.
+    name: 'screen-shape-with-a-computed-fill-stays-code',
+    code: `from steami import Screen
+s = Screen()
+i = 2
+s.circle(64, 64, 8, fill=i == 2)
+s.rect(0, 0, 8, 8, fill=i == 2)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['display_steami_drawCircle', 'display_steami_drawRectangle'],
+    allowGeneric: true,
+    regenMustInclude: ['s.circle(64, 64, 8, fill=i == 2)', 's.rect(0, 0, 8, 8, fill=i == 2)'],
   },
   {
     // The subtitle block generates a splat: converting its code back keeps every text.
@@ -3300,6 +3383,86 @@ servo_p10.duty_u16(int((1550 + min(max(0, -90), 90) * 950 / 90) * 65535 / 20000)
     regenMustExclude: ['pyb', 'setServoAngle'],
   },
   {
+    // The analog input and the PWM output of `machine`, as the examples of the library write them.
+    name: 'machine-adc-and-pwm-of-any-name',
+    code: `from time import sleep_ms
+from machine import ADC, PWM, Pin
+
+potentiometre = ADC(Pin('P3'))
+led = PWM(Pin('P10'), freq=1000, duty_u16=0)
+
+try:
+    while True:
+        valeur = potentiometre.read_u16()
+        led.duty_u16(valeur)
+        sleep_ms(20)
+finally:
+    led.duty_u16(0)
+`,
+    expectTypes: ['io_steami_readAnalog16', 'io_steami_writePwm16'],
+    countTypes: {io_steami_readAnalog16: 1, io_steami_writePwm16: 2, untranslatable_block: 0},
+    regenMustInclude: ["adc_p3 = ADC(Pin('P3'))\n", "pwm_p10_1000hz = PWM(Pin('P10'), freq=1000, duty_u16=0)\n",
+      'valeur = adc_p3.read_u16()\n', 'pwm_p10_1000hz.duty_u16(valeur)\n', 'pwm_p10_1000hz.duty_u16(0)\n'],
+    regenMustExclude: ['potentiometre', 'led'],
+  },
+  {
+    // the value is the direct argument of a print
+    name: 'machine-adc-printed',
+    code: `from machine import ADC, Pin
+
+capteur = ADC(Pin('P3'))
+print(capteur.read_u16())
+print('valeur', capteur.read_u16())
+`,
+    expectTypes: ['io_steami_readAnalog16', 'communication_serialWrite', 'print_with_separator'],
+    countTypes: {io_steami_readAnalog16: 2},
+    allowGeneric: false,
+    regenMustInclude: ["adc_p3 = ADC(Pin('P3'))\n", 'print(str(adc_p3.read_u16()))\n', "print('valeur', adc_p3.read_u16())\n"],
+  },
+  {
+    name: 'machine-adc-and-pwm-round-trip',
+    code: `from machine import ADC
+from machine import PWM
+from machine import Pin
+
+adc_p2 = ADC(Pin('P2'))
+pwm_p7_440hz = PWM(Pin('P7'), freq=440, duty_u16=0)
+
+pwm_p7_440hz.duty_u16(adc_p2.read_u16() // 2)
+`,
+    expectTypes: ['io_steami_readAnalog16', 'io_steami_writePwm16'],
+    regenMustInclude: ["adc_p2 = ADC(Pin('P2'))\n", "pwm_p7_440hz = PWM(Pin('P7'), freq=440, duty_u16=0)\n", 'pwm_p7_440hz.duty_u16(adc_p2.read_u16() // 2)\n'],
+  },
+  {
+    name: 'machine-adc-beside-a-pin-block-keeps-the-import-once',
+    code: `from machine import ADC, Pin
+led = Pin('P0', Pin.OUT)
+capteur = ADC(Pin('P3'))
+if capteur.read_u16() > 30000:
+    led.on()
+`,
+    expectTypes: ['io_steami_readAnalog16', 'io_steami_pin', 'io_steami_pinOnOff'],
+    countTypes: {untranslatable_block: 0},
+    regenMustInclude: ["led = Pin('P0', Pin.OUT)\n", "adc_p3 = ADC(Pin('P3'))\n", 'if adc_p3.read_u16() > 30000:\n'],
+  },
+  ...[
+    ['a-pin-without-an-analog-input', "x = ADC(Pin('P9'))\nprint(x.read_u16())", 'x.read_u16()'],
+    ['another-method', "x = ADC(Pin('P3'))\nprint(x.read_u16())\nprint(x.read_uv())", 'x.read_u16()'],
+    ['a-pin-given-by-its-name', "x = ADC('P3')\nprint(x.read_u16())", 'x.read_u16()'],
+    ['a-pin-with-a-mode', "x = ADC(Pin('P3', Pin.IN))\nprint(x.read_u16())", 'x.read_u16()'],
+    ['a-duty-at-the-start', "x = PWM(Pin('P10'), freq=1000, duty_u16=9)\nx.duty_u16(3)", 'x.duty_u16(3)'],
+    ['a-computed-frequency', "f = 100\nx = PWM(Pin('P10'), freq=f, duty_u16=0)\nx.duty_u16(3)", 'x.duty_u16(3)'],
+    ['a-frequency-that-changes', "x = PWM(Pin('P10'), freq=1000, duty_u16=0)\nx.duty_u16(3)\nx.freq(50)", 'x.duty_u16(3)'],
+    ['a-duty-that-is-read', "x = PWM(Pin('P10'), freq=1000, duty_u16=0)\nx.duty_u16(3)\nprint(x.duty_u16())", 'x.duty_u16(3)'],
+  ].map(([name, lines, kept]) => ({
+    name: `machine-object-stays-code-with-${name}`,
+    code: `from machine import ADC, PWM, Pin\n${lines}\n`,
+    expectTypes: [],
+    allowGeneric: true,
+    countTypes: {io_steami_readAnalog16: 0, io_steami_writePwm16: 0},
+    regenMustInclude: ['from machine import ', kept],
+  })),
+  {
     // The servo module of the Jacdac kit B: one object per output, named by the block.
     name: 'jacdac-servo-angle-round-trips',
     code: `from jacdac import Servo
@@ -3319,6 +3482,71 @@ jacdac_servo_2.set_angle(90)
       '    jacdac_servo_1.set_angle(angle)\n', 'jacdac_servo_2.set_angle(90)\n'],
     regenMustExclude: ['machine.PWM'],
   },
+  {
+    // The program names its servos as it likes: the block writes its own object for the output.
+    name: 'jacdac-servo-of-any-name',
+    code: `from time import sleep_ms
+from jacdac import Servo
+
+servo = Servo(output=1)
+barriere = Servo(output=2)
+
+
+def aller_a(angle):
+    servo.set_angle(angle)
+    sleep_ms(300)
+
+
+aller_a(0)
+barriere.set_angle(180 - 30)
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    countTypes: {actuators_steami_setJacdacServoAngle: 2, untranslatable_block: 0},
+    regenMustInclude: ['from jacdac import Servo\n', 'jacdac_servo_1 = Servo(output=1)\n', 'jacdac_servo_2 = Servo(output=2)\n',
+      '    jacdac_servo_1.set_angle(angle)\n', 'jacdac_servo_2.set_angle(180 - 30)\n'],
+    regenMustExclude: ['barriere', 'servo = '],
+  },
+  {
+    name: 'jacdac-servo-without-output-is-output-1',
+    code: `from jacdac import EnvSensor, Servo
+air = EnvSensor()
+aiguille = Servo()
+aiguille.set_angle(int(air.temperature()))
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    allowGeneric: true,
+    regenMustInclude: ['from jacdac import EnvSensor\n', 'from jacdac import Servo\n', 'jacdac_servo_1 = Servo(output=1)\n', 'jacdac_servo_1.set_angle('],
+    regenMustExclude: ['aiguille'],
+  },
+  {
+    name: 'jacdac-servo-never-turned-is-kept',
+    code: `from jacdac import Servo
+servo = Servo(output=1)
+repos = Servo(output=2)
+servo.set_angle(90)
+`,
+    expectTypes: ['actuators_steami_setJacdacServoAngle'],
+    allowGeneric: true,
+    regenMustInclude: ['jacdac_servo_1.set_angle(90)\n', 'repos = Servo(output=2)\n'],
+  },
+  ...[
+    ['a-computed-output', 'servo = Servo(output=n)\nservo.set_angle(90)'],
+    ['an-output-without-a-block', 'servo = Servo(output=3)\nservo.set_angle(90)'],
+    ['another-module-number', 'servo = Servo(1, output=1)\nservo.set_angle(90)'],
+    ['another-method', 'servo = Servo(output=1)\nservo.set_angle(90)\nservo.set_enabled(False)'],
+    ['an-object-given-to-a-function', 'servo = Servo(output=1)\nservo.set_angle(90)\ntourner(servo)'],
+    ['two-objects-on-an-output', 'servo = Servo(output=1)\nbras = Servo(output=1)\nservo.set_angle(90)\nbras.set_angle(9)'],
+    ['a-name-given-twice', 'servo = Servo(output=1)\nservo.set_angle(90)\nservo = Servo(output=2)\nservo.set_angle(9)'],
+    ['an-object-of-a-function', 'def f():\n    servo = Servo(output=1)\n    servo.set_angle(90)\nf()'],
+  ].map(([name, lines]) => ({
+    name: `jacdac-servo-stays-code-with-${name}`,
+    code: `from jacdac import Servo\nn = 1\n${lines}\n`,
+    expectTypes: ['call_expression'],
+    allowGeneric: true,
+    countTypes: {actuators_steami_setJacdacServoAngle: 0},
+    regenMustInclude: ['from jacdac import Servo\n', 'servo.set_angle(90)\n'],
+    regenMustExclude: ['jacdac_servo_'],
+  })),
   {
     // steamicc/interfaces#153: value() draws str(x) and x alike unless x is a
     // float out of range ('nan' against '--'): the text conversion of a call
@@ -3944,6 +4172,22 @@ print('x')
     regenMustExclude: ['steami_buttons = steami_buttons'],
   },
   {
+    // was_pressed() alone on its line: the answer is ignored, only to forget a press (io_steami_forgetPress)
+    name: 'was-pressed-alone-forgets-the-press',
+    code: `from steami import Buttons
+boutons = Buttons()
+boutons.was_pressed('A')
+while True:
+    boutons.was_pressed('MENU')  # oublie
+    if boutons.was_pressed('A'):
+        print('a')
+`,
+    expectTypes: ['io_steami_forgetPress', 'io_steami_getButtonState'],
+    countTypes: {io_steami_forgetPress: 2, io_steami_getButtonState: 1},
+    allowGeneric: false,
+    regenMustInclude: ["steami_buttons.was_pressed('A')\n", "    steami_buttons.was_pressed('MENU')  # oublie\n", "if steami_buttons.was_pressed('A'):\n"],
+  },
+  {
     // The drawings without a colour keep their Python: only a show() that follows is taken over by the block that shows.
     name: 'several-texts-then-one-show-gain-no-show',
     code: `from steami import Screen
@@ -4507,24 +4751,17 @@ s.show()
     ],
   },
   {
-    // steamicc/interfaces#154: arc() and pixel() in raw pixel coordinates stay raw code.
-    name: 'arc-and-pixel-raw-pixels-stay-raw',
+    // Raw pixels, not scaled again; the pixel block has a colour, not a state.
+    name: 'arc-and-pixel-in-raw-pixels',
     code: `from steami import Screen
 
 s = Screen()
 s.pixel(10, 20)
-s.pixel(10, 20, ((255, 255, 255) if (1) else (0, 0, 0)))
 s.arc(64, 64, 30, 0, 180)
-s.arc(s.u(64), s.u(64), s.u(30), 0, 180, width=3)
 `,
-    expectTypes: [],
-    allowGeneric: true,
-    forbiddenTypes: ['display_steami_setOledPixel', 'display_steami_drawArc'],
-    regenMustInclude: [
-      's.pixel(10, 20)',
-      's.arc(64, 64, 30, 0, 180)',
-      'width=3)',
-    ],
+    expectTypes: ['display_steami_setPixelColor', 'display_steami_drawArc'],
+    forbiddenTypes: ['display_steami_setOledPixel'],
+    regenMustInclude: ['steami_screen.pixel(10, 20)\n', 'steami_screen.arc(64, 64, 30, 0, 180, width=1)\n'],
   },
   {
     // steamicc/interfaces#175: classes imported from another module stay raw.
@@ -5636,6 +5873,150 @@ print(math.isnan(1))
     allowGeneric: true,
     regenMustInclude: ['import os, math\n', 'math.isnan(cap)'],
   },
+  {
+    // several names for one value: one block for each name
+    name: 'several-names-for-one-value',
+    code: `import time
+a = b = 0
+c = d = e = time.ticks_ms()
+f = g = []
+
+def lire(n):
+    x = y = -1
+    if n:
+        i = j = n
+    return x + y
+
+print(lire(a))
+`,
+    expectTypes: ['variables_set'],
+    countTypes: {variables_set: 11},
+    allowGeneric: false,
+    regenMustInclude: ['a = 0\nb = 0\n', 'c = utime.ticks_ms()\nd = c\ne = c\n', 'f = []\ng = f\n', '    x = -1\n    y = -1\n', '        i = n\n        j = i\n'],
+  },
+  {
+    name: 'several-targets-that-stay-code',
+    code: `l = [1, 2]
+l[0] = m = 3
+u, v = w = (1, 2)
+o = p = Capteur()
+q = q = 4
+`,
+    expectTypes: [],
+    allowGeneric: true,
+    regenMustInclude: ['m = 3', 'w = (1, 2)', 'p = Capteur()', 'q = 4'],
+  },
+  {
+    // the axes of a reading (sensors_steami_getAxis)
+    name: 'axes-of-a-reading',
+    code: `from steami import Accelerometer, Gyroscope
+
+acc = Accelerometer()
+gyro = Gyroscope()
+while True:
+    a = acc.read()
+    r = gyro.read()
+    print(a.x)
+    print('{:+.2f} {:+.0f}'.format(a.y, r.z))
+    if a.z < -0.5:
+        print('ok')
+`,
+    expectTypes: ['sensors_steami_getAxis', 'sensors_steami_getAxes'],
+    countTypes: {sensors_steami_getAxis: 4, sensors_steami_getAxes: 2},
+    allowGeneric: false,
+    regenMustInclude: ['a = steami_accelerometer.read()\n', 'print(str(a.x))\n', "'{:+.2f}'.format(a.y) + ' ' + '{:+.0f}'.format(r.z)", 'if a.z < -0.5:\n'],
+  },
+  {
+    name: 'axes-of-something-else-stay-code',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+a = acc.read()
+a = Point()
+p = Point()
+print(a.x)
+print(p.y)
+p.x = 3
+`,
+    expectTypes: [],
+    forbiddenTypes: ['sensors_steami_getAxis'],
+    allowGeneric: true,
+    regenMustInclude: ['a.x', 'p.y', 'p.x = 3'],
+  },
+  {
+    name: 'three-axis-sensor-begin-as-a-condition',
+    code: `from steami import Accelerometer
+acc = Accelerometer()
+if not acc.begin():
+    print('absent :', acc.error())
+a = acc.read()
+print(a.x)
+`,
+    expectTypes: ['sensors_steami_isAvailable', 'sensors_steami_getAxes', 'sensors_steami_getAxis'],
+    allowGeneric: false,
+    regenMustInclude: ['if not steami_accelerometer.begin():\n', 'a = steami_accelerometer.read()\n'],
+  },
+  {
+    // nothing follows a break block: the comment of its line goes just before it
+    name: 'comment-after-break-and-continue',
+    code: `for i in range(5):
+    if i == 3:
+        break  # fini
+    if i == 1:
+        continue  # suivant
+    print(i)
+`,
+    expectTypes: ['controls_flow_statements', 'text_comment'],
+    countTypes: {controls_flow_statements: 2, text_comment: 2},
+    allowGeneric: false,
+    regenMustInclude: ['        # fini\n        break\n', '        # suivant\n        continue\n'],
+  },
+  // Absolute value (math_steami_abs): abs(x), which keeps an integer an integer, unlike math.fabs(x).
+  {
+    name: 'abs-of-a-number',
+    code: `x = -3
+y = abs(x)
+if abs(x - 1.5) > 2 and abs(y) < 5:
+    print(abs(x))
+`,
+    expectTypes: ['math_steami_abs'],
+    countTypes: {math_steami_abs: 4},
+    allowGeneric: false,
+    regenMustInclude: ['y = abs(x)\n', 'abs(x - 1.5) > 2', 'print(str(abs(x)))'],
+    regenMustExclude: ['fabs', 'import math'],
+  },
+  {
+    name: 'fabs-stays-the-shared-block',
+    code: `import math
+y = math.fabs(-3)
+`,
+    expectTypes: ['math_single'],
+    forbiddenTypes: ['math_steami_abs'],
+    allowGeneric: false,
+    regenMustInclude: ['y = math.fabs(-3)'],
+  },
+  {
+    name: 'abs-of-the-program-stays-a-function',
+    code: `def abs(x):
+    return x + 1
+
+print(abs(2))
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_abs'],
+    allowGeneric: true,
+    regenMustInclude: ['abs(2)'],
+  },
+  {
+    name: 'abs-with-another-argument-list-stays-code',
+    code: `t = (1, 2)
+a = abs(*t)
+abs(-2)
+`,
+    expectTypes: [],
+    forbiddenTypes: ['math_steami_abs'],
+    allowGeneric: true,
+    regenMustInclude: ['abs(*t)', 'abs(-2)'],
+  },
   // Decimals block (text_steami_formatDecimals): '{:.Nf}'.format(x), N from 0 to 6.
   {
     name: 'decimals-alone',
@@ -5679,13 +6060,57 @@ z = '{:.1f}'.format(x * 2)
 a = '{:6.1f}'.format(x)
 b = 'T = {:6.1f} C'.format(x)
 c = '{:.7f}'.format(x)
-d = '{:+.1f}'.format(x)
+d = '{:+6.1f}'.format(x)
 e = '{:.1f} {:e}'.format(x, x)
 `,
     expectTypes: ['untranslatable_expression'],
     allowGeneric: true,
     forbiddenTypes: ['text_steami_formatDecimals', 'text_join_simple'],
-    regenMustInclude: ["'{:6.1f}'.format(x)", "'T = {:6.1f} C'.format(x)", "'{:.7f}'.format(x)", "'{:+.1f}'.format(x)", "'{:.1f} {:e}'.format(x, x)"],
+    regenMustInclude: ["'{:6.1f}'.format(x)", "'T = {:6.1f} C'.format(x)", "'{:.7f}'.format(x)", "'{:+6.1f}'.format(x)", "'{:.1f} {:e}'.format(x, x)"],
+  },
+  {
+    // the sign is an option of the decimals block
+    name: 'decimals-with-a-sign',
+    code: `x = 0.5
+print(f'X:{x:+.2f}g')
+print('{:+.0f}'.format(x))
+`,
+    expectTypes: ['text_steami_formatDecimals', 'text_join_simple'],
+    countTypes: {text_steami_formatDecimals: 2},
+    allowGeneric: false,
+    regenMustInclude: ["print('X:' + '{:+.2f}'.format(x) + 'g')", "print('{:+.0f}'.format(x))"],
+  },
+  {
+    // Integers (text_steami_formatInteger): '{:0Nd}', '{:Nd}', '{:d}' and their sign
+    name: 'integers-on-a-number-of-digits',
+    code: `s = 65
+print(f'{s // 60:02d}:{s % 60:02d}')
+a = 'Angle : {:3d}°'.format(s)
+b = '{:+d} cents'.format(s)
+c = '{:d}'.format(s)
+d = f'{s:+04d}'
+e = f'{s:+4d}'
+`,
+    expectTypes: ['text_steami_formatInteger', 'text_join_simple'],
+    countTypes: {text_steami_formatInteger: 7},
+    allowGeneric: false,
+    regenMustInclude: ["print('{:02d}'.format(s // 60) + ':' + '{:02d}'.format(s % 60))\n", "a = 'Angle : ' + '{:3d}'.format(s) + '°'\n",
+      "b = '{:+d}'.format(s) + ' cents'\n", "c = '{:d}'.format(s)\n", "d = '{:+04d}'.format(s)\n", "e = '{:+4d}'.format(s)\n"],
+  },
+  {
+    name: 'integers-that-the-block-cannot-write-stay-raw',
+    code: `s = 65
+a = '{:0d}'.format(s)
+b = '{:20d}'.format(s)
+c = '{:<3d}'.format(s)
+d = '{: d}'.format(s)
+e = '{:02x}'.format(s)
+f = f'{s:1d}'
+`,
+    expectTypes: ['untranslatable_expression'],
+    forbiddenTypes: ['text_steami_formatInteger', 'text_join_simple'],
+    allowGeneric: true,
+    regenMustInclude: ["'{:0d}'.format(s)", "'{:20d}'.format(s)", "'{:<3d}'.format(s)", "'{: d}'.format(s)", "'{:02x}'.format(s)", "f'{s:1d}'"],
   },
   // BEGIN pin blocks (steamicc/interfaces#326)
   {
@@ -7819,6 +8244,14 @@ try {
   // The clear() of the blocks followed by a show(), at any indentation.
   const CLEAR_THEN_SHOW = /steami_screen\.clear\([^)]*\)\n\s*steami_screen\.show\(\)/;
 
+  // `x = name()`, a function of the program, and the program that calls `mesurer` between a clear and a show.
+  const callTo = name => stmt('variables_set', '<field name="VAR">x</field>' +
+    `<value name="VALUE"><block type="procedures_callreturn"><mutation name="${name}"></mutation></block></value>`);
+  const returned = () => stmt('procedures_simple_return', `<value name="VALUE">${numXml(0)}</value>`);
+  const defining = (name, body) => `<block type="procedures_defreturn"><field name="NAME">${name}</field>` +
+    `<statement name="STACK">${body}</statement><value name="RETURN">${numXml(1)}</value></block>`;
+  const callAfterClear = seq(clear, callTo('mesurer'), show);
+
   // Block programs whose generated code depends on the neighbouring blocks.
   const GENERATED = [
     {
@@ -8029,6 +8462,51 @@ try {
       name: 'clear shows before a function call outside a screen block',
       xml: seq(clear, stmt('variables_set', '<field name="VAR">x</field>' +
         '<value name="VALUE"><block type="procedures_callreturn"><mutation name="mesurer"></mutation></block></value>'), show),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear leaves the show to a show after a call to a function that only computes',
+      xml: callAfterClear,
+      defs: defining('mesurer', seq(ifBlock([returned()(null)]), setVar('y', 1))),
+      include: ['steami_screen.clear()\nx = mesurer()'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a show after a function that calls a function that only computes',
+      xml: callAfterClear,
+      defs: defining('mesurer', callTo('aider')(null)) + defining('aider', setVar('y', 1)(null)),
+      include: ['steami_screen.clear()\nx = mesurer()'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear leaves the show to a show after several variables set at once',
+      xml: seq(clear, stmt('variables_set_tuple', ''), show),
+      include: ['steami_screen.clear()\n'],
+      exclude: [CLEAR_THEN_SHOW],
+    },
+    {
+      name: 'clear shows before a call to a function that pauses',
+      xml: callAfterClear,
+      defs: defining('mesurer', ifBlock([pause()(null)])(null)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear shows before a function that calls a function that pauses',
+      xml: callAfterClear,
+      defs: defining('mesurer', callTo('aider')(null)) + defining('aider', pause()(null)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear shows before a call to a function that waits for a button',
+      xml: callAfterClear,
+      defs: defining('mesurer', stmt('variables_set', '<field name="VAR">b</field>' +
+        '<value name="VALUE"><block type="io_steami_getPressedButton"></block></value>')(null)),
+      include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
+    },
+    {
+      name: 'clear shows before a call to a function that may loop with no end',
+      xml: callAfterClear,
+      defs: defining('mesurer', loop('controls_whileUntil', setVar('y', 1)(null))(null)),
       include: ['steami_screen.clear()\nsteami_screen.show()\nx = mesurer()'],
     },
     {
@@ -8489,7 +8967,7 @@ try {
       ws.clear();
       try {
         Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(
-          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(gc.xml)} + '</statement></block></xml>'), ws);
+          '<xml><block type="on_start" x="20" y="20"><statement name="DO">' + ${JSON.stringify(gc.xml)} + '</statement></block>' + ${JSON.stringify(gc.defs || '')} + '</xml>'), ws);
         return Blockly.Python.workspaceToCode(ws);
       } catch (e) {
         return 'ERR: ' + e.message;
@@ -8501,6 +8979,65 @@ try {
     if (!ok) {
       failed += 1;
       console.log(code);
+    }
+  }
+
+  // Screen blocks: the settings that keep their usual value are folded behind a « + » button, as in MakeCode.
+  const colour = (hex, kind = 'shadow') => `<value name="COLOR"><${kind} type="colour_picker"><field name="COLOUR">${hex}</field></${kind}></value>`;
+  const FOLDED = [
+    { name: 'title in the colour of the toolbox', type: 'display_steami_showTitle', inner: colour('#ffffff'), hidden: ['COLOR'] },
+    { name: 'title in the colour of the library', type: 'display_steami_showTitle', inner: colour('#999999'), hidden: ['COLOR'] },
+    { name: 'title without a colour', type: 'display_steami_showTitle', inner: '', hidden: ['COLOR'] },
+    { name: 'title in red', type: 'display_steami_showTitle', inner: colour('#ff0000'), hidden: [] },
+    { name: 'title in red, a real block', type: 'display_steami_showTitle', inner: colour('#ff0000', 'block'), hidden: [] },
+    { name: 'title in a computed colour', type: 'display_steami_showTitle', inner: `<value name="COLOR">${cond('c')}</value>`, hidden: [] },
+    { name: 'value with its unit only', type: 'display_steami_showValue',
+      inner: '<value name="LABEL"><shadow type="text"><field name="TEXT"></field></shadow></value>' + colour('#ffffff'), hidden: ['LABEL', 'AT', 'COLOR'] },
+    { name: 'value with a name', type: 'display_steami_showValue', inner: `<value name="LABEL">${textXml('T')}</value>`, hidden: [] },
+    { name: 'value at the top', type: 'display_steami_showValue', inner: '<field name="AT">N</field>', hidden: [] },
+    { name: 'bar at its usual height', type: 'display_steami_showBar',
+      inner: '<value name="OFFSET"><shadow type="math_number"><field name="NUM">0</field></shadow></value>', hidden: ['OFFSET', 'COLOR'] },
+    { name: 'bar lower', type: 'display_steami_showBar', inner: `<value name="OFFSET">${numXml(20)}</value>`, hidden: [] },
+    { name: 'circle on the grid', type: 'display_steami_drawCircle', inner: colour('#ff0000'), hidden: ['UNIT'] },
+    { name: 'circle in pixels', type: 'display_steami_drawCircle', inner: '<field name="UNIT">PIXELS</field>', hidden: [] },
+    { name: 'big text', type: 'display_steami_addTextAt', inner: '<field name="SCALE">2</field>', hidden: [] },
+    { name: 'text in the centre', type: 'display_steami_addTextAt', inner: '', hidden: ['AT', 'SCALE', 'COLOR'] },
+  ];
+  for (const fc of FOLDED) {
+    const result = await tab.evaluate(`(() => {
+      const ws = Blockly.getMainWorkspace();
+      ws.clear();
+      try {
+        const load = xml => Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), ws).map(id => ws.getBlockById(id))[0];
+        const block = load('<xml><block type="${fc.type}" x="20" y="20">' + ${JSON.stringify(fc.inner)} + '</block></xml>');
+        const hidden = () => block.inputList.filter(input => !input.isVisible())
+          .flatMap(input => [...input.fieldRow.map(field => field.name), input.connection && input.name]).filter(Boolean).sort();
+        const button = () => block.getField('MORE');
+        const xml = () => Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(ws));
+        const python = () => Blockly.Python.workspaceToCode(ws);
+        const start = { hidden: hidden(), xml: xml(), python: python(), alt: button().getText() };
+        button().showEditor();
+        const once = { hidden: hidden(), xml: xml(), python: python(), alt: button().getText() };
+        button().showEditor();
+        const twice = hidden();
+        block.setCollapsed(true);
+        block.setCollapsed(false);
+        return { start, once, twice, afterCollapse: hidden() };
+      } catch (e) {
+        return { error: e.message };
+      }
+    })()`);
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify([...b].sort());
+    const ok = !result.error && same(result.start.hidden, fc.hidden)
+      // The button shows what is folded, or folds what is shown, and changes neither the project nor its Python.
+      && (fc.hidden.length ? result.once.hidden.length === 0 : result.once.hidden.length > 0)
+      && result.start.alt !== result.once.alt
+      && same(result.twice, fc.hidden) && same(result.afterCollapse, fc.hidden)
+      && result.start.xml === result.once.xml && result.start.python === result.once.python;
+    console.log(`${ok ? 'PASS' : 'FAIL'} folded settings: ${fc.name}`);
+    if (!ok) {
+      failed += 1;
+      console.log(JSON.stringify(result, null, 1).slice(0, 1500));
     }
   }
 
@@ -8789,7 +9326,8 @@ try {
   // 0..6 is brought back into it, and every toolbox and message holds the block.
   {
     const num = value => `<block type="math_number"><field name="NUM">${value}</field></block>`;
-    const decimals = (count, value) => `<block type="text_steami_formatDecimals"><field name="DECIMALS">${count}</field>${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
+    const integer = (width, value, options = '') => `<block type="text_steami_formatInteger"><field name="WIDTH">${width}</field>${options}${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
+    const decimals = (count, value, options = '') => `<block type="text_steami_formatDecimals"><field name="DECIMALS">${count}</field>${options}${value === null ? '' : `<value name="VALUE">${value}</value>`}</block>`;
     const write = value => stmt('communication_serialWrite', `<value name="TEXT">${value}</value>`);
     const DECIMALS_PROGRAMS = [
       {name: 'one decimal', xml: write(decimals(1, num('21.456')))(null), printed: '21.5\n'},
@@ -8798,6 +9336,13 @@ try {
       {name: 'an empty input gives 0', xml: write(decimals(2, null))(null), printed: '0.00\n'},
       {name: 'a field above 6 is brought back to 6', xml: write(decimals(9, num('1')))(null), printed: '1.000000\n'},
       {name: 'a negative field is brought back to 0', xml: write(decimals(-3, num('1.6')))(null), printed: '2\n'},
+      {name: 'with a sign', xml: write(decimals(1, num('21.456'), '<field name="SIGN">TRUE</field>'))(null), printed: '+21.5\n'},
+      {name: 'an integer on two digits', xml: write(integer(2, num('7')))(null), printed: '07\n'},
+      {name: 'an integer with spaces', xml: write(integer(4, num('-7'), '<field name="FILL">SPACES</field>'))(null), printed: '  -7\n'},
+      {name: 'an integer with zeros and a sign', xml: write(integer(4, num('7'), '<field name="SIGN">TRUE</field>'))(null), printed: '+007\n'},
+      {name: 'an integer on one digit', xml: write(integer(1, num('123')))(null), printed: '123\n'},
+      {name: 'a number of digits out of 1 to 19', xml: write(integer(0, num('5')))(null), printed: '5\n'},
+      {name: 'an integer block without a value', xml: write(integer(2, null))(null), printed: '00\n'},
     ];
     for (const op of DECIMALS_PROGRAMS) {
       const code = await tab.evaluate(`(() => {
@@ -8820,11 +9365,12 @@ try {
         console.log(code);
       }
     }
-    const messages = await tab.evaluate(`['TEXT_STEAMI_FORMATDECIMALS_TITLE', 'TEXT_STEAMI_FORMATDECIMALS_TOOLTIP'].map(k => !!Blockly.Msg[k])`);
+    const messages = await tab.evaluate(`['TEXT_STEAMI_FORMATDECIMALS_TITLE', 'TEXT_STEAMI_FORMATDECIMALS_TOOLTIP', 'TEXT_STEAMI_FORMATDECIMALS_OPTIONS',
+      'TEXT_STEAMI_FORMATINTEGER_TITLE', 'TEXT_STEAMI_FORMATINTEGER_TOOLTIP', 'TEXT_STEAMI_FORMATINTEGER_OPTIONS'].map(k => !!Blockly.Msg[k])`);
     const okMessages = messages.every(Boolean);
     console.log(`${okMessages ? 'PASS' : 'FAIL'} Decimals block: its messages are defined`);
     if (!okMessages) failed += 1;
-    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_formatDecimals'))`);
+    const inToolboxes = await tab.evaluate(`[JSON.stringify(TOOLBOX_VITTASCIENCE_CONTENT), JSON.stringify(TOOLBOX_SCRATCH_CONTENT)].map(t => t.includes('text_steami_formatDecimals') && t.includes('text_steami_formatInteger'))`);
     const okToolboxes = inToolboxes.every(Boolean);
     console.log(`${okToolboxes ? 'PASS' : 'FAIL'} Decimals block: it is in the Vittascience and Scratch toolboxes`);
     if (!okToolboxes) failed += 1;

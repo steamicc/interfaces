@@ -81,7 +81,7 @@ const STEAMI_LED_COLORS = new Set(Object.keys(STEAMI_API.classes.Led.attributes)
 const STEAMI_PADS = new Set(Object.keys(STEAMI_API.pads));
 // The screen and the USB drive are started by their own blocks: no block starts them
 const STEAMI_BEGUN_BY_BLOCKS = new Set(['Screen', 'UsbFile']);
-const STEAMI_TEXT_SCALES = new Set(['1', '2', '3']);
+const STEAMI_TEXT_SCALES = new Set(['1', '2', '3', '4']);
 const STEAMI_FACES = new Set(STEAMI_API.faces);
 const STEAMI_FUNCTIONS = new Set(Object.keys(STEAMI_API.constants.Function));
 // The classes with an instance to start, that the blocks « démarrer » offer: the pads and the radio have their own blocks
@@ -172,9 +172,8 @@ function isSupportedThreeAxisMethodCall(clsName, callNode, parentNode, declaredN
 	if (attr?.type !== 'attribute' || attr.children?.length < 3) return false;
 	const method = attr.children[2].text;
 	const args = callArgs(callNode);
-	if (method === 'begin') {
-		return args.length === 0 && parentNode?.type === 'expression_statement';
-	}
+	// alone on its line (« démarrer ») or as a value (« le capteur répond »)
+	if (method === 'begin') return args.length === 0;
 	if (method === 'read') {
 		if (args.length !== 0) return false;
 		if (parentNode?.type === 'assignment' && parentNode.children?.[2] === callNode) {
@@ -1110,6 +1109,15 @@ function cleanupSteamiBoilerplate(p2b) {
 	const timeImport = (code) => parseFromImport(code, ['time', 'utime']);
 	const machineImport = (code) => parseFromImport(code, ['machine']);
 	const mathImport = (code) => parseFromImport(code, ['math', 'random']);
+	// the objects that the blocks write again themselves (a servo, an analog input...), and their imports
+	const objectClasses = new Set([...(state.blockObjects?.values() || [])].flatMap(({ module, className }) =>
+		(module === 'machine' ? [className, 'Pin'] : [className])));
+	const isBlockObject = (code) => [...(state.blockObjects || [])].some(([name, { className }]) =>
+		new RegExp(`^${name}\\s*=\\s*${className}\\s*\\(`).test(code));
+	const objectImport = (code) => {
+		const parsed = parseFromImport(code, ['jacdac', 'machine']);
+		return parsed?.names.some(({ name, bound }) => name === bound && objectClasses.has(name)) ? parsed : null;
+	};
 	const isSteamiBoilerplate = (code) => {
 		const m = code.match(initAssignRe);
 		if (m && STEAMI_EXPORT_NAMES.has(m[2]) && state.consumedInstances.has(m[1])) return true;
@@ -1120,6 +1128,7 @@ function cleanupSteamiBoilerplate(p2b) {
 		// the import of `Pin` the pin blocks write themselves: not a use of the name
 		if (state.consumedPinImport && machineImport(code)?.names.some((n) => n.name === 'Pin')) return true;
 		if (state.consumedMathNames.size && mathImport(code)) return true;
+		if (isBlockObject(code) || objectImport(code)) return true;
 		return false;
 	};
 
@@ -1216,6 +1225,16 @@ function cleanupSteamiBoilerplate(p2b) {
 	};
 	for (const { block, code } of rawBlocks) {
 		if (toRemove.includes(block)) continue;
+		if (isBlockObject(code)) {
+			toRemove.push(block);
+			continue;
+		}
+		const fromObjects = objectImport(code);
+		if (fromObjects) {
+			pruneImport(block, fromObjects, ({ name, bound }) => name === bound && !otherReferences(name)
+				&& (objectClasses.has(name) || (name === 'Pin' && state.consumedPinImport)));
+			continue;
+		}
 		const moduleImport = code.match(/^import\s+(steami|steami_screen)$/)?.[1];
 		if (moduleImport && state.consumedSteamiModule && remainingClasses.size === 0
 			&& !otherReferences(moduleImport)) {
@@ -2096,6 +2115,19 @@ for (const method of ZERO_ARG_METHODS) {
 	});
 }
 
+// `a.x` when `a` only holds readings of a sensor with three axes (`a = accelerometer.read()`)
+utils.attributeInterceptors.push((node, parent, p2b) => {
+	const [target, , axis] = node.children;
+	if (target.type !== 'identifier' || !['x', 'y', 'z'].includes(axis.text)) return null;
+	const values = namesOfProgram(p2b).values.get(target.text) || [];
+	const isReading = (value) => {
+		const [sensor, , method] = value.type === 'call' && value.children[0].type === 'attribute' ? value.children[0].children : [];
+		return method?.text === 'read' && sensor.type === 'identifier' && callArgs(value).length === 0
+			&& ['Accelerometer', 'Gyroscope', 'Magnetometer'].includes(steamiClassInfo(sensor.text, value)?.shortName);
+	};
+	return values.length && values.every(isReading) ? makeBlock('sensors_steami_getAxis', { AXIS: axis.text }, { VALUE: target }) : null;
+});
+
 // Intercept `title` before Python's builtin `str.title()` handler in `list_built_in`.
 wrapPrototype('list_built_in', function (method, identifier, statementsNode) {
 	return method === 'title' ? screenTitle(identifier, statementsNode) : null;
@@ -2201,7 +2233,7 @@ for (const [method, blockType] of [
 	['was_released', 'io_steami_buttonWasReleased'],
 	['get_presses', 'io_steami_buttonPressCount'],
 ]) {
-	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode) {
+	wrapPrototype(method, function (type, identifier, values, mutations, statementsNode, statement, parent) {
 		const info = steamiClassInfo(identifier, currentCallNode);
 		if (info?.shortName !== 'Buttons') return null;
 		if ((statementsNode || []).some((a) => a.type === 'list_splat' || a.type === 'dictionary_splat')) return null;
@@ -2210,6 +2242,8 @@ for (const [method, blockType] of [
 		const btn = stringLiteralValue(positional[0]);
 		markInstanceUsed(identifier);
 		if (btn && STEAMI_BUTTONS.has(btn)) {
+			// alone on its line, the answer is ignored: the program forgets a press
+			if (method === 'was_pressed' && isStatementContext(parent)) return makeBlock('io_steami_forgetPress', { SWITCH: btn });
 			return makeBlock(blockType, { BUTTON: btn });
 		}
 		if (method === 'get_presses') {
@@ -2310,6 +2344,17 @@ wrapPrototype('ord', function (type, identifier, values, mutations, statementsNo
 	const { positional, kwargs } = splitArgs(statementsNode);
 	if (positional.length !== 1 || Object.keys(kwargs).length) return null;
 	return makeBlock('text_steami_ord', {}, { CHAR: positional[0] });
+});
+
+// The block « absolute value »: abs(x), under the same conditions.
+wrapPrototype('abs', function (type, identifier, values, mutations, statementsNode, statement) {
+	// a call alone on its line has no use for the block, which gives a value
+	if (identifier || statement || lostArguments(statementsNode)) return null;
+	const analysis = getSteamiClassAnalysis(utils.python2Blocks);
+	if (!analysis || analysis.isShadowed('abs', currentCallNode) || analysis.isModuleBound('abs')) return null;
+	const { positional, kwargs } = splitArgs(statementsNode);
+	if (positional.length !== 1 || Object.keys(kwargs).length) return null;
+	return makeBlock('math_steami_abs', {}, { NUM: positional[0] });
 });
 
 wrapPrototype('no_tone', function (type, identifier) {
@@ -2495,10 +2540,10 @@ wrapPrototype('clear', function (type, identifier, values, mutations, statements
 		markInstanceUsed(identifier);
 		return makeBlock('display_steami_clearOledScreen');
 	}
-	// The background block only knows black and white.
-	const color = screenBlackOrWhite(args.color);
-	if (!color) return rawCall(`${identifier}.clear`, statementsNode);
 	markInstanceUsed(identifier);
+	// The background block only knows black and white: another colour fills the screen (steamicc/interfaces#436).
+	const color = screenBlackOrWhite(args.color);
+	if (!color) return makeBlock('display_steami_fillScreen', {}, { COLOR: screenColorArg(args.color) });
 	return makeBlock('display_steami_setOledBackground', { BACKGROUND: color === 'WHITE' ? '1' : '0' });
 });
 
@@ -2539,11 +2584,20 @@ function screenFillFields(fill) {
 	return value === 'True' ? { FILL: 'TRUE' } : {};
 }
 
-// Shape coordinates in the 128 grid, all written `screen.u(...)`. Real pixels
-// stay code: the shape blocks would scale them again (a text in pixels has its
-// own block).
+// Shape coordinates in the 128 grid, all written `screen.u(...)`. For any other
+// coordinate, the shape has the unit « pixels » (a text in pixels has its own
+// block).
 function inScreenUnits(identifier, ...coordinates) {
 	return coordinates.every((n) => unwrapScreenU(n, identifier) !== n);
+}
+
+// A shape in the pixels of the screen: each coordinate as the program writes it (steamicc/interfaces#434).
+function shapeInPixels(type, inputs, color, fields = {}) {
+	return makeBlock(type, { ...fields, UNIT: 'PIXELS' }, { ...inputs, COLOR: color ? screenColorArg(color) : whiteColourNode() });
+}
+
+function outlineOrFilled(filled) {
+	return { FILL: filled ? 'FILLED' : 'OUTLINE' };
 }
 
 function withColor(inputs, color) {
@@ -2755,7 +2809,7 @@ wrapPrototype('text_width', function (type, identifier, values, mutations, state
 	const text = positional[0] || kwargs.text;
 	const scale = positional[1] || kwargs.scale;
 	if (!text) return null;
-	// the scale is a menu of the block: 1, 2 or 3
+	// the scale is a menu of the block: 1 to 4
 	if (scale && !STEAMI_TEXT_SCALES.has(unwrapParens(scale).text)) return null;
 	markInstanceUsed(identifier);
 	return makeBlock('display_steami_textWidth', {}, scale ? { TEXT: text, SCALE: scale } : { TEXT: text });
@@ -2787,8 +2841,11 @@ const STEAMI_CARDINAL_AT = {
 };
 
 wrapPrototype('text', function (type, identifier, values, mutations, statementsNode) {
-	return screenCall('text', identifier, statementsNode, ['text', 'at', 'color'], { required: 1 }, (args) => {
+	return screenCall('text', identifier, statementsNode, ['text', 'at', 'color', 'scale'], { required: 1 }, (args) => {
 		const text = unwrapStr(args.text);
+		// The size is a menu of the block: x1 to x4 (steamicc/interfaces#437).
+		const size = args.scale ? unwrapParens(args.scale).text : '1';
+		if (!STEAMI_TEXT_SCALES.has(size)) return null;
 		const atCoords = args.at ? tupleElements(args.at) : null;
 		if (atCoords) {
 			if (atCoords.length !== 2) return null;
@@ -2796,6 +2853,7 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			// block would scale them again, so they get the pixel block.
 			const isScaled = (n) => unwrapScreenU(n, identifier) !== n;
 			if (!(isScaled(atCoords[0]) && isScaled(atCoords[1]))) {
+				if (size !== '1') return null;
 				return makeBlock('display_steami_textPixels', {}, withColor({ TEXT: text, X: atCoords[0], Y: atCoords[1] }, args.color));
 			}
 			const inputs = {
@@ -2805,8 +2863,8 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 			};
 			// The block that shows the screen at once only where a show() follows (it takes it over): elsewhere the
 			// block of the beta, so that the program does not gain a show() after each text().
-			if (!args.color && !followedByShow(currentCallNode, identifier)) {
-				return makeBlock('display_steami_addColorText', { SCALE: '1' }, { ...inputs, COLOR: whiteColourNode() });
+			if (size !== '1' || (!args.color && !followedByShow(currentCallNode, identifier))) {
+				return makeBlock('display_steami_addColorText', { SCALE: size }, { ...inputs, COLOR: args.color ? screenColorArg(args.color) : whiteColourNode() });
 			}
 			return makeBlock('display_steami_addOledText', {}, withColor(inputs, args.color));
 		}
@@ -2815,13 +2873,16 @@ wrapPrototype('text', function (type, identifier, values, mutations, statementsN
 		// one stays raw.
 		const anchor = args.at ? stringLiteralValue(args.at) : 'CENTER';
 		if (!Object.hasOwn(STEAMI_CARDINAL_AT, anchor ?? '')) return null;
+		if (size !== '1') {
+			return makeBlock('display_steami_addTextAt', { AT: anchor, SCALE: size }, { TEXT: text, COLOR: args.color ? screenColorArg(args.color) : whiteColourNode() });
+		}
 		return makeBlock('display_steami_textAt', { AT: anchor }, withColor({ TEXT: text }, args.color));
 	});
 });
 
 wrapPrototype('pixel', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('pixel', identifier, statementsNode, ['x', 'y', 'color'], { required: 2 }, (a) => {
-		if (!inScreenUnits(identifier, a.x, a.y)) return null;
+		if (!inScreenUnits(identifier, a.x, a.y)) return shapeInPixels('display_steami_setPixelColor', { X: a.x, Y: a.y }, a.color);
 		const at = { X: unwrapScreenU(a.x, identifier), Y: unwrapScreenU(a.y, identifier) };
 		// The block that shows the screen at once only where a show() follows (it takes it over).
 		const state = a.color ? unwrapPixelState(a.color) : null;
@@ -2834,7 +2895,9 @@ wrapPrototype('pixel', function (type, identifier, values, mutations, statements
 
 wrapPrototype('line', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('line', identifier, statementsNode, ['x1', 'y1', 'x2', 'y2', 'color'], { required: 4 }, (a) => {
-		if (!inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2)) return null;
+		if (!inScreenUnits(identifier, a.x1, a.y1, a.x2, a.y2)) {
+			return shapeInPixels('display_steami_drawLine', { XA: a.x1, YA: a.y1, XB: a.x2, YB: a.y2 }, a.color);
+		}
 		const coordinates = {
 			XA: unwrapScreenU(a.x1, identifier),
 			YA: unwrapScreenU(a.y1, identifier),
@@ -2854,7 +2917,10 @@ wrapPrototype('line', function (type, identifier, values, mutations, statementsN
 wrapPrototype('circle', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('circle', identifier, statementsNode, ['x', 'y', 'r', 'color', 'fill'], { required: 3 }, (a) => {
 		const fill = screenFillFields(a.fill);
-		if (!fill || !inScreenUnits(identifier, a.x, a.y, a.r)) return null;
+		if (!fill) return null;
+		if (!inScreenUnits(identifier, a.x, a.y, a.r)) {
+			return shapeInPixels('display_steami_drawCircle', { X: a.x, Y: a.y, R: a.r }, a.color, outlineOrFilled(fill.FILL));
+		}
 		return makeBlock('display_steami_circle', fill, withColor({
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
@@ -2866,7 +2932,10 @@ wrapPrototype('circle', function (type, identifier, values, mutations, statement
 wrapPrototype('rect', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('rect', identifier, statementsNode, ['x', 'y', 'w', 'h', 'color', 'fill'], { required: 4 }, (a) => {
 		const fill = screenFillFields(a.fill);
-		if (!fill || !inScreenUnits(identifier, a.x, a.y, a.w, a.h)) return null;
+		if (!fill) return null;
+		if (!inScreenUnits(identifier, a.x, a.y, a.w, a.h)) {
+			return shapeInPixels('display_steami_drawRectangle', { X: a.x, Y: a.y, W: a.w, H: a.h }, a.color, outlineOrFilled(fill.FILL));
+		}
 		return makeBlock('display_steami_rectangle', fill, withColor({
 			X: unwrapScreenU(a.x, identifier),
 			Y: unwrapScreenU(a.y, identifier),
@@ -2881,7 +2950,11 @@ wrapPrototype('rect', function (type, identifier, values, mutations, statementsN
 wrapPrototype('triangle', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('triangle', identifier, statementsNode, ['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'color', 'fill'], { required: 6 }, (a) => {
 		const fill = a.fill ? boolLiteralValue(a.fill) : 'False';
-		if (!fill || !inScreenUnits(identifier, a.x0, a.y0, a.x1, a.y1, a.x2, a.y2)) return null;
+		if (!fill) return null;
+		if (!inScreenUnits(identifier, a.x0, a.y0, a.x1, a.y1, a.x2, a.y2)) {
+			return shapeInPixels('display_steami_drawTriangle', { XA: a.x0, YA: a.y0, XB: a.x1, YB: a.y1, XC: a.x2, YC: a.y2 }, a.color,
+				outlineOrFilled(fill === 'True'));
+		}
 		return makeBlock('display_steami_triangle', { FILL: fill }, withColor({
 			X0: unwrapScreenU(a.x0, identifier),
 			Y0: unwrapScreenU(a.y0, identifier),
@@ -2897,14 +2970,15 @@ wrapPrototype('triangle', function (type, identifier, values, mutations, stateme
 // like the width; a colour given by position keeps the call raw.
 wrapPrototype('arc', function (type, identifier, values, mutations, statementsNode) {
 	return screenCall('arc', identifier, statementsNode, ['cx', 'cy', 'r', 'start_deg', 'sweep_deg'], { keywords: ['width', 'color'] },
-		(a) => inScreenUnits(identifier, a.cx, a.cy, a.r) && (!a.width || inScreenUnits(identifier, a.width)) && makeBlock('display_steami_arc', {}, withColor({
+		(a) => (!inScreenUnits(identifier, a.cx, a.cy, a.r, ...(a.width ? [a.width] : [])) ? shapeInPixels('display_steami_drawArc',
+			{ X: a.cx, Y: a.cy, R: a.r, START: a.start_deg, SWEEP: a.sweep_deg, WIDTH: a.width || numNode(1) }, a.color) : makeBlock('display_steami_arc', {}, withColor({
 			X: unwrapScreenU(a.cx, identifier),
 			Y: unwrapScreenU(a.cy, identifier),
 			RADIUS: unwrapScreenU(a.r, identifier),
 			START: a.start_deg,
 			SWEEP: a.sweep_deg,
 			WIDTH: unwrapScreenU(a.width || numNode(1), identifier),
-		}, a.color)));
+		}, a.color))));
 });
 // UsbFile: set_name, write_line & is_empty (clear is handled above)
 wrapPrototype('set_name', function (type, identifier, values, mutations, statementsNode, statement, parent) {
@@ -3369,7 +3443,7 @@ wrapPrototype('isnan', function (type, identifier, values, mutations, args) {
 // The call then stays code. `from math import sqrt` (the only binding of the name) keeps the block. A function that the
 // program defines is handled by the call of that function (steamicc/interfaces#343).
 const BARE_FUNCTION_BLOCKS = new Set(['print', 'str', 'int', 'float', 'bool', 'long', 'type', 'len', 'sum', 'max', 'min', 'list',
-	'ord', 'round', 'map', 'Exception', 'sqrt', 'atan2']);
+	'ord', 'abs', 'round', 'map', 'Exception', 'sqrt', 'atan2']);
 const BARE_MATH_FUNCTIONS = new Set(['sqrt', 'atan2']);
 
 function fromMathBinds(code, name) {
@@ -3849,11 +3923,11 @@ function isTextJoinFormat(node) {
 
 // A `.format()` whose fields are all `{}` (`'Nombre : {}'.format(n)`) is a text
 // join: the texts between the fields and the arguments, in order. `{{` and `}}`
-// are the text `{` and `}`. A `{:.Nf}` field (N from 0 to 6) is the decimals block
-// around its argument. Any other field (`{0}`, `{nom}`, `{:6.1f}`), a stray
+// are the text `{` and `}`. A field with a format (`{:.1f}`, `{:02d}`) is the block
+// that writes this format, around its argument (see formatNode). Any other field (`{0}`, `{nom}`, `{:6.1f}`), a stray
 // brace, a text with an escape sequence or an argument that is not a plain
 // positional value gives null: the call stays as code, with no text lost.
-// A template that is a single decimals field gives that block alone.
+// A template that is a single field with a format gives that block alone.
 function plainFormatItems(node) {
 	const callee = node.children[0];
 	const template = formatTemplateValue(callee.children[0]);
@@ -3861,17 +3935,17 @@ function plainFormatItems(node) {
 	if (template === null || args.length === 0
 		|| args.some((arg) => ['keyword_argument', 'list_splat', 'dictionary_splat'].includes(arg.type))) return null;
 	const texts = [''];
-	const decimals = [];
+	const formats = [];
 	let fields = 0;
 	for (let i = 0; i < template.length; i++) {
 		const pair = template.slice(i, i + 2);
-		const field = /^\{(?::\.([0-6])f)?\}/.exec(template.slice(i));
+		const field = /^\{(?::([^{}]+))?\}/.exec(template.slice(i));
 		if (pair === '{{' || pair === '}}') {
 			texts[fields] += template[i];
 			i++;
 		} else if (field) {
 			fields++;
-			decimals.push(field[1] ?? null);
+			formats.push(field[1] ?? null);
 			texts.push('');
 			i += field[0].length - 1;
 		} else if (template[i] === '{' || template[i] === '}') {
@@ -3884,8 +3958,9 @@ function plainFormatItems(node) {
 	const items = [];
 	args.forEach((arg, i) => {
 		if (texts[i] !== '') items.push(templateTextNode(texts[i]));
-		items.push(decimals[i] === null ? arg : decimalsNode(arg, decimals[i]));
+		items.push(formats[i] === null ? arg : formatNode(arg, formats[i]));
 	});
+	if (items.includes(null)) return null;
 	if (texts[fields] !== '') items.push(templateTextNode(texts[fields]));
 	return items;
 }
@@ -3917,7 +3992,7 @@ function decodeTemplate(content) {
 }
 
 // The items of the text join that says an f-string, or texts written side by side (`'a' f'{x}'`), like the ones of a
-// format(): the texts, the values, and the decimals block around a value for `{x:.Nf}`. Null for what the blocks cannot
+// format(): the texts, the values, and the block of its format around a value (`{x:.1f}`, `{x:02d}`). Null for what the blocks cannot
 // say (`{x!r}`, `{x=}`, any other format, an escape that the text block does not write, bytes): the text stays code
 // (steamicc/interfaces#428).
 function joinedTextItems(node) {
@@ -3943,10 +4018,10 @@ function joinedTextItems(node) {
 			const [value, ...rest] = part.children.filter((child) => child.type !== '{' && child.type !== '}');
 			if (!value || rest.length > 1 || ['expression_list', 'yield', 'list_splat', 'comment'].includes(value.type)) return null;
 			const format = rest[0]?.text ?? '';
-			const decimals = /^:\.([0-6])f$/.exec(format)?.[1];
-			if (format !== '' && format !== '!s' && decimals === undefined) return null;
+			const item = format === '' || format === '!s' ? value : formatNode(value, format.slice(1));
+			if (!item || format[0] === '!' && format !== '!s') return null;
 			endText();
-			items.push(decimals === undefined ? value : decimalsNode(value, decimals));
+			items.push(item);
 		}
 	}
 	endText();
@@ -3968,10 +4043,19 @@ function templateTextNode(text) {
 	return { type: 'learned_block', text: '', children: [], block: makeBlock('text', { TEXT: text }) };
 }
 
-// The decimals block `'{:.Nf}'.format(x)`, as a node that stands for a block already built.
-function decimalsNode(value, count) {
-	return { type: 'learned_block', text: '', children: [],
-		block: makeBlock('text_steami_formatDecimals', { DECIMALS: String(count) }, { VALUE: value }) };
+// The block that writes `'{:format}'.format(x)`, as a node that stands for a block already built: `.Nf` (N from 0 to 6) is
+// the decimals block, `d`, `Nd` and `0Nd` (N from 2 to 19) the integer block, all with an optional `+`. Null for any other
+// format.
+function formatNode(value, format) {
+	const decimals = /^(\+)?\.([0-6])f$/.exec(format);
+	const integer = /^(\+)?(?:(0)?([2-9]|1\d))?d$/.exec(format);
+	if (!decimals && !integer) return null;
+	const SIGN = (decimals || integer)[1] ? 'TRUE' : 'FALSE';
+	const block = decimals
+		? makeBlock('text_steami_formatDecimals', { DECIMALS: decimals[2], SIGN }, { VALUE: value })
+		: makeBlock('text_steami_formatInteger',
+			{ WIDTH: integer[3] || '1', FILL: integer[3] && !integer[2] ? 'SPACES' : 'ZEROS', SIGN }, { VALUE: value });
+	return { type: 'learned_block', text: '', children: [], block };
 }
 
 utils.callInterceptors.push((node, parent, p2b) => {
@@ -4735,7 +4819,8 @@ function generatorKeepsName(name) {
 }
 
 function analyzePins(p2b) {
-	const result = { variables: new Map(), assignments: new Map(), previous: new Set() };
+	// `bindings`: name -> the nodes that bind it, null when an import of every name of a module may bind any
+	const result = { variables: new Map(), assignments: new Map(), previous: new Set(), bindings: null };
 	const top = p2b?._moduleChildren;
 	if (!Array.isArray(top)) return result;
 	const bindings = new Map();
@@ -4836,6 +4921,7 @@ function analyzePins(p2b) {
 	};
 	walk({ children: top });
 	if (unknown) return result;
+	result.bindings = bindings;
 	// the variables whose `.on()` and `.off()` keep the previous conversion: bound once, to a plain output pin
 	for (const [name, nodes] of bindings) {
 		if (nodes.length === 1 && plainOutputs.has(nodes[0])) result.previous.add(name);
@@ -4941,6 +5027,111 @@ wrapPrototype('value', function (type, identifier, values, mutations, statements
 	});
 });
 // END pin blocks
+
+// BEGIN objects that the blocks write themselves: `servo = Servo(output=1)`, `servo.set_angle(90)`, `capteur = ADC(Pin('P3'))`,
+// `capteur.read_u16()`...
+// These blocks write their own object, for an output or a pin (`jacdac_servo_1`, `adc_p3`), so a block can stand for the
+// object of the program only when nothing else uses it: a name bound once, at the start of a line, that the program uses
+// for the method of the block alone, and one object for each output or pin. Anything else stays code.
+const withoutSpaces = (node) => node.text.replace(/\s+/g, '');
+const listedPin = (kind, text) => (Blockly?.Constants?.Pins?.[kind]?.[BOARD_DEFAULT] || []).some(([, value]) => value === text);
+const plainPin = (kind, text) => {
+	const pin = text?.match(/^Pin\(["'](P\d+)["']\)$/)?.[1];
+	return pin && listedPin(kind, `'${pin}'`) ? `'${pin}'` : null;
+};
+// class -> its module, the method of the block, its value (null: the block gives one), and the fields that the arguments
+// of the object give to the block, the first one telling the objects apart
+const BLOCK_OBJECTS = {
+	Servo: {
+		module: 'jacdac', method: 'set_angle', block: 'actuators_steami_setJacdacServoAngle', value: 'ANGLE',
+		fields: (args) => {
+			const output = args.join(',').match(/^(?:output=([12]))?$/);
+			return output && { OUTPUT: output[1] || '1' };
+		},
+	},
+	ADC: {
+		module: 'machine', method: 'read_u16', block: 'io_steami_readAnalog16', value: null,
+		fields: (args) => {
+			const pin = args.length === 1 ? plainPin('analog_read', args[0]) : null;
+			return pin && { PIN: pin };
+		},
+	},
+	PWM: {
+		module: 'machine', method: 'duty_u16', block: 'io_steami_writePwm16', value: 'VALUE',
+		fields: (args) => {
+			const pin = args.length === 3 ? plainPin('PWM', args[0]) : null;
+			const frequency = args[1]?.match(/^freq=([1-9]\d*)$/)?.[1];
+			return pin && frequency && args[2] === 'duty_u16=0' ? { PIN: pin, FREQUENCY: frequency } : null;
+		},
+	},
+};
+
+function analyzeBlockObjects(p2b) {
+	const objects = new Map();
+	const top = p2b?._moduleChildren;
+	const bindings = getPinAnalysis(p2b)?.bindings;
+	if (!bindings) return objects;
+	const importedFrom = (module, className) => {
+		const imports = bindings.get(className) || [];
+		return imports.length === 1 && top.includes(imports[0]) && imports[0].type === 'import_from_statement'
+			&& Boolean(parseFromImport(imports[0].text, [module])?.names.some(({ name, bound }) => name === className && bound === className));
+	};
+	for (const statement of top) {
+		const assign = statement.type === 'expression_statement' ? statement.children[0] : null;
+		const call = assign?.type === 'assignment' && assign.children.length === 3 ? assign.children[2] : null;
+		if (call?.type !== 'call' || assign.children[0].type !== 'identifier') continue;
+		const className = call.children[0].text;
+		const kind = Object.hasOwn(BLOCK_OBJECTS, className) ? BLOCK_OBJECTS[className] : null;
+		if (!kind || !importedFrom(kind.module, className) || (kind.module === 'machine' && !importedFrom('machine', 'Pin'))) continue;
+		const fields = kind.fields(callArgs(call).map(withoutSpaces));
+		const name = assign.children[0].text;
+		if (fields && bindings.get(name).length === 1) objects.set(name, { ...kind, fields, className, assign });
+	}
+	const used = new Set();
+	const refused = new Set();
+	const walk = (node, parent, grandparent) => {
+		const object = node.type === 'identifier' ? objects.get(node.text) : null;
+		if (object && object.assign !== parent) {
+			// `<name>.set_angle(<angle>)`, a statement of its own, or `<name>.read_u16()`, a value
+			const call = grandparent?.node;
+			const args = call?.type === 'call' && call.children[0] === parent ? callArgs(call) : null;
+			const asBlock = args && parent.type === 'attribute' && parent.children.length === 3 && parent.children[0] === node
+				&& parent.children[2].text === object.method
+				&& (grandparent.parent?.type === 'expression_statement') === Boolean(object.value)
+				&& (object.value ? args.length === 1 && !/argument$|splat$/.test(args[0].type) : args.length === 0);
+			(asBlock ? used : refused).add(node.text);
+		}
+		for (const child of node.children || []) walk(child, node, parent && { node: parent, parent: grandparent?.node });
+	};
+	for (const statement of top) walk(statement, null, null);
+	const id = ({ className, fields }) => `${className} ${Object.values(fields)[0]}`;
+	for (const [name, object] of objects) {
+		if (!used.has(name) || [...objects].some(([other, value]) => other !== name && id(value) === id(object))) refused.add(name);
+	}
+	for (const name of refused) objects.delete(name);
+	return objects;
+}
+
+function getBlockObjects(p2b) {
+	const state = getSteamiState();
+	if (!state) return new Map();
+	if (!state.blockObjects) state.blockObjects = analyzeBlockObjects(p2b);
+	return state.blockObjects;
+}
+
+// Kept as code for now: cleanupSteamiBoilerplate removes it with the import, once the blocks are there.
+utils.assignmentInterceptors.unshift((node, p2b) => ([...getBlockObjects(p2b).values()].some((object) => object.assign === node)
+	? p2b.untranslatableBlock(node) : null));
+
+for (const { method, block, value } of Object.values(BLOCK_OBJECTS)) {
+	wrapPrototype(method, function (type, identifier) {
+		// the analysis has checked each use of the object: a statement for a block that is one, else a value
+		const object = getBlockObjects(utils.python2Blocks).get(identifier);
+		if (object?.block !== block) return null;
+		return makeBlock(block, object.fields, value ? { [value]: callArgs(currentCallNode)[0] } : {});
+	});
+}
+// END objects that the blocks write themselves
 
 // An assignment that the conversion leaves without a block (a pin of another module, an object of a driver whose
 // initialization the blocks write again where they use it) is deleted inside a function, a loop, a test: only the
@@ -5591,6 +5782,12 @@ function placeComments(node) {
 			node.children = children.filter((child) => !comments.includes(child));
 		}
 	}
+	// nothing can follow the block of `break` or `continue`: the comment of its line goes on the line before
+	children.forEach((child, index) => {
+		const before = children[index - 1];
+		if (child.type !== 'comment' || !['break_statement', 'continue_statement'].includes(before?.type) || before.end.row !== child.start.row) return;
+		children.splice(index - 1, 2, child, before);
+	});
 	children.forEach((child, index) => {
 		const before = children[index - 1];
 		if (child.type === 'comment' && !child.steamiPlace && /_statement$/.test(before?.type || '') && before.end.row === child.start.row) {
@@ -5598,6 +5795,31 @@ function placeComments(node) {
 			before.steamiHasComment = true;
 		}
 		placeComments(child);
+	});
+}
+
+// `a = b = 0` has several names for one value, and a block has one: it is read as `a = 0` then `b = 0`, or `a = f()` then
+// `b = a` when the value is not a constant (computed once, and one list for both names). Names only, each one once; an
+// object (`a = b = Led()`) stays code.
+const CONSTANT_VALUES = new Set(['integer', 'float', 'string', 'true', 'false', 'none']);
+function splitAssignments(node) {
+	if (!Array.isArray(node?.children)) return;
+	node.children = node.children.flatMap((child) => {
+		splitAssignments(child);
+		const parts = child.type === 'expression_statement' && child.children.length === 1 ? [child.children[0]] : [];
+		while (parts.at(-1)?.type === 'assignment' && parts.at(-1).children.length === 3) parts.push(parts.at(-1).children[2]);
+		if (parts.length < 3) return [child];
+		const value = parts.pop();
+		const names = parts.map((part) => part.children[0]);
+		if (names.some((name) => name.type !== 'identifier') || new Set(names.map((name) => name.text)).size !== names.length
+			|| value.type === 'assignment' || (value.type === 'call' && /^(\w+\.)*[A-Z]\w*$/.test(value.children[0].text))) return [child];
+		const constant = CONSTANT_VALUES.has((value.type === 'unary_operator' ? value.children[1] : value).type)
+			&& !(value.children || []).some((part) => part.type === 'interpolation');
+		return names.map((name, index) => {
+			const given = index === 0 ? value : structuredClone(constant ? value : names[0]);
+			const text = `${name.text} = ${given.text}`;
+			return { ...child, text, children: [{ ...parts[index], text, children: [name, parts[index].children[1], given] }] };
+		});
 	});
 }
 
@@ -5622,6 +5844,7 @@ function commentPlace(node) {
 	};
 	wrap('parseCode', (parse) => function (...args) {
 		const ast = parse.apply(this, args);
+		splitAssignments(ast);
 		placeComments(ast);
 		return ast;
 	});

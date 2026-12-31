@@ -45,6 +45,17 @@
    "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=3)\nsteami_screen.show()\n"
   },
   {
+   "key": "display_steami_addColorText|{\"SCALE\":\"4\"}|toolbox|0",
+   "type": "display_steami_addColorText",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Screen\n\nsteami_screen = Screen()\nsteami_screen.begin()\n\nsteami_screen.text('', at=(steami_screen.u(40), steami_screen.u(60)), scale=4)\nsteami_screen.show()\n"
+  },
+  {
    "key": "display_steami_showCustomFace|{\"COMPACT\":\"False\"}|toolbox|0",
    "type": "display_steami_showCustomFace",
    "source": "toolbox",
@@ -120,6 +131,83 @@
     "v1c"
    ],
    "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.wait_for_press()\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"A\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('A')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"B\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('B')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"MENU\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('MENU')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"UP\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('UP')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"DOWN\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('DOWN')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"LEFT\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('LEFT')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"RIGHT\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('RIGHT')\n"
   },
   {
    "key": "io_steami_pin|{\"PIN\":\"'P0'\",\"MODE\":\"OUT\"}|toolbox|0",
@@ -914,6 +1002,105 @@
    "python": "result = contact.value()\n"
   },
   {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P0'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p0 = ADC(Pin('P0'))\n\nresult = adc_p0.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P1'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p1 = ADC(Pin('P1'))\n\nresult = adc_p1.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P2'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p2 = ADC(Pin('P2'))\n\nresult = adc_p2.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P3'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p3 = ADC(Pin('P3'))\n\nresult = adc_p3.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P4'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p4 = ADC(Pin('P4'))\n\nresult = adc_p4.read_u16()\n"
+  },
+  {
+   "key": "io_steami_readAnalog16|{\"PIN\":\"'P10'\"}|toolbox|0",
+   "type": "io_steami_readAnalog16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import ADC\nfrom machine import Pin\n\nadc_p10 = ADC(Pin('P10'))\n\nresult = adc_p10.read_u16()\n"
+  },
+  {
+   "key": "io_steami_writePwm16|{\"PIN\":\"'P7'\"}|toolbox|0",
+   "type": "io_steami_writePwm16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import PWM\nfrom machine import Pin\n\npwm_p7_1000hz = PWM(Pin('P7'), freq=1000, duty_u16=0)\n\npwm_p7_1000hz.duty_u16(32768)\n"
+  },
+  {
+   "key": "io_steami_writePwm16|{\"PIN\":\"'P10'\"}|toolbox|0",
+   "type": "io_steami_writePwm16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import PWM\nfrom machine import Pin\n\npwm_p10_1000hz = PWM(Pin('P10'), freq=1000, duty_u16=0)\n\npwm_p10_1000hz.duty_u16(32768)\n"
+  },
+  {
+   "key": "io_steami_writePwm16|{\"PIN\":\"'P11'\"}|toolbox|0",
+   "type": "io_steami_writePwm16",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from machine import PWM\nfrom machine import Pin\n\npwm_p11_1000hz = PWM(Pin('P11'), freq=1000, duty_u16=0)\n\npwm_p11_1000hz.duty_u16(32768)\n"
+  },
+  {
    "key": "communication_steami_bleScan|{}|toolbox|0",
    "type": "communication_steami_bleScan",
    "source": "toolbox",
@@ -1000,6 +1187,39 @@
     "v1c"
    ],
    "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.orientation() == 'MOVING'\n"
+  },
+  {
+   "key": "sensors_steami_getAxis|{\"AXIS\":\"x\"}|toolbox|0",
+   "type": "sensors_steami_getAxis",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.read().x\n"
+  },
+  {
+   "key": "sensors_steami_getAxis|{\"AXIS\":\"y\"}|toolbox|0",
+   "type": "sensors_steami_getAxis",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.read().y\n"
+  },
+  {
+   "key": "sensors_steami_getAxis|{\"AXIS\":\"z\"}|toolbox|0",
+   "type": "sensors_steami_getAxis",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Accelerometer\n\nsteami_accelerometer = Accelerometer()\n\nresult = steami_accelerometer.read().z\n"
   },
   {
    "key": "sensors_steami_getMicrophoneSamples|{}|toolbox|0",
@@ -1398,6 +1618,17 @@
    "python": "import math\n\nresult = math.isnan(0)\n"
   },
   {
+   "key": "math_steami_abs|{}|toolbox|0",
+   "type": "math_steami_abs",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = abs(-3)\n"
+  },
+  {
    "key": "text_steami_formatDecimals|{}|toolbox|0",
    "type": "text_steami_formatDecimals",
    "source": "toolbox",
@@ -1407,6 +1638,28 @@
     "v1c"
    ],
    "python": "result = '{:.1f}'.format(21.456)\n"
+  },
+  {
+   "key": "text_steami_formatInteger|{\"FILL\":\"ZEROS\"}|toolbox|0",
+   "type": "text_steami_formatInteger",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = '{:02d}'.format(7)\n"
+  },
+  {
+   "key": "text_steami_formatInteger|{\"FILL\":\"SPACES\"}|toolbox|0",
+   "type": "text_steami_formatInteger",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "result = '{:2d}'.format(7)\n"
   },
   {
    "key": "sensors_steami_hts221_readData|{\"DATA_TYPE\":\"temperature\"}|bare|0",

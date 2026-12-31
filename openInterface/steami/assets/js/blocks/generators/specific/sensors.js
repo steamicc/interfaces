@@ -125,6 +125,8 @@ Blockly.Python.sensors_steami_ism330dl_readData = function (block) {
 addSteamiValues({
     // motion and compass
     sensors_steami_getAxes: (block) => `${getSteamiObject(STEAMI_AXES_CLASSES.has(block.getFieldValue("SENSOR")) ? block.getFieldValue("SENSOR") : "Accelerometer")}.read()`,
+    // an empty input reads the accelerometer
+    sensors_steami_getAxis: (block) => `${Blockly.Python.valueToCode(block, "VALUE", Blockly.Python.ORDER_MEMBER) || `${getSteamiObject("Accelerometer")}.read()`}.${block.getFieldValue("AXIS")}`,
     sensors_steami_getStrength: (block) => `${getSteamiObject(block.getFieldValue("SENSOR"))}.strength()`,
     // the thresholds are written only when they are not the ones of the library
     sensors_steami_isShaken: (block) => `${getSteamiObject("Accelerometer")}.is_shaken(${steamiDefaultOmitted(block, "THRESHOLD", "2")})`,
@@ -226,10 +228,19 @@ Blockly.Python.text_steami_getCharacterCode = function (block) {
     return [`ord(${steamiValue(block, "TEXT", "'a'")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
+const steamiNumberSign = (block) => block.getFieldValue("SIGN") === "TRUE" ? "+" : "";
+
 Blockly.Python.text_steami_formatDecimals = function (block) {
     // The field is clamped to the 0..6 the block offers, whatever a saved project holds
     const decimals = Math.min(6, Math.max(0, Math.round(Number(block.getFieldValue("DECIMALS"))) || 0));
-    return [`'{:.${decimals}f}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+    return [`'{:${steamiNumberSign(block)}.${decimals}f}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python.text_steami_formatInteger = function (block) {
+    const digits = Math.min(19, Math.max(1, Math.round(Number(block.getFieldValue("WIDTH"))) || 1));
+    // One digit is the number as it is: Python needs no width
+    const width = digits === 1 ? "" : (block.getFieldValue("FILL") === "SPACES" ? "" : "0") + digits;
+    return [`'{:${steamiNumberSign(block)}${width}d}'.format(${steamiValue(block, "VALUE", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
 // Loops
@@ -253,6 +264,11 @@ Blockly.Python.math_steami_quotient = function (block) {
 Blockly.Python.math_steami_isNaN = function (block) {
     Blockly.Python.addImport('math', IMPORT_MATH);
     return [`math.isnan(${steamiInput(block, "NUM", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+// abs(-3) is 3, as in the programs of the wiki: the shared block writes math.fabs(-3), which is 3.0
+Blockly.Python.math_steami_abs = function (block) {
+    return [`abs(${steamiInput(block, "NUM", "0")})`, Blockly.Python.ORDER_FUNCTION_CALL];
 };
 
 // A threshold or a limit is written in the call only when it is not the default of the library

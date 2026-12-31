@@ -358,7 +358,9 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'io_writePwm',
                 'io_setPwm',
                 'io_stopPwm',
-                'io_getVoltage'
+                'io_getVoltage',
+                'io_steami_readAnalog16',
+                'io_steami_writePwm16'
             ]
         },
         {
@@ -513,7 +515,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'math_constrain',
                 'math_random_float',
                 'math_atan2',
-                'math_steami_isNaN'
+                'math_steami_isNaN',
+                'math_steami_abs'
             ]
         }
     ],
@@ -539,7 +542,8 @@ const TOOLBOX_SCRATCH_CONTENT = {
                 'text_replace',
                 'text_reverse',
                 'text_random_string',
-                'text_steami_formatDecimals'
+                'text_steami_formatDecimals',
+                'text_steami_formatInteger'
             ]
         },
         {

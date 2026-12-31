@@ -331,6 +331,60 @@ class OrderTests(EquivalentCase):
     def test_a_variable_with_two_values(self):
         self.different("a = 1\na = 2\nf(a)\n", "a = 2\na = 1\nf(a)\n")
 
+    def test_a_constant_computed_from_constants(self):
+        # The blocks create the objects of the library first.
+        self.same("import math\nfrom steami import Led\nLN2 = math.log(2)\nled = Led()\nled.on(LN2)\n",
+                  "import math\nfrom steami import Led\nled = Led()\nLN2 = math.log(2)\nled.on(LN2)\n")
+        self.same("from steami import Led\nA4 = float(440)\nled = Led()\nled.on(A4)\n",
+                  "from steami import Led\nled = Led()\nA4 = float(440)\nled.on(A4)\n")
+        self.same("L = [1, 2]\nN = len(L)\ndef f():\n    g(N)\nf()\n", "def f():\n    g(N)\nL = [1, 2]\nN = len(L)\nf()\n")
+
+    def test_a_value_that_is_not_constant_keeps_its_place(self):
+        src = "from steami import Led\n%s\nled = Led()\nled.on(x)\n"
+        moved = "from steami import Led\nled = Led()\n%s\nled.on(x)\n"
+        for value in ("x = input()", "x = len(input())", "def len(a):\n    print(a)\nx = len('a')"):
+            self.different(src % value, moved % value)
+
+
+class SeveralNamesTests(EquivalentCase):
+    def test_a_constant(self):
+        self.same("a = b = 0\nf(a, b)\n", "a = 0\nb = 0\nf(a, b)\n")
+        self.same("def g():\n    a = b = -1\n    f(a, b)\n", "def g():\n    a = -1\n    b = -1\n    f(a, b)\n")
+
+    def test_a_value_computed_once(self):
+        self.same("a = b = c = f()\ng(a, b, c)\n", "a = f()\nb = a\nc = a\ng(a, b, c)\n")
+        self.different("a = b = f()\ng(a, b)\n", "a = f()\nb = f()\ng(a, b)\n")
+        self.different("a = b = []\ng(a, b)\n", "a = []\nb = []\ng(a, b)\n")
+
+    def test_other_targets(self):
+        self.different("l[0] = b = f()\ng(b)\n", "l[0] = f()\nb = l[0]\ng(b)\n")
+
+
+class SliceTests(EquivalentCase):
+    def test_from_the_first_item(self):
+        self.same("f(x[0:3])\n", "f(x[:3])\n")
+        self.same("f(x[0:3:2])\n", "f(x[:3:2])\n")
+
+    def test_other_slices(self):
+        self.different("f(x[1:3])\n", "f(x[:3])\n")
+        self.different("f(x[0:3:-1])\n", "f(x[:3:-1])\n")
+        self.different("f(x[0:3:n])\n", "f(x[:3:n])\n")
+        self.different("f(x[0:])\n", "f(x[1:])\n")
+
+
+class ReadOnlyListTests(EquivalentCase):
+    LISTS = "from steami import Screen\ns = Screen()\nvalues = []\nvalues.append(1.5)\ng(values)\nPAGES = ['a', 'b']\n"
+
+    def test_a_text_of_a_list_that_is_only_read(self):
+        # Another list holds numbers: it says nothing about this one.
+        self.same(self.LISTS + "s.title(PAGES[i])\nf(len(PAGES))\n", self.LISTS + "s.title(str(PAGES[i]))\nf(len(PAGES))\n")
+
+    def test_a_list_that_the_program_can_change(self):
+        for change in ("PAGES[0] = 1", "PAGES.append(1)", "g(PAGES)", "p = PAGES", "PAGES += [1]", "PAGES = [1]", "del PAGES[0]"):
+            with self.subTest(change):
+                src = self.LISTS + change + "\ns.title(%s)\n"
+                self.different(src % "PAGES[i]", src % "str(PAGES[i])")
+
 
 if __name__ == "__main__":
     unittest.main()

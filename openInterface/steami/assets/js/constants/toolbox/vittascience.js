@@ -658,7 +658,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_steami_getButtonStateFromValue',
                         'io_steami_getPressesFromValue',
                         'io_steami_waitForPress',
-                        'io_steami_getPressedButton'
+                        'io_steami_getPressedButton',
+                        'io_steami_forgetPress'
                     ]
                 },
                 {
@@ -739,7 +740,9 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_setPwm',
                         'io_stopPwm',
                         'io_readPulseIn',
-                        'io_getVoltage'
+                        'io_getVoltage',
+                        'io_steami_readAnalog16',
+                        'io_steami_writePwm16'
                     ]
                 }
             ]
@@ -911,7 +914,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'sensors_steami_getOrientation',
                         'sensors_steami_isOrientation',
                         'sensors_steami_isShaken',
-                        'sensors_steami_isFalling'
+                        'sensors_steami_isFalling',
+                        'sensors_steami_getAxis'
                     ]
                 },
                 {
@@ -1144,7 +1148,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'math_steami_quotient',
                     'math_atan2',
                     'math_min_max',
-                    'math_steami_isNaN'
+                    'math_steami_isNaN',
+                    'math_steami_abs'
                 ]
             }]
         },
@@ -1179,7 +1184,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                     'text_join',
                     'text_newline',
                     'text_append',
-                    'text_steami_formatDecimals'
+                    'text_steami_formatDecimals',
+                    'text_steami_formatInteger'
                 ]
             }]
         },

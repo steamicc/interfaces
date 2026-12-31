@@ -430,13 +430,26 @@ class FormatSpecTests(unittest.TestCase):
         self.assertNotIn(".format", out)
         self.assertEqual(run(out), run(src))
 
-    def test_zero_padded_and_width_integers(self):
-        src = "m = -5\nv = 42\nprint('{:02d}|{:3d}|{:04d}|{:03d}|{:5d}'.format(m, v, v, m, m))\n"
+    def test_integers_stay_a_format_call(self):
+        # The integer block writes '{:0Nd}'.format(x), with a width from 2 to 19 and a sign: no helper, no str().
+        src = "m = -5\nv = 42\nprint('{:02d}|{:3d}|{:+04d}|{:d}|{:+d}'.format(m, v, v, m, v))\nprint(f'{v:02d}:{m:5d}')\n"
         out = normalize(src)
-        self.assertNotIn(".format", out)
-        self.assertIn("def zero_pad(number, width):", out)
-        self.assertIn("def pad_left(value, width):", out)
+        for call in ("'{:02d}'.format(m)", "'{:3d}'.format(v)", "'{:+04d}'.format(v)", "'{:d}'.format(m)", "'{:+d}'.format(v)", "'{:5d}'.format(m)"):
+            self.assertIn(call, out)
+        self.assertNotIn("def ", out)
+        self.assertNotIn("str('{", out)
         self.assertEqual(run(out), run(src))
+
+    def test_integers_that_no_block_writes_are_kept(self):
+        for spec in ("0d", "1d", "20d", "<3d", " d", "+s"):
+            self.assertIn("'{:%s}'.format(x)" % spec, normalize("x = 5\nprint('{:%s}'.format(x))\n" % spec))
+
+    def test_sign_of_decimals(self):
+        src = "x = 0.5\nprint(f'X:{x:+.2f}g')\n"
+        out = normalize(src)
+        self.assertIn("'X:' + '{:+.2f}'.format(x) + 'g'", out)
+        self.assertEqual(run(out), run(src))
+        self.assertIn("'{:+6.2f}'.format(x)", normalize("x = 0.5\nprint('{:+6.2f}'.format(x))\n"))
 
     def test_plain_f_has_six_decimals(self):
         self.assertIn("'{:.6f}'.format(x)", normalize("x = 1.5\nprint(f'{x:f}')\n"))
@@ -1405,6 +1418,62 @@ class ScreenColorTests(unittest.TestCase):
             out = SteamiNormalizer().normalize(self.HEAD + "s." + call + "\n").splitlines()[-1]
             out = out.replace("steami_screen.", "")
             self.assertEqual(run(src + out + "\nprint(calls)\n"), run(src + call + "\nprint(calls)\n"), call)
+
+
+class JacdacServoTests(unittest.TestCase):
+    """The servos of `from jacdac import Servo`, named as the block names them: one object per output."""
+
+    def test_servos_are_named_after_their_output(self):
+        out = normalize(
+            "from jacdac import Servo\nservo = Servo(output=1)\nbras = Servo(output=2)\nservo.set_angle(0)\nbras.set_angle(90)\n"
+        )
+        self.assertEqual(
+            out,
+            "from jacdac import Servo\njacdac_servo_1 = Servo(output=1)\njacdac_servo_2 = Servo(output=2)\n"
+            "jacdac_servo_1.set_angle(0)\njacdac_servo_2.set_angle(90)\n",
+        )
+
+    def test_servo_of_a_function_and_default_output(self):
+        out = normalize("from jacdac import Servo\nservo = Servo()\ndef f(a):\n    servo.set_angle(a)\nf(3)\n")
+        self.assertIn("jacdac_servo_1 = Servo(output=1)\n", out)
+        self.assertIn("    jacdac_servo_1.set_angle(a)\n", out)
+
+    def test_machine_objects_are_named_after_their_pin(self):
+        out = normalize(
+            "from machine import ADC, PWM, Pin\nx = ADC(Pin('P3'))\nled = PWM(Pin('P10'), freq=1000, duty_u16=0)\nled.duty_u16(x.read_u16())\n"
+        )
+        self.assertIn("pwm_p10_1000hz = PWM(Pin('P10'), freq=1000, duty_u16=0)\n", out)
+        self.assertIn("adc_p3 = ADC(Pin('P3'))\n", out)
+        self.assertIn("pwm_p10_1000hz.duty_u16(adc_p3.read_u16())\n", out)
+
+    def test_machine_objects_go_above_the_functions(self):
+        out = normalize("from machine import ADC, Pin\ndef f(a):\n    print(a)\nx = ADC(Pin('P3'))\nf(x.read_u16())\n")
+        self.assertLess(out.index("adc_p3 = ADC"), out.index("def f"))
+
+    def test_other_machine_objects_keep_their_name(self):
+        for lines in (
+            "x = ADC(Pin('P9'))\nprint(x.read_u16())",
+            "x = ADC(Pin('P3'))\nprint(x.read_u16(), x.read_uv())",
+            "x = PWM(Pin('P10'), freq=1000, duty_u16=5)\nx.duty_u16(3)",
+            "x = PWM(Pin('P10'), freq=1000, duty_u16=0)\nx.duty_u16(3)\nx.freq(50)",
+        ):
+            with self.subTest(lines=lines):
+                self.assertIn("x = ", normalize(f"from machine import ADC, PWM, Pin\n{lines}\n"))
+
+    def test_other_servos_keep_their_name(self):
+        for lines in (
+            "servo = Servo(output=3)\nservo.set_angle(90)",
+            "servo = Servo(1, output=1)\nservo.set_angle(90)",
+            "servo = Servo(output=1)\nservo.set_angle(90)\nservo.set_enabled(False)",
+            "servo = Servo(output=1)\nservo.set_angle(90)\nprint(servo)",
+            "servo = Servo(output=1)\nbras = Servo(output=1)\nservo.set_angle(90)\nbras.set_angle(9)",
+            "servo = Servo(output=1)\nservo.set_angle(90)\nservo = Servo(output=2)",
+            "servo = Servo(output=1)\ndef f(servo):\n    servo.set_angle(90)\nf(1)",
+            "jacdac_servo_1 = 3\nservo = Servo(output=1)\nservo.set_angle(90)",
+        ):
+            with self.subTest(lines=lines):
+                self.assertIn("servo.set_angle(90)", normalize(f"from jacdac import Servo\n{lines}\n").replace("jacdac_servo_1.", "X."))
+        self.assertIn("servo.set_angle(90)", normalize("from robot import Servo\nservo = Servo(output=1)\nservo.set_angle(90)\n"))
 
 
 class MachinePinTests(unittest.TestCase):
