@@ -408,6 +408,23 @@ async function testImports(revision, result) {
   ], {'annexe.py': 'def DOUBLE(n):\n    return n * 2\n'});
 }
 
+// raise alone gives the error of MicroPython when there is no exception to raise again.
+const testBareRaise = (revision, result) => testProgram(revision, result, 'bare-raise', [
+  'try:',
+  '    raise',
+  'except RuntimeError as error:',
+  '    assert str(error) == "no active exception to reraise", str(error)',
+  'else:',
+  '    raise AssertionError("raise did nothing")',
+  'try:',
+  '    try:',
+  '        raise ValueError("first")',
+  '    except ValueError:',
+  '        raise',
+  'except ValueError as error:',
+  '    assert str(error) == "first"',
+]);
+
 async function testRandomBits(revision, result) {
   const browser = await newBrowserTab();
   const {evaluate} = browser;
@@ -2297,6 +2314,7 @@ if (programMode) {
     isolationResult.status = isolationResult.error ? 'erreur' : 'verifie';
     for (const [scenario, test] of [
       ['Import de collections et appel de __import__()', testImports],
+      ['raise seul, avec et sans exception en cours', testBareRaise],
       ['random.getrandbits comme sur la carte', testRandomBits],
       ['Fonctions appelées dans une compréhension de dictionnaire ou d’ensemble', testComprehensions],
       ['Bibliothèque jacdac sans module branché', testJacdac],
