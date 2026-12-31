@@ -133,6 +133,83 @@
    "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.wait_for_press()\n"
   },
   {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"A\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('A')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"B\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('B')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"MENU\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('MENU')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"UP\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('UP')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"DOWN\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('DOWN')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"LEFT\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('LEFT')\n"
+  },
+  {
+   "key": "io_steami_forgetPress|{\"SWITCH\":\"RIGHT\"}|toolbox|0",
+   "type": "io_steami_forgetPress",
+   "source": "toolbox",
+   "revisions": [
+    "v1a",
+    "v1b",
+    "v1c"
+   ],
+   "python": "from steami import Buttons\n\nsteami_buttons = Buttons()\n\nsteami_buttons.was_pressed('RIGHT')\n"
+  },
+  {
    "key": "io_steami_pin|{\"PIN\":\"'P0'\",\"MODE\":\"OUT\"}|toolbox|0",
    "type": "io_steami_pin",
    "source": "toolbox",

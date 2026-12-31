@@ -658,7 +658,8 @@ const TOOLBOX_VITTASCIENCE_CONTENT = {
                         'io_steami_getButtonStateFromValue',
                         'io_steami_getPressesFromValue',
                         'io_steami_waitForPress',
-                        'io_steami_getPressedButton'
+                        'io_steami_getPressedButton',
+                        'io_steami_forgetPress'
                     ]
                 },
                 {
