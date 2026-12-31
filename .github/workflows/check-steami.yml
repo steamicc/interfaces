@@ -11,7 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  # Stable job names: `lint` and `tests` are required by the ruleset.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -228,3 +227,18 @@ jobs:
       - name: Test the completion after a dot
         working-directory: interfaces
         run: node --test openInterface/interfaces/assets/js/autocomplete/InterfaceAutocomplete.test.js
+
+  # Green when all the other jobs of the workflow are. Required check: do not rename it.
+  ci-ok:
+    name: ci-ok
+    needs: [lint, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read the results of the other jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
