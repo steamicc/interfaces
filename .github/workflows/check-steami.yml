@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  steami:
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
