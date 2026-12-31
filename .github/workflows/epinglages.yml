@@ -1,7 +1,7 @@
 name: Pins
 
 # Bundles each new release of the MicroPython firmware of the STeaMi, in a pull request
-# (branch chore/epinglages) that is merged once the check « steami » is green. When it stays
+# (branch chore/epinglages) that is merged once the checks « tests » and « pr-title » are green. When it stays
 # red, the version is held by an issue epinglage-bloque: a person has to follow what changed
 # in the library (blocks, completion, simulator). A newer version is tried without waiting.
 # How it works: https://github.com/steamicc/epinglages
