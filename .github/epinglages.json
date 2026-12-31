@@ -1,7 +1,7 @@
 {
   "titre": "chore(steami): Bundle the {resume}.",
   "langue": "en",
-  "checks": { "tests": "check-steami.yml", "pr-title": "pr-title.yml" },
+  "checks": { "lint": "check-steami.yml", "tests": "check-steami.yml", "pr-title": "pr-title.yml" },
   "sources": {
     "firmware": {
       "type": "commande",
