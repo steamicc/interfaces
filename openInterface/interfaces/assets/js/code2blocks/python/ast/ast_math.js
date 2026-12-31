@@ -168,10 +168,27 @@ utils.prototypeBlocks['sqrt'] = function (type, fields, values, mutations, state
 	};
 };
 
+// The angle of math.sin(angle / 180.0 * math.pi), the code of the trigonometry block in degrees, or null.
+const trigDegrees = function (op, argument) {
+	const isOperation = (node, operator, right) => node?.type === 'binary_operator' && node.children[1].text === operator && node.children[2].text === right;
+	const quotient = isOperation(argument, '*', 'math.pi') ? argument.children[0] : null;
+	if (!isOperation(quotient, '/', '180.0')) return null;
+	return {
+		type: 'math_trig',
+		fields: { OP: op },
+		values: { NUM: null },
+		mutations: null,
+		statementsNode: { NUM: quotient.children[0] },
+		statement: null,
+	};
+};
+
 utils.prototypeBlocks['math.sin'] = function (type, fields, values, mutations, statementsNode, statement) {
 	const checkType = ['integer', 'float', 'identifier', 'binary_operator', 'unary_operator', 'call', 'parenthesized_expression'];
 	let angle = '45';
 	
+	const degrees = trigDegrees('SIN', statementsNode[0]);
+	if (degrees) return degrees;
 	return {
 		type: 'math_trig_rad',
 		fields: { OP: 'SIN' },
@@ -186,6 +203,8 @@ utils.prototypeBlocks['math.sin'] = function (type, fields, values, mutations, s
 
 utils.prototypeBlocks['math.cos'] = function (type, fields, values, mutations, statementsNode, statement) {
 	
+	const degrees = trigDegrees('COS', statementsNode[0]);
+	if (degrees) return degrees;
 	return {
 		type: 'math_trig_rad',
 		fields: { OP: 'COS' },
@@ -200,6 +219,8 @@ utils.prototypeBlocks['math.cos'] = function (type, fields, values, mutations, s
 
 utils.prototypeBlocks['math.tan'] = function (type, fields, values, mutations, statementsNode, statement) {
 	
+	const degrees = trigDegrees('TAN', statementsNode[0]);
+	if (degrees) return degrees;
 	return {
 		type: 'math_trig_rad',
 		fields: { OP: 'TAN' },
