@@ -1,7 +1,7 @@
 // Written by .github/scripts/bundle-steami-libraries.py: do not edit.
 // Libraries that are not in the bundled firmware, sent to the board when a program
 // imports them (SteamiLibraries.js). Their files are in assets/lib/<name>/.
-const STEAMI_LIBRARIES_VERSION = "v0.97.3";
+const STEAMI_LIBRARIES_VERSION = "v0.98.0";
 const STEAMI_LIBRARIES = [
     {
         "name": "jacdac",
@@ -15,7 +15,7 @@ const STEAMI_LIBRARIES = [
             {
                 "name": "jacdac_accelerometer.mpy",
                 "size": 1182,
-                "sha256": "c20c7347b0835db6f86199842185bba53f487a4dce59781c1c39cdf01e68dfa3"
+                "sha256": "23a4e6d7ea726d15640cb8e777b0dc2e39a60b4b78ebcfba594e192c2a3f7dc5"
             },
             {
                 "name": "jacdac_envsensor.mpy",
@@ -40,7 +40,7 @@ const STEAMI_LIBRARIES = [
             {
                 "name": "jacdac_linesensor.mpy",
                 "size": 774,
-                "sha256": "889060ab185e13ddc93cbc94bcf40e818509f7f79a7d9274e9bff5344c3f8518"
+                "sha256": "a019aad369147ac78a189243dece5f94199b243a20cb7a7e5b9c2c32e00a273b"
             },
             {
                 "name": "jacdac_magnetsensor.mpy",
@@ -60,7 +60,7 @@ const STEAMI_LIBRARIES = [
             {
                 "name": "jacdac_powermodule.mpy",
                 "size": 986,
-                "sha256": "6ec1e3b158684fba29f3e996a1246d2a6cba917b9dc49d785f9d25075f3c311f"
+                "sha256": "091733db37d9f6264a897973165a4246b2b4bc4a7bfee49a33220392bca7e925"
             },
             {
                 "name": "jacdac_relay.mpy",
@@ -70,12 +70,12 @@ const STEAMI_LIBRARIES = [
             {
                 "name": "jacdac_rgbring.mpy",
                 "size": 1533,
-                "sha256": "2a62334b25d93a1bff1457ec67af69fa94d1e35f3d879c4d8ab319b08d79f37c"
+                "sha256": "ed446f94bc323f04174cef0865a1c7b83bf6041cadf001ad5de1bff3af0ab605"
             },
             {
                 "name": "jacdac_rgbstrip.mpy",
                 "size": 805,
-                "sha256": "35c69e36907d23cb8dc088749d5ededdd1562bb790d0f80594295d6ba5763521"
+                "sha256": "546adf5b9d6442d5fa43c16810483733fd563b4bfeee137f9f8e7c69ed853fa6"
             },
             {
                 "name": "jacdac_rotarybutton.mpy",
@@ -85,7 +85,7 @@ const STEAMI_LIBRARIES = [
             {
                 "name": "jacdac_servo.mpy",
                 "size": 1132,
-                "sha256": "cb316a8f824fa0e12b1b243b0adbbf253ce6343d9df70382f12df0e44b665570"
+                "sha256": "55aee781a17efc9da3da6f81ba78ad73f396ce90eaf3df27d980a77e7db15a7b"
             },
             {
                 "name": "jacdac_slider.mpy",
@@ -131,7 +131,7 @@ const STEAMI_LIBRARIES = [
             {
                 "name": "apds9960/exceptions.mpy",
                 "size": 435,
-                "sha256": "a2fc8136329bd46af9bf48b64821ec8c9defd88254122c817911e792706309eb"
+                "sha256": "91ba692b270b0850f95b0b9944b14630261cbf33f0fc88eb6b905d93c76b2a74"
             }
         ]
     },

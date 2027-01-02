@@ -14350,8 +14350,8 @@ Compiler.prototype.craise = function (s) {
 
         out("if (", exc, " instanceof Sk.builtin.BaseException) {throw ",exc,";} else {throw new Sk.builtin.TypeError('exceptions must derive from BaseException');};");
     } else {
-        // re-raise
-        out("throw $err;");
+        // re-raise: with no exception being handled, $err is undefined, and MicroPython raises this error
+        out("throw $err || new Sk.builtin.RuntimeError('no active exception to reraise');");
     }
 };
 

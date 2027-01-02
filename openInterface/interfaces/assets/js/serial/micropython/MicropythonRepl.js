@@ -999,7 +999,9 @@ def base64_decode(data):
                 code: vg_lib
             });
         }
-        return requestedLibs.filter(lib => !this._isBuiltinLibrary(lib.filename));
+        // a library that several others import is requested once by each of them
+        return requestedLibs.filter((lib, i) => !this._isBuiltinLibrary(lib.filename)
+            && requestedLibs.findIndex(other => other.filename === lib.filename) === i);
     };
     /**
      * Send Micropython command for resetting board.

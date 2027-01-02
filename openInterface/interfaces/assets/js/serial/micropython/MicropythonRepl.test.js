@@ -78,6 +78,13 @@ test('escaped chunks never exceed the chunk length nor split an escape', () => {
 	}
 });
 
+test('a library that two others import is sent once', () => {
+	const repl = loadRepl();
+	repl._CUSTOM_LIB = { first: 'import shared', second: 'import shared', shared: 'x = 1' };
+	const requested = repl._getRequestedLibraries('import first\nimport second\n');
+	assert.deepStrictEqual(Array.from(requested, (lib) => lib.filename).sort(), ['first.py', 'second.py', 'shared.py']);
+});
+
 test('DEL is escaped, other ASCII is unchanged', () => {
 	const repl = loadRepl();
 	assert.strictEqual(repl._asciiPythonString('a\x7fb'), '"a\\x7fb"');
